@@ -1,10 +1,7 @@
 """Private standalone model gateway. No provider credentials or arbitrary proxy routes leave it."""
 from __future__ import annotations
 import argparse
-import base64
-import binascii
 import hashlib
-import io
 import json
 import logging
 import math

@@ -30,7 +30,6 @@ from types import SimpleNamespace
 from lib.checkpoint import CheckpointedJob
 from research.marketdesk_auth import FILE_MISSING, PREVIEW_QUOTA, MarketDeskAuthError, MarketDeskError
 from research.marketdesk_constants import (
-    ALLOWANCE_DEFERRALS,
     ASSET_PREFIX,
     DEFAULT_RESEARCH_DIR,
     HASH,

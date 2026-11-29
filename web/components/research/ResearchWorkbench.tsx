@@ -124,7 +124,14 @@ export default function ResearchWorkbench({ portfolio }: { portfolio?: Portfolio
     scrollToSourceRef.current = false;
     sourceRef.current?.scrollIntoView({ behavior: "auto", block: "start" });
   }, [selected]);
-  function inspect(id: string) { scrollToSourceRef.current = true; setSelected(id); }
+  function inspect(id: string) {
+    if (id === selected) {
+      sourceRef.current?.scrollIntoView({ behavior: "auto", block: "start" });
+      return;
+    }
+    scrollToSourceRef.current = true;
+    setSelected(id);
+  }
   function add(document: SourceDocument) {
     if (workspace.documents.some((source) => source.id === document.id)) throw new Error("This source is already in the workspace.");
     const next = parseResearchWorkspace({ ...workspace, documents: [...workspace.documents, document], facts: [...workspace.facts, ...extractDocumentFacts(document)] });

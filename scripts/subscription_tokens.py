@@ -56,6 +56,7 @@ log = logging.getLogger("subscription_tokens")
 
 try:
     from .subscription_vault_types import (
+        PROVIDER_NAMES,
         RENAMED_PROVIDERS,
         SERVICE_NAME,
         Vault,
@@ -65,6 +66,7 @@ try:
     )
 except ImportError:  # pragma: no cover - direct script execution
     from subscription_vault_types import (  # type: ignore
+        PROVIDER_NAMES,
         RENAMED_PROVIDERS,
         SERVICE_NAME,
         Vault,
@@ -566,6 +568,8 @@ PROVIDERS: dict[str, Provider] = {
         reauth_command="ssh -t radon@radon-app '~/.local/bin/agy -p ok' then open the printed URL and paste the code within 60s, see docs/subscription-tokens.md",
     ),
 }
+
+assert frozenset(PROVIDERS) == PROVIDER_NAMES, "PROVIDERS and PROVIDER_NAMES diverged"
 
 
 def open_vault(env: Mapping[str, str]) -> Vault:

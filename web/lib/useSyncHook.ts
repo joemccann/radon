@@ -296,7 +296,7 @@ export function useSyncHook<T>(config: UseSyncConfig<T>, active: boolean): UseSy
         });
         networkResolved = true;
         if (identityGeneration !== getReturnCacheGeneration()) {
-          setLoading(false);
+          if (seq === issuedSeqRef.current) setLoading(false);
           return;
         }
         const meta = readOfflineMeta(res.headers);
@@ -305,11 +305,11 @@ export function useSyncHook<T>(config: UseSyncConfig<T>, active: boolean): UseSy
         if (!res.ok) throw new Error(await readErrorResponse(res, "The data could not be loaded. Please try again."));
         const json = (await res.json()) as T;
         if (identityGeneration !== getReturnCacheGeneration()) {
-          setLoading(false);
+          if (seq === issuedSeqRef.current) setLoading(false);
           return;
         }
         if (seq <= appliedSeqRef.current) {
-          setLoading(false);
+          if (seq === issuedSeqRef.current) setLoading(false);
           return;
         }
         appliedSeqRef.current = seq;
@@ -331,7 +331,7 @@ export function useSyncHook<T>(config: UseSyncConfig<T>, active: boolean): UseSy
         armRetry(json);
       } catch (err) {
         if (identityGeneration !== getReturnCacheGeneration()) {
-          setLoading(false);
+          if (seq === issuedSeqRef.current) setLoading(false);
           return;
         }
         if (!networkResolved) reportFetchFailure();

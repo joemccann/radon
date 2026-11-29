@@ -145,6 +145,7 @@ const TickerSearch = forwardRef<HTMLInputElement, TickerSearchProps>(
 
     const openTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const searchTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const connectGenRef = useRef(0);
 
     const armSearchTimeout = useCallback(() => {
       if (searchTimeoutRef.current) clearTimeout(searchTimeoutRef.current);
@@ -170,24 +171,34 @@ const TickerSearch = forwardRef<HTMLInputElement, TickerSearchProps>(
 
       try {
         connectingRef.current = true;
+        const gen = ++connectGenRef.current;
         if (openTimerRef.current) clearTimeout(openTimerRef.current);
         openTimerRef.current = setTimeout(() => {
           openTimerRef.current = null;
-          if (!connectingRef.current) return;
+          if (!connectingRef.current || connectGenRef.current !== gen) return;
+          connectGenRef.current += 1;
           connectingRef.current = false;
           const stalled = wsRef.current;
           wsRef.current = null;
-          try { stalled?.close(); } catch { /* ignore */ }
+          if (stalled) {
+            stalled.onclose = null;
+            stalled.onerror = null;
+            try { stalled.close(); } catch { /* ignore */ }
+          }
           if (!mountedRef.current) return;
           if (pendingPatternRef.current) {
             setResults([]);
             setLoading(false);
             onSearchUnavailable?.();
           }
+          const strategy = reconnectStrategyRef.current;
+          if (strategy.canRetry()) {
+            reconnectTimerRef.current = setTimeout(connectWs, strategy.nextDelay());
+          }
         }, 10_000);
         void buildAuthenticatedWebSocketUrl(resolveRealtimeWebSocketUrl(), getRealtimeTokenRef.current)
           .then((url) => {
-            if (!mountedRef.current) return;
+            if (!mountedRef.current || connectGenRef.current !== gen) return;
             const ws = new WebSocket(url);
             wsRef.current = ws;
 
@@ -240,6 +251,7 @@ const TickerSearch = forwardRef<HTMLInputElement, TickerSearchProps>(
 
             ws.onclose = () => {
               if (openTimerRef.current) { clearTimeout(openTimerRef.current); openTimerRef.current = null; }
+              if (searchTimeoutRef.current) { clearTimeout(searchTimeoutRef.current); searchTimeoutRef.current = null; }
               connectingRef.current = false;
               if (!mountedRef.current) return;
               wsRef.current = null;
@@ -319,6 +331,7 @@ const TickerSearch = forwardRef<HTMLInputElement, TickerSearchProps>(
         if (debounceRef.current) clearTimeout(debounceRef.current);
 
         if (!pattern.trim()) {
+          if (searchTimeoutRef.current) { clearTimeout(searchTimeoutRef.current); searchTimeoutRef.current = null; }
           activePatternRef.current = "";
           setResults([]);
           setLoading(false);

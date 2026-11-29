@@ -118,6 +118,10 @@ export function BottomSheet({
 
   const handlePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     if (!sheetRef.current || exiting) return;
+    if (settleTimerRef.current) {
+      clearTimeout(settleTimerRef.current);
+      settleTimerRef.current = null;
+    }
     event.currentTarget.setPointerCapture(event.pointerId);
     // Disable CSS transition while dragging so follow is 1:1.
     sheetRef.current.style.transition = "none";
