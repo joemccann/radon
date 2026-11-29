@@ -109,9 +109,6 @@ export function usePortfolio(
   const syncingRef = useRef(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pollCachedRef = useRef<() => Promise<void>>(async () => {});
-  const warningSnapshotRef = useRef<string | null>(
-    initialSnapshot?.warning ? initialSnapshot.data.last_sync : null,
-  );
   const dataGenerationRef = useRef(0);
   const readingEndpointRef = useRef<string | null>(null);
   const latestReadIdRef = useRef(0);
@@ -188,10 +185,8 @@ export function usePortfolio(
       const warning = res.headers.get("X-Sync-Warning");
       dispatchError({ type: "snapshot", lastSync: json.last_sync, warning, fromSync: false });
       if (warning) {
-        warningSnapshotRef.current = json.last_sync;
         return retryDelayMs;
       }
-      warningSnapshotRef.current = null;
       rateLimitedUntilRef.current = 0;
     } catch (err) {
       const isCurrentRead = readId === latestReadIdRef.current
@@ -286,7 +281,6 @@ export function usePortfolio(
       setLastSync(json.last_sync);
       lastSyncRef.current = json.last_sync;
       const warning = res.headers.get("X-Sync-Warning");
-      warningSnapshotRef.current = warning ? json.last_sync : null;
       dispatchError({ type: "snapshot", lastSync: json.last_sync, warning, fromSync: true });
       if (res.headers.get("X-Sync-Pending") === "1") scheduleNext(SYNC_PENDING_REPOLL_MS);
     } catch (err) {

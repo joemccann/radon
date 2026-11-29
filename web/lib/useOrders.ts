@@ -53,7 +53,6 @@ export function useOrders(
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const syncingRef = useRef(false);
   const readingRef = useRef(false);
-  const warningSnapshotRef = useRef<string | null>(null);
   const dataGenerationRef = useRef(0);
   const pollCachedRef = useRef<() => Promise<void>>(async () => {});
   const initialLoadStartedRef = useRef(false);
@@ -90,11 +89,9 @@ export function useOrders(
       setLastSync(json.last_sync || null);
       const warning = res.headers.get("X-Sync-Warning");
       if (warning) {
-        warningSnapshotRef.current = json.last_sync || null;
         setError(warning);
         return "warning";
       }
-      warningSnapshotRef.current = null;
       setError(null);
       return "ok";
     } catch (err) {
@@ -192,13 +189,7 @@ export function useOrders(
       setData(json);
       setLastSync(json.last_sync || null);
       const warning = res.headers.get("X-Sync-Warning");
-      if (warning) {
-        warningSnapshotRef.current = json.last_sync || null;
-        setError(warning);
-      } else {
-        warningSnapshotRef.current = null;
-        setError(null);
-      }
+      setError(warning ?? null);
       if (res.headers.get("X-Sync-Pending") === "1") scheduleNext(SYNC_PENDING_REPOLL_MS);
     } catch (err) {
       if (mountedRef.current) setError(err instanceof Error ? err.message : "Sync failed");
@@ -253,7 +244,6 @@ export function useOrders(
     dataGenerationRef.current += 1;
     setData(newData);
     setLastSync(newData.last_sync || null);
-    warningSnapshotRef.current = null;
     setError(null);
   }, []);
 

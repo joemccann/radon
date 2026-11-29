@@ -91,7 +91,6 @@ export function useSyncHook<T>(config: UseSyncConfig<T>, active: boolean): UseSy
   const inFlightRef = useRef<Set<RetryMethod>>(new Set());
   /** R-640: verbs requested while already in flight; re-fired once on settle. */
   const pendingRef = useRef<Set<RetryMethod>>(new Set());
-  const didInitialSync = useRef(false);
   const didInitialRead = useRef(false);
   const initialLoadKeyRef = useRef<string | null>(null);
   const previousActiveRef = useRef(active);
@@ -352,7 +351,6 @@ export function useSyncHook<T>(config: UseSyncConfig<T>, active: boolean): UseSy
     const becameActive = active && !previousActiveRef.current;
     previousActiveRef.current = active;
     if (!becameActive || !didInitialRead.current) return;
-    didInitialSync.current = true;
     if (hasPost) void triggerSync();
     else void requestRef.current("GET", true);
   }, [active, hasPost, isDemoMode, triggerSync]);
