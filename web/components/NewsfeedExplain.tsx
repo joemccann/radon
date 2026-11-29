@@ -2,11 +2,11 @@
 import ErrorToast from "@/components/ErrorToast";
 import { useEffect, useId, useRef, useState } from "react";
 import { CircleHelp } from "lucide-react";
-import { EXPLAIN_BUDGET_MS, type ExplainStage } from "@/lib/newsfeedExplainProgress";
+import { EXPLAIN_BUDGET_MS, EXPLAIN_COPY, explainClientMessage, type ExplainStage } from "@/lib/newsfeedExplainProgress";
 import styles from "./NewsfeedExplain.module.css";
 
 const EXPLAIN_CLIENT_TIMEOUT_MS = EXPLAIN_BUDGET_MS + 10_000;
-const ERROR_COPY = "Could not explain this post. Try again.";
+const ERROR_COPY = EXPLAIN_COPY.failed;
 const ELAPSED_TICK_MS = 250;
 
 type ExplainPost = { id: string; title: string; content?: string };
@@ -33,8 +33,8 @@ async function readFrames(
   let buffered = "";
   for (;;) {
     const { value, done } = await reader.read();
-    if (done) throw new Error(ERROR_COPY);
-    buffered += decoder.decode(value, { stream: true });
+    if (value) buffered += decoder.decode(value, { stream: !done });
+    else if (done) buffered += decoder.decode();
     const frames = buffered.split("\n\n");
     buffered = frames.pop() ?? "";
     for (const raw of frames) {
@@ -44,9 +44,13 @@ async function readFrames(
         const stage = (frame.data as { stage?: ExplainStage }).stage;
         if (stage) onStage(stage);
       }
-      if (frame?.event === "error") throw new Error(ERROR_COPY);
+      if (frame?.event === "error") {
+        const data = frame.data as { error?: unknown };
+        throw new Error(explainClientMessage(data?.error));
+      }
       if (frame?.event === "result") { void reader.cancel(); return frame.data; }
     }
+    if (done) throw new Error(ERROR_COPY);
   }
 }
 
@@ -135,7 +139,13 @@ export default function NewsfeedExplain({
           imageUrls: urls,
         }),
       });
-      if (!response.ok) throw new Error(ERROR_COPY);
+      if (!response.ok) {
+        let raw: unknown;
+        try { raw = (await response.json() as { error?: unknown }).error; } catch { raw = undefined; }
+        if (response.status === 401 || response.status === 403) throw new Error(EXPLAIN_COPY.auth);
+        if (response.status === 429) throw new Error(EXPLAIN_COPY.busy);
+        throw new Error(explainClientMessage(raw));
+      }
       const payload = parseResult(await readExplain(response, next => {
         if (abort.signal.aborted) return;
         setStage(next);
@@ -144,7 +154,7 @@ export default function NewsfeedExplain({
       setResult(payload);
     } catch (err) {
       if (abort.signal.aborted || (err instanceof DOMException && err.name === "AbortError")) return;
-      setError(ERROR_COPY);
+      setError(explainClientMessage(err instanceof Error ? err.message : undefined));
     } finally {
       if (!abort.signal.aborted) setLoading(false);
     }
