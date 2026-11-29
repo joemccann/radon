@@ -143,6 +143,19 @@ const TickerSearch = forwardRef<HTMLInputElement, TickerSearchProps>(
 
     useImperativeHandle(ref, () => inputRef.current!, []);
 
+    const openTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const searchTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+    const armSearchTimeout = useCallback(() => {
+      if (searchTimeoutRef.current) clearTimeout(searchTimeoutRef.current);
+      // 8s: a dropped or silent WS search response must exit the loading state.
+      searchTimeoutRef.current = setTimeout(() => {
+        searchTimeoutRef.current = null;
+        if (!mountedRef.current) return;
+        setLoading(false);
+      }, 8_000);
+    }, []);
+
     const connectWs = useCallback(() => {
       if (demoMode) return;
       if (!mountedRef.current) return;
@@ -157,6 +170,21 @@ const TickerSearch = forwardRef<HTMLInputElement, TickerSearchProps>(
 
       try {
         connectingRef.current = true;
+        if (openTimerRef.current) clearTimeout(openTimerRef.current);
+        openTimerRef.current = setTimeout(() => {
+          openTimerRef.current = null;
+          if (!connectingRef.current) return;
+          connectingRef.current = false;
+          const stalled = wsRef.current;
+          wsRef.current = null;
+          try { stalled?.close(); } catch { /* ignore */ }
+          if (!mountedRef.current) return;
+          if (pendingPatternRef.current) {
+            setResults([]);
+            setLoading(false);
+            onSearchUnavailable?.();
+          }
+        }, 10_000);
         void buildAuthenticatedWebSocketUrl(resolveRealtimeWebSocketUrl(), getRealtimeTokenRef.current)
           .then((url) => {
             if (!mountedRef.current) return;
@@ -164,6 +192,7 @@ const TickerSearch = forwardRef<HTMLInputElement, TickerSearchProps>(
             wsRef.current = ws;
 
             ws.onopen = () => {
+              if (openTimerRef.current) { clearTimeout(openTimerRef.current); openTimerRef.current = null; }
               connectingRef.current = false;
               if (!mountedRef.current) {
                 ws.close();
@@ -176,6 +205,7 @@ const TickerSearch = forwardRef<HTMLInputElement, TickerSearchProps>(
                 const pattern = pendingPatternRef.current;
                 pendingPatternRef.current = null;
                 ws.send(JSON.stringify({ action: "search", pattern }));
+                armSearchTimeout();
               }
             };
 
@@ -192,6 +222,7 @@ const TickerSearch = forwardRef<HTMLInputElement, TickerSearchProps>(
                 if (data.type === "searchResults") {
                   const responsePattern = typeof data.pattern === "string" ? data.pattern.trim().toUpperCase() : "";
                   if (!responsePattern || responsePattern !== activePatternRef.current) return;
+                  if (searchTimeoutRef.current) { clearTimeout(searchTimeoutRef.current); searchTimeoutRef.current = null; }
                   const filtered: SearchResult[] = foldListings(
                     (data.results ?? []).filter((r: SearchResult) => ALLOWED_SEC_TYPES.has(r.secType)),
                   ).slice(0, MAX_RESULTS);
@@ -208,6 +239,7 @@ const TickerSearch = forwardRef<HTMLInputElement, TickerSearchProps>(
             };
 
             ws.onclose = () => {
+              if (openTimerRef.current) { clearTimeout(openTimerRef.current); openTimerRef.current = null; }
               connectingRef.current = false;
               if (!mountedRef.current) return;
               wsRef.current = null;
@@ -253,7 +285,7 @@ const TickerSearch = forwardRef<HTMLInputElement, TickerSearchProps>(
           reconnectTimerRef.current = setTimeout(connectWs, delay);
         }
       }
-    }, [demoMode, onSearchUnavailable]);
+    }, [armSearchTimeout, demoMode, onSearchUnavailable]);
 
     // Deliberately no eager connect on mount: this component remounts on every
     // App Router navigation (Header lives in the per-page WorkspaceShell, and
@@ -268,6 +300,8 @@ const TickerSearch = forwardRef<HTMLInputElement, TickerSearchProps>(
         mountedRef.current = false;
         if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
         if (debounceRef.current) clearTimeout(debounceRef.current);
+        if (openTimerRef.current) clearTimeout(openTimerRef.current);
+        if (searchTimeoutRef.current) clearTimeout(searchTimeoutRef.current);
         connectingRef.current = false;
         if (wsRef.current) {
           wsRef.current.onclose = null; // prevent reconnect on unmount
@@ -308,6 +342,7 @@ const TickerSearch = forwardRef<HTMLInputElement, TickerSearchProps>(
           if (ws && ws.readyState === WebSocket.OPEN) {
             ws.send(JSON.stringify({ action: "search", pattern: pattern.trim() }));
             pendingPatternRef.current = null;
+            armSearchTimeout();
           } else if (connectingRef.current) {
             // First-focus connect still in flight (lazy connect) — keep the
             // spinner; the queued pattern fires on open, and onclose surfaces
@@ -323,7 +358,7 @@ const TickerSearch = forwardRef<HTMLInputElement, TickerSearchProps>(
           }
         }, DEBOUNCE_MS);
       },
-      [connectWs, demoMode, onSearchUnavailable],
+      [armSearchTimeout, connectWs, demoMode, onSearchUnavailable],
     );
 
     const handleSelect = useCallback(
