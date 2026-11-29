@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import fcntl
 import json
-import math
 import os
 import re
 import sys
@@ -271,76 +270,3 @@ def used(path: Optional[Path | str] = None, now: Optional[datetime] = None) -> i
         return max(0, int(state.get("count") or 0))
     except (TypeError, ValueError):
         return 0
-
-
-def _configured_limit() -> int | None:
-    """Effective local quota policy; verified unlimited is represented as None.
-
-    DAILY_LIMIT/UNIVERSE_BLOCK_AT remain baseline constants for external
-    compatibility, not immutable Advanced entitlements. Actual admission
-    additionally reconciles provider receipts in the shared governor.
-    """
-    from utils.uw_governor import AdmissionError, _policy
-    try:
-        return _policy()["daily_limit"]
-    except AdmissionError:
-        return 0
-
-
-def _admission_used() -> int:
-    """The governor's reserved-or-observed count (admission's own counter)."""
-    from utils.uw_governor import snapshot
-    state = snapshot()
-    if not state.get("available"):
-        return DAILY_LIMIT  # Admission cannot account for spend: fail closed.
-    try:
-        return max(0, int(state.get("reserved_or_observed") or 0))
-    except (TypeError, ValueError):
-        return DAILY_LIMIT
-
-
-def spent(path: Optional[Path | str] = None, now: Optional[datetime] = None) -> int:
-    """One counter for the scan brake and admission: max(budget file, governor).
-
-    The file sees every wire hit (Next.js mirrors included); the governor sees
-    every reservation, before the wire. Neither alone is the account's spend.
-    """
-    return max(used(path=path, now=now), _admission_used())
-
-
-def remaining(path: Optional[Path | str] = None, now: Optional[datetime] = None) -> int | float:
-    if _read_unlocked(_path(path)).get("_unreadable"):
-        return 0
-    cap = _configured_limit()
-    return math.inf if cap is None else max(0, cap - spent(path=path, now=now))
-
-
-def should_block_universe_scan(
-    path: Optional[Path | str] = None, now: Optional[datetime] = None
-) -> bool:
-    if _read_unlocked(_path(path)).get("_unreadable"):
-        return True
-    cap = _configured_limit()
-    return cap is not None and spent(path=path, now=now) >= int(cap * 0.5)
-
-
-def usage_snapshot(
-    path: Optional[Path | str] = None, now: Optional[datetime] = None
-) -> dict:
-    """Operator-facing GET /uw/usage payload."""
-    state = _read_unlocked(_path(path))
-    unreadable = bool(state.get("_unreadable"))
-    current = (not unreadable) and state.get("date") == quota_date(now)
-    hits = used(path=path, now=now)
-    cap = _configured_limit()
-    return {
-        "state_unreadable": unreadable,
-        "used": hits,
-        "limit": cap,
-        "remaining": None if cap is None and not unreadable else (0 if unreadable else max(0, cap - spent(path=path, now=now))),
-        "reset_et": f"{RESET_HOUR_ET:02d}:00",
-        "quota_day": quota_date(now),
-        "universe_scans_blocked": should_block_universe_scan(path=path, now=now),
-        "top_callers": _ranked(_tally(state, "by_caller")) if current else [],
-        "top_endpoints": _ranked(_tally(state, "by_endpoint")) if current else [],
-    }

@@ -1,6 +1,5 @@
 "use client";
 
-import { useMemo } from "react";
 import { useSyncHook, type UseSyncReturn } from "./useSyncHook";
 import type { ThetaHarvesterData } from "./types";
 
@@ -12,6 +11,5 @@ const config = {
 };
 
 export function useThetaHarvester(active: boolean): UseSyncReturn<ThetaHarvesterData> {
-  const stableConfig = useMemo(() => config, []);
-  return useSyncHook<ThetaHarvesterData>(stableConfig, active);
+  return useSyncHook<ThetaHarvesterData>(config, active);
 }

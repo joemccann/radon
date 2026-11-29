@@ -93,7 +93,7 @@ def test_green_exact_sha_updates_only_allowlisted_code_and_preserves_policy(inst
     assert set(result['updated']) == set(bases)
     assert not marker.exists()
     assert set(refresh.FILES['radon-operator-releases']) == {
-        'unattended_release.py', 'private_security_release.py',
+        'unattended_release.py', 'private_security_release.py', 'release_checks.py',
         'operator_runtime_refresh.py', 'codex_capability_probe.py', 'credential_redaction.py', 'ci/check_pr_body.py',
         'model_gateway/__init__.py','model_gateway/client.py','model_gateway/cli.py','model_gateway/cli_bridge.py',
     }

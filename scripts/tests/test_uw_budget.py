@@ -17,10 +17,12 @@ from utils.uw_budget import (
     quota_date,
     record_hit,
     record_hits,
+    used,
+)
+from utils.uw_governor import (
     remaining,
     should_block_universe_scan,
     usage_snapshot,
-    used,
 )
 
 ET = ZoneInfo("America/New_York")

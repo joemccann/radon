@@ -6,6 +6,7 @@ import { useMemo } from "react";
 import { Activity } from "lucide-react";
 import ShareReportModal from "./ShareReportModal";
 import { useRegime } from "@/lib/useRegime";
+import { MarketState } from "@/lib/useMarketHours";
 import { useMenthorqCta } from "@/lib/useMenthorqCta";
 import { SECTION_TOOLTIPS } from "@/lib/sectionTooltips";
 import InfoTooltip from "./InfoTooltip";
@@ -60,7 +61,7 @@ function pctile(value: number | null | undefined): number | null {
 }
 
 export default function CtaPage() {
-  const { data } = useRegime(false);
+  const { data } = useRegime(MarketState.CLOSED);
   const { data: ctaData, loading, error } = useMenthorqCta();
 
   const cta = data?.cta ?? null;

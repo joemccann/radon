@@ -37,7 +37,7 @@ def validate(request):
                 source = block.get("source")
                 if not isinstance(source, dict) or set(block) != {"type", "source"} or set(source) != {"type", "media_type", "data"} or source["type"] != "base64":
                     raise GatewayError("invalid_request", "Invalid chat image", 400)
-                from .server import decode_image
+                from .media import decode_image
                 decode_image(source["data"], source["media_type"])
             if kind == "tool_use" and (set(block) != {"type", "id", "name", "input"} or not isinstance(block["input"], dict) or not isinstance(block["id"], str) or not isinstance(block["name"], str)):
                 raise GatewayError("invalid_request", "Invalid tool call", 400)
