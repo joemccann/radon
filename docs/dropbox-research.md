@@ -11,9 +11,7 @@ An always-publish desk (The Flow Show, a BofA Fund Manager Survey, a Hartnett
 byline, or Citadel Rubner GMI) skips only an unresolved-subject hold at that
 write. A resolved off-book issuer still refuses it.
 
-`research.identify` maps the MarketDesk folder names `BofA`, `BAML`, `Merrill`,
-and `BofA Securities` to BofA Global Research. `ING`, `ANZ`, `ZKB`, and `SocGen`
-keep that casing instead of title case.
+`research.identify` resolves a publisher from one alias table (`research.publishers`) and stops at the first confident layer: explicit institution metadata, email sender domain or display name, title alias (case-insensitive, word-boundary, longest match), filename or library/Dropbox folder, then letterhead, disclaimer boilerplate, and the existing page score. A topic folder (`nuclear`, `other`, `unknown`) is not a firm. A real bank folder passed as metadata still beats a title that names another firm. On the Dropbox path, where there is no separate institution field, a filename that names a firm wins over the folder. `publisher_source` records the layer. `BofA`, `BAML`, `Merrill`, and `BofA Securities` still map to BofA Global Research. `ING`, `ANZ`, `ZKB`, and `SocGen` keep that casing instead of title case. `Citi` maps to Citi Research. Add a firm by appending one `Publisher` row.
 
 ## Components and data boundary
 
