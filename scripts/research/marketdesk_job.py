@@ -350,7 +350,10 @@ def _process(ref, *, session, workdir: Path, deps: Deps, counts: dict, summary_w
     decision = relevance(
         article_id=ref.article_id, title=title, folders=folders, folder_date=folder_date, pages=pages,
         created=created, summary=summary, root=root, book_tickers=deps.book_tickers,
-        index=fingerprint_index(root, store.published_fingerprints()), note=store.note_for(ref.article_id))
+        index=fingerprint_index(root, store.published_fingerprints()), note=store.note_for(ref.article_id),
+        publisher=getattr(article, "publisher", None),
+        institution=getattr(getattr(article, "ref", None), "institution", None),
+        sender=getattr(article, "sender", None))
     review = decision.review
     review["document"].update(source_url=ref.url, evidence_kind="article", page_count=0)
     work = {"key": "marketdesk:" + ref.article_id, "folder_date": folder_date,
