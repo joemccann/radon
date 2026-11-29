@@ -35,7 +35,7 @@ from utils.scan_health import (
     next_quota_reset_iso,
     record_scan_degraded,
 )
-from utils.uw_budget import should_block_universe_scan
+from utils.uw_governor import should_block_universe_scan
 from vol_skew_mr_scanner import (
     _as_rows,
     _parse_option_symbol,

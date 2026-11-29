@@ -83,7 +83,7 @@ class TestLossCapVersusFreshClose:
         monkeypatch.setattr(bankroll_guard, "_load_latest_snapshot", lambda: _held_long_strangle(0))
         loss = order_limits.combo_max_loss(_close_long_strangle())
         assert loss == pytest.approx(10_999_000.0)
-        violation = order_limits.check_placement_limits(_close_long_strangle())
+        violation = bankroll_guard.check_placement_limits(_close_long_strangle())
         assert violation is not None
         assert violation["code"] == "ORDER_MAX_LOSS_LIMIT"
         result, ib_client_cls = _placement(_close_long_strangle())
@@ -96,7 +96,7 @@ class TestLossCapVersusFreshClose:
         monkeypatch.setattr(
             bankroll_guard, "_load_latest_snapshot", lambda: _held_long_strangle(10),
         )
-        assert order_limits.check_placement_limits(_close_long_strangle()) is None
+        assert bankroll_guard.check_placement_limits(_close_long_strangle()) is None
         result, ib_client_cls = _placement(_close_long_strangle())
         assert "max loss" not in result.get("message", "").lower()
         assert result["message"] == "Connection failed: injected-no-broker"
@@ -107,7 +107,7 @@ class TestLossCapVersusFreshClose:
             bankroll_guard, "_load_latest_snapshot",
             lambda: _held_long_strangle(10, age_min=16),
         )
-        violation = order_limits.check_placement_limits(_close_long_strangle())
+        violation = bankroll_guard.check_placement_limits(_close_long_strangle())
         assert violation is not None
         assert violation["code"] == "ORDER_MAX_LOSS_LIMIT"
         result, ib_client_cls = _placement(_close_long_strangle())
@@ -119,7 +119,7 @@ class TestLossCapVersusFreshClose:
             raise RuntimeError("snapshot store down")
 
         monkeypatch.setattr(bankroll_guard, "_load_latest_snapshot", _boom)
-        violation = order_limits.check_placement_limits(_close_long_strangle())
+        violation = bankroll_guard.check_placement_limits(_close_long_strangle())
         assert violation is not None
         assert violation["code"] == "ORDER_MAX_LOSS_LIMIT"
 
@@ -127,10 +127,10 @@ class TestLossCapVersusFreshClose:
         monkeypatch.setattr(
             bankroll_guard, "_load_latest_snapshot", lambda: _held_long_strangle(10),
         )
-        oversell = order_limits.check_placement_limits(_close_long_strangle(11))
+        oversell = bankroll_guard.check_placement_limits(_close_long_strangle(11))
         assert oversell is not None
         assert oversell["code"] == "ORDER_MAX_LOSS_LIMIT"
-        too_many = order_limits.check_placement_limits(_close_long_strangle(501))
+        too_many = bankroll_guard.check_placement_limits(_close_long_strangle(501))
         assert too_many is not None
         assert too_many["code"] == "ORDER_QTY_LIMIT"
 

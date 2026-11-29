@@ -5,6 +5,7 @@ import RequestError from "@/components/RequestError";
 import { Fragment, useState, type MouseEvent } from "react";
 import { ChevronRight } from "lucide-react";
 import type {
+  FlashTarget,
   ServiceAction,
   ServicesListResponse,
   UnitStatus,
@@ -16,7 +17,6 @@ import {
   unitDependents,
   unitVerdict,
 } from "@/lib/adminFormat";
-import type { FlashTarget } from "./AdminWorkspace";
 import ConfirmDialog from "./ConfirmDialog";
 import ServiceLogDisclosure from "./ServiceLogDisclosure";
 import SortTh from "../SortTh";

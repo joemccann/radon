@@ -217,7 +217,7 @@ describe("Ticker chain position focus", () => {
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
         "/api/options/chain?symbol=PLTR&expiry=20260327",
-        { cache: "no-store" },
+        expect.objectContaining({ cache: "no-store" }),
       );
     });
   });

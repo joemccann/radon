@@ -792,7 +792,7 @@ def run(
 
 def _uw_remaining() -> int:
     try:
-        from utils.uw_budget import remaining
+        from utils.uw_governor import remaining
 
         return remaining()
     except Exception:  # noqa: BLE001 - budget telemetry never blocks the scan

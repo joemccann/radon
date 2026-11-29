@@ -146,7 +146,8 @@ class TestIvrankUwHitsAreCounted:
             "ivrank UW hits are still invisible to /uw/usage, top_callers and "
             "should_block_universe_scan"
         )
-        snapshot = uw_budget.usage_snapshot(path=budget)
+        from utils import uw_governor
+        snapshot = uw_governor.usage_snapshot(path=budget)
         callers = {row["name"] for row in snapshot["top_callers"]}
         assert "ivrank" in callers, f"unattributed: {callers}"
 

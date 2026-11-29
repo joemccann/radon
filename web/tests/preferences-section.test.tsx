@@ -247,7 +247,7 @@ describe("shell registration", () => {
 
   it("5. WorkspaceShell excludes MetricCards and leaves headerOwnsPageHeading alone", () => {
     const src = read("components/WorkspaceShell.tsx");
-    expect(src).toMatch(/activeSection !== "preferences"/);
+    expect(src).toMatch(/HIDE_METRIC_CARDS_SECTIONS\s*=\s*new Set\(\[[\s\S]*?"preferences"/);
     const headerBlock = src.slice(
       src.indexOf("const headerOwnsPageHeading"),
       src.indexOf("const headerOwnsPageHeading") + 400,

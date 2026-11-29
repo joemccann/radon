@@ -24,8 +24,12 @@ from typing import Any, Optional
 from kelly import KELLY_MAX_PCT
 from utils import ib_order_status
 from order_limits import (
+    _combo_expiry_loss,
     _finite,
     _ib_order_type,
+    _norm_expiry,
+    _norm_right,
+    check_order_limits,
     combo_debit_floor,
     combo_max_loss,
     effective_order_price,
@@ -68,15 +72,6 @@ def _parse_ts(raw: Any) -> Optional[datetime]:
     except ValueError:
         return None
     return ts if ts.tzinfo else ts.replace(tzinfo=timezone.utc)
-
-
-def _norm_expiry(raw: Any) -> str:
-    return str(raw or "").replace("-", "")
-
-
-def _norm_right(raw: Any) -> str:
-    value = str(raw or "").upper()
-    return {"CALL": "C", "PUT": "P", "STOCK": "STK", "FUTURE": "FUT"}.get(value, value)
 
 
 def _held_quantities(snapshot: dict) -> dict[tuple, float]:
@@ -541,42 +536,27 @@ def is_close_out(
     return True
 
 
-def _combo_expiry_loss(legs: Any, quantity: float, price: float, sell: bool) -> Optional[float]:
-    """Exact worst case at expiry for single-expiry option combos.
+def check_placement_limits(params: dict) -> Optional[dict[str, Any]]:
+    """Placement fat-finger check, including a fresh reducing close.
 
-    The payoff is piecewise linear, so its minimum sits at S=0 or a strike
-    unless calls are net short (unbounded). A debit structure therefore risks
-    its premium, not its width. None (fall back to the margin proxy) for
-    stock legs, calendars, or a net short call tail.
+    ``check_order_limits`` prices a SELL envelope as new short assignment.
+    That refusal stands unless the latest portfolio snapshot is inside the
+    bankroll freshness window and every leg only reduces a held leg
+    (REL-329 / R-740). The snapshot read is attempted only after that one
+    code fires, and a failed read keeps the refusal. Quantity, notional,
+    and shape refusals are never waived.
     """
-    if not isinstance(legs, list) or not legs:
+    violation = check_order_limits(params)
+    if not violation or violation.get("code") != "ORDER_MAX_LOSS_LIMIT":
+        return violation
+    try:
+        snapshot = _load_latest_snapshot()
+        now = _utcnow()
+    except Exception:  # noqa: BLE001 — unreadable snapshot keeps the refusal
+        return violation
+    if fresh_reducing_close(params, snapshot, now):
         return None
-    parsed = []
-    for leg in legs:
-        if not isinstance(leg, dict):
-            return None
-        right = _norm_right(leg.get("right"))
-        strike = _finite(leg.get("strike"))
-        ratio = _finite(leg.get("ratio", 1) or 1)
-        if right not in ("C", "P") or strike is None or strike <= 0 or ratio is None or ratio <= 0:
-            return None
-        side = -1.0 if str(leg.get("action") or "").upper().startswith("SELL") else 1.0
-        parsed.append((right, strike, side * ratio, _norm_expiry(leg.get("expiry"))))
-    if len({expiry for *_, expiry in parsed}) != 1:
-        return None
-    if sum(signed for right, _, signed, _ in parsed if right == "C") < 0:
-        return None
-
-    def payoff(spot: float) -> float:
-        return sum(
-            signed * (max(spot - strike, 0.0) if right == "C" else max(strike - spot, 0.0))
-            for right, strike, signed, _ in parsed
-        )
-
-    worst = min(payoff(spot) for spot in [0.0] + [strike for _, strike, _, _ in parsed])
-    is_debit = (price > 0) != sell
-    cost = abs(price) if is_debit else -abs(price)
-    return abs(quantity) * max(cost - worst, 0.0) * 100.0
+    return violation
 
 
 def order_max_loss(params: dict) -> Optional[float]:

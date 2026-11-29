@@ -33,3 +33,14 @@ export const SYNC_PENDING_REPOLL_MS = 10_000;
  * the route answers before its caller has gone away.
  */
 export const ADMIN_HEALTH_UPSTREAM_TIMEOUT_MS = 4_000;
+
+/** Shared cached-read poll cadence and fetch timeout for portfolio and orders. */
+export const POLL_INTERVAL_MS = 30_000;
+export const GET_FETCH_TIMEOUT_MS = 12_000;
+export const EDGE_PENDING_MESSAGE = "IB sync still running - showing latest snapshot";
+
+/** Caddy's own 502/504 page: the edge gave up, the shielded sync did not. */
+export function isOpaqueEdgeTimeout(res: Response): boolean {
+  const isJson = (res.headers.get("content-type") ?? "").includes("application/json");
+  return !isJson && (res.status === 502 || res.status === 504);
+}
