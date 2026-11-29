@@ -1,3 +1,10 @@
+# 2026-11-29: Explain must not 400 a multi-chart research post
+
+- Research figures go to 12. A hard reject above 4 image URLs, or above 12,000 characters of body, shows the same toast as a model failure and retries forever.
+- A chart that is small on disk can still be over the gateway pixel cap. Drop it and explain from the text. Do not fail the request.
+- The Humanizer review is a second model call. Malformed JSON, a timeout, or an em dash must not discard a draft that already passed the local check, and a failure sentence is not a cache row.
+- The browser was replacing every server sentence with "Could not explain this post." Show a fixed server sentence. Never show a provider body.
+
 # 2026-11-04: oi-changes burst 429 must not fail the oneshot
 
 - `Type=oneshot` has no `Restart=`. A market-path UW 429 that heartbeats `error` and then `sys.exit(1)` pages the unit watchdog and does not retry before the next timer. The August contract that left "other 429s" exiting 1 was the page.
