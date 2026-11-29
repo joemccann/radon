@@ -172,26 +172,22 @@ describe("IBStatusProvider", () => {
     expect(result.current.disconnectedSince).toBeNull();
   });
 
-  it("connectionState derived correctly for all 3 states", async () => {
+  it("displayStatus derived across relay/broker transitions", async () => {
     const { result } = renderHook(() => useIBStatusContext(), { wrapper });
     await flushSocketOpen();
-    // Initial: relay offline (WS not connected)
-    expect(result.current.connectionState).toBe("relay_offline");
+    expect(result.current.displayStatus).toBe("relay_offline");
 
     act(() => latestWs().simulateOpen());
-    // WS open, broker not yet reported: fail closed (audit 2026-11-03 §3.5)
-    expect(result.current.connectionState).toBe("ib_offline");
+    expect(result.current.displayStatus).toBe("unhealthy");
 
     act(() => latestWs().simulateMessage({ type: "status", ib_connected: true }));
-    expect(result.current.connectionState).toBe("connected");
+    expect(result.current.displayStatus).toBe("connected");
 
     act(() => latestWs().simulateMessage({ type: "status", ib_connected: false }));
-    // WS open + IB disconnected = ib_offline
-    expect(result.current.connectionState).toBe("ib_offline");
+    expect(result.current.displayStatus).toBe("ib_offline");
 
     act(() => latestWs().simulateClose());
-    // WS closed = relay_offline
-    expect(result.current.connectionState).toBe("relay_offline");
+    expect(result.current.displayStatus).toBe("relay_offline");
   });
 
   it("responds to ping with pong", async () => {

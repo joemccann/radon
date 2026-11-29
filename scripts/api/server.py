@@ -2523,7 +2523,7 @@ async def admin_stack_restart(request: Request):
 @app.get("/uw/usage")
 async def uw_usage():
     """Operator UW daily request budget from data/uw_budget.json."""
-    from utils.uw_budget import usage_snapshot
+    from utils.uw_governor import usage_snapshot
 
     return usage_snapshot()
 
@@ -3178,7 +3178,7 @@ def _consume_order_rate_reservation(order_ref: Optional[str] = None) -> None:
 
 
 def _refuse_if_order_limits_violated(params: dict) -> None:
-    from order_limits import check_placement_limits
+    from bankroll_guard import check_placement_limits
 
     violation = check_placement_limits(params)
     if violation:

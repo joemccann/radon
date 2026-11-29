@@ -91,7 +91,6 @@ export function useSyncHook<T>(config: UseSyncConfig<T>, active: boolean): UseSy
   const inFlightRef = useRef<Set<RetryMethod>>(new Set());
   /** R-640: verbs requested while already in flight; re-fired once on settle. */
   const pendingRef = useRef<Set<RetryMethod>>(new Set());
-  const didInitialSync = useRef(false);
   const didInitialRead = useRef(false);
   const initialLoadKeyRef = useRef<string | null>(null);
   const previousActiveRef = useRef(active);
@@ -296,14 +295,23 @@ export function useSyncHook<T>(config: UseSyncConfig<T>, active: boolean): UseSy
           signal: AbortSignal.timeout(SYNC_REQUEST_TIMEOUT_MS),
         });
         networkResolved = true;
-        if (identityGeneration !== getReturnCacheGeneration()) return;
+        if (identityGeneration !== getReturnCacheGeneration()) {
+          if (seq === issuedSeqRef.current) setLoading(false);
+          return;
+        }
         const meta = readOfflineMeta(res.headers);
         if (meta.servedOffline) reportOfflineServed(meta.cachedAt);
         else reportFetchSuccess();
         if (!res.ok) throw new Error(await readErrorResponse(res, "The data could not be loaded. Please try again."));
         const json = (await res.json()) as T;
-        if (identityGeneration !== getReturnCacheGeneration()) return;
-        if (seq <= appliedSeqRef.current) return;
+        if (identityGeneration !== getReturnCacheGeneration()) {
+          if (seq === issuedSeqRef.current) setLoading(false);
+          return;
+        }
+        if (seq <= appliedSeqRef.current) {
+          if (seq === issuedSeqRef.current) setLoading(false);
+          return;
+        }
         appliedSeqRef.current = seq;
         const scanFailed = (json as { scan_succeeded?: unknown } | null)?.scan_succeeded === false;
         const sync = extractTimestamp ? extractTimestamp(json) : null;
@@ -322,7 +330,10 @@ export function useSyncHook<T>(config: UseSyncConfig<T>, active: boolean): UseSy
         clearRetry();
         armRetry(json);
       } catch (err) {
-        if (identityGeneration !== getReturnCacheGeneration()) return;
+        if (identityGeneration !== getReturnCacheGeneration()) {
+          if (seq === issuedSeqRef.current) setLoading(false);
+          return;
+        }
         if (!networkResolved) reportFetchFailure();
         if (seq <= appliedSeqRef.current) {
           setLoading(false);
@@ -352,7 +363,6 @@ export function useSyncHook<T>(config: UseSyncConfig<T>, active: boolean): UseSy
     const becameActive = active && !previousActiveRef.current;
     previousActiveRef.current = active;
     if (!becameActive || !didInitialRead.current) return;
-    didInitialSync.current = true;
     if (hasPost) void triggerSync();
     else void requestRef.current("GET", true);
   }, [active, hasPost, isDemoMode, triggerSync]);

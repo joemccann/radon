@@ -13,7 +13,7 @@
  *    mutate.workspace, and FastAPI performance/portfolio sync twins.
  */
 
-import type { Capability, CatalogOperation, HttpMethod, Surface } from "@/lib/assistant/catalog";
+import type { Capability, CatalogOperation, HttpMethod, Surface } from "@/lib/assistant/catalogTypes";
 import {
   methodHasOperatorOnly,
   slotPath,

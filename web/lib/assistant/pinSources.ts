@@ -11,7 +11,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import type { Capability, HttpMethod } from "@/lib/assistant/catalog";
+import type { Capability, HttpMethod } from "@/lib/assistant/catalogTypes";
 
 export type PinRecord = {
   method: HttpMethod;

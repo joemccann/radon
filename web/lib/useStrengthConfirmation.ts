@@ -1,6 +1,5 @@
 "use client";
 
-import { useMemo } from "react";
 import { useSyncHook, type UseSyncReturn } from "./useSyncHook";
 import type { StrengthConfirmationData } from "./types";
 
@@ -12,6 +11,5 @@ const config = {
 };
 
 export function useStrengthConfirmation(active: boolean): UseSyncReturn<StrengthConfirmationData> {
-  const stableConfig = useMemo(() => config, []);
-  return useSyncHook<StrengthConfirmationData>(stableConfig, active);
+  return useSyncHook<StrengthConfirmationData>(config, active);
 }

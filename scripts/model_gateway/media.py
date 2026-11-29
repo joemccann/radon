@@ -1,0 +1,30 @@
+"""Image decoding and normalization for model-gateway vision and chat requests."""
+
+from __future__ import annotations
+
+import base64
+import binascii
+import io
+
+from .client import GatewayError
+
+
+def decode_image(value, media="image/png"):
+    if not isinstance(value, str) or len(value) > 7_000_000 or media not in {"image/png", "image/jpeg", "image/webp", "image/gif"}:
+        raise GatewayError("invalid_request", "Invalid model image", 400)
+    from PIL import Image
+    try:
+        raw = base64.b64decode(value, validate=True)
+        if not raw or len(raw) > 5_000_000:
+            raise ValueError("image size")
+        with Image.open(io.BytesIO(raw)) as image:
+            if image.width * image.height > 16_000_000 or image.width <= 0 or image.height <= 0:
+                raise ValueError("image pixels")
+            image.load()
+            output = io.BytesIO()
+            image.convert("RGB").save(output, "PNG")
+        if output.tell() > 5_000_000:
+            raise ValueError("normalized image size")
+        return output.getvalue()
+    except (ValueError, OSError, binascii.Error, Image.DecompressionBombError) as exc:
+        raise GatewayError("invalid_request", "Invalid model image", 400) from exc
