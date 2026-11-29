@@ -1,4 +1,5 @@
 import { dbExecute } from "@/lib/dbExecute";
+import { EXPLAIN_COPY } from "@/lib/newsfeedExplainProgress";
 
 const MISSING_TABLE = /no such table:\s*newsfeed_explanations/i;
 
@@ -52,7 +53,17 @@ export async function readExplainCache(
   }
 }
 
+const UNCACHEABLE = new Set<string>([
+  EXPLAIN_COPY.failed,
+  EXPLAIN_COPY.timeout,
+  EXPLAIN_COPY.busy,
+  EXPLAIN_COPY.unexplainable,
+  EXPLAIN_COPY.invalid,
+  EXPLAIN_COPY.auth,
+]);
+
 export async function writeExplainCache(row: ExplainCacheWrite): Promise<void> {
+  if (!row.explanation.trim() || UNCACHEABLE.has(row.explanation.trim())) return;
   try {
     await dbExecute(
       {
