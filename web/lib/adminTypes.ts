@@ -110,6 +110,13 @@ export type RestartLogEntry = {
   detail: string;
 };
 
+/** Latest action result; drives the row-level success/failure flash. */
+export type FlashTarget = {
+  unit: string;
+  at: number;
+  ok: boolean;
+};
+
 // --- Reliability surface (the isolated /edge-health daemon payload) ---
 
 export type UnitKind = "daemon" | "job";

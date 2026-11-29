@@ -8,7 +8,7 @@ import { toneClass } from "@/lib/format";
 import { useWatchlist } from "@/lib/useWatchlist";
 import { useViewport } from "@/lib/useViewport";
 import StarToggle from "@/components/StarToggle";
-import type { DeckKey } from "./AssetCockpit";
+import type { DeckKey } from "./cockpitTypes";
 
 type CockpitHeaderProps = {
   ticker: string;
