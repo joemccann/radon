@@ -128,18 +128,8 @@ type UseRegimeOptions = {
   endpoint?: string;
 };
 
-export function useRegime(marketState: boolean | MarketState | null = null, options: UseRegimeOptions = {}): UseSyncReturn<CriData> {
-  // Backward compatibility: if called with boolean (old API), convert to MarketState
-  let state: MarketState | null;
-  if (typeof marketState === "boolean") {
-    // true → OPEN, false → CLOSED
-    state = marketState ? MarketState.OPEN : MarketState.CLOSED;
-  } else {
-    state = marketState;
-  }
-
-  // Default to OPEN if not specified (maintains backward compatibility)
-  const actualState = state ?? MarketState.OPEN;
+export function useRegime(marketState: MarketState | null = null, options: UseRegimeOptions = {}): UseSyncReturn<CriData> {
+  const actualState = marketState ?? MarketState.OPEN;
 
   // Adaptive interval based on market state
   // OPEN: 60s (1 minute) - full rate during regular hours
