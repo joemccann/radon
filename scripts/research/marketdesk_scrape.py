@@ -30,6 +30,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from research.identify import TOPIC_FOLDERS
 from research.marketdesk_auth import BASE_URL, USER_AGENT, MarketDeskError, build_opener
 
 log = logging.getLogger("research.marketdesk")
@@ -160,6 +161,20 @@ def list_latest(session) -> list[ArticleRef]:
     return parse_items(session.api("POST", PROVISION_PATH, {"pathIds": ids}))
 
 
+def publisher_from_chain(folders, institution) -> str | None:
+    """Bank folder when it names a firm; otherwise the provision institution.
+
+    A topic bucket (Nuclear, Other) is not the publisher. The institution on
+    the provision row is, when the library filed the note under that bucket.
+    """
+    bank = folders[3] if isinstance(folders, list) and len(folders) > 3 else None
+    if isinstance(bank, str) and bank.strip() and bank.strip().casefold() not in TOPIC_FOLDERS:
+        return bank.strip()
+    if isinstance(institution, str) and institution.strip():
+        return institution.strip()
+    return bank.strip() if isinstance(bank, str) and bank.strip() else None
+
+
 def fetch_article(session, ref: ArticleRef) -> Article:
     """Summary, chart images and folder chain. An unprocessed item has an empty summary (caller decides)."""
     if not ARTICLE_ID_RE.fullmatch(ref.article_id):
@@ -169,7 +184,7 @@ def fetch_article(session, ref: ArticleRef) -> Article:
         raise ScrapeError("bad_response")
     folders = parse_folders(session.api("GET", f"/api/mobile/items/{ref.article_id}/path"))
     # [year, month, day, bank, desk...]: the bank folder names the publisher better than the desk label.
-    publisher = folders[3] if len(folders) > 3 else ref.institution
+    publisher = publisher_from_chain(folders, ref.institution)
     return Article(ref, ref.title, publisher, parse_summary(extra.get("summary")),
                    parse_images(extra.get("images"), ref.article_id), folders)
 
