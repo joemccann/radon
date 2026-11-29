@@ -26,7 +26,7 @@ try:
         check_statement_ok as _transport_check_ok,
         encode_arg as _encode_arg,
         execute_result as _transport_execute_result,
-        rows_as_tuples as _rows_as_tuples,
+        rows_as_tuples as _transport_rows_as_tuples,
     )
 except ImportError:
     from db.hrana_transport import (
@@ -36,7 +36,7 @@ except ImportError:
         check_statement_ok as _transport_check_ok,
         encode_arg as _encode_arg,
         execute_result as _transport_execute_result,
-        rows_as_tuples as _rows_as_tuples,
+        rows_as_tuples as _transport_rows_as_tuples,
     )
 
 try:
@@ -122,6 +122,18 @@ def _refuse_pytest_pollution() -> None:
         )
 
 
+def _check_statement_ok(body: dict) -> None:
+    _transport_check_ok(body, HranaHttpError)
+
+
+def _execute_result(body: dict) -> dict:
+    return _transport_execute_result(body, HranaHttpError)
+
+
+def _rows_as_tuples(result: dict) -> list[tuple]:
+    return _transport_rows_as_tuples(result, cell_value=_raw_cell_value)
+
+
 @measure_operation("database")
 def hrana_execute(
     sql: str, args: Sequence[Any] = (), timeout: float = HRANA_TIMEOUT_S
@@ -135,7 +147,7 @@ def hrana_execute(
         raise HranaHttpError("TURSO_DB_URL / TURSO_AUTH_TOKEN not configured")
     try:
         body = _post_pipeline(http_origin, token, sql, tuple(args), timeout)
-        _transport_check_ok(body, HranaHttpError)
+        _check_statement_ok(body)
     except HranaHttpError:
         raise
     except Exception as exc:
@@ -154,9 +166,7 @@ def hrana_query(
         raise HranaHttpError("TURSO_DB_URL / TURSO_AUTH_TOKEN not configured")
     try:
         body = _post_pipeline(http_origin, token, sql, tuple(args), timeout)
-        return _rows_as_tuples(
-            _transport_execute_result(body, HranaHttpError), cell_value=_raw_cell_value
-        )
+        return _rows_as_tuples(_execute_result(body))
     except HranaHttpError:
         raise
     except Exception as exc:

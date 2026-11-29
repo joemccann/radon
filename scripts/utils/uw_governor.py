@@ -56,7 +56,7 @@ def _database_path() -> Path:
     # Follow the canonical budget path so existing test/state isolation applies
     # to this coordinator too. An override supports an explicit shared volume.
     from utils.uw_budget import BUDGET_PATH
-    return Path(os.environ.get("RADON_UW_GOVERNOR_PATH") or BUDGET_PATH.with_name("uw_governor.sqlite3"))
+    return Path(os.environ.get("RADON_UW_GOVERNOR_PATH", "") or BUDGET_PATH.with_name("uw_governor.sqlite3"))
 
 
 def _day(now: float) -> str:
@@ -85,7 +85,7 @@ def _integer(value, *, minimum: int = 0, maximum: int = 2_000_000_000):
 
 
 def _policy() -> dict:
-    verified = os.environ.get("RADON_UW_LIMITS_VERIFIED") == "1"
+    verified = os.environ.get("RADON_UW_LIMITS_VERIFIED", "") == "1"
     raw_rpm = os.environ.get("RADON_UW_REQUESTS_PER_MINUTE", str(DEFAULT_RPM))
     rpm = _integer(raw_rpm, minimum=1, maximum=6000)
     if rpm is None:

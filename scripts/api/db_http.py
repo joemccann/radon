@@ -47,6 +47,7 @@ _pool = HranaPool(
 _local = _pool._local
 _close_keepalive = _pool.close
 _pooled_open = _pool._pooled_open
+_open_request = _pool.open_request
 
 
 def _post_statements(
@@ -55,7 +56,9 @@ def _post_statements(
     statements: Sequence[tuple[str, Sequence[Any]]],
     timeout: float,
 ) -> dict:
-    return _pool.post_statements(http_origin, token, statements, timeout)
+    return _pool.post_statements(
+        http_origin, token, statements, timeout, open_request=lambda req, t: _open_request(req, t)
+    )
 
 
 def _post_pipeline(
@@ -164,7 +167,7 @@ def hrana_transaction(statements: Sequence[tuple[str, Sequence[Any]]], timeout: 
         },
     )
     try:
-        with _pool.open_request(req, timeout) as response:
+        with _open_request(req, timeout) as response:
             raw = response.read(_MAX_RESPONSE_BYTES + 1)
         if len(raw) > _MAX_RESPONSE_BYTES:
             raise DbHttpError("transaction response exceeds limit")

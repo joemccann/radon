@@ -30,6 +30,10 @@ SHA = re.compile(r"[0-9a-f]{40}")
 try:
     from .release_checks import Check, ChecksSnapshot, PullRequest, REPO, _checks_green
 except ImportError:
+    import sys as _sys
+    _dir = str(Path(__file__).resolve().parent)
+    if _dir not in _sys.path:
+        _sys.path.insert(0, _dir)
     from release_checks import Check, ChecksSnapshot, PullRequest, REPO, _checks_green
 
 

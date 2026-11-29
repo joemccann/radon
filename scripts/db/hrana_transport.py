@@ -234,6 +234,8 @@ class HranaPool:
         token: str,
         statements: Sequence[tuple[str, Sequence[Any]]],
         timeout: float,
+        *,
+        open_request=None,
     ) -> dict:
         requests: list[dict[str, Any]] = [
             {
@@ -254,6 +256,7 @@ class HranaPool:
                 "Connection": "keep-alive",
             },
         )
-        with self.open_request(req, timeout) as resp:
+        opener = open_request or self.open_request
+        with opener(req, timeout) as resp:
             raw = resp.read(self._max_response_bytes())
         return json.loads(raw.decode("utf-8"))

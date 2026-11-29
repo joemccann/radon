@@ -54,11 +54,12 @@ except ImportError:  # pragma: no cover - direct script execution
 
 log = logging.getLogger("subscription_tokens")
 
+SERVICE_NAME = "subscription-tokens"
+
 try:
     from .subscription_vault_types import (
         PROVIDER_NAMES,
         RENAMED_PROVIDERS,
-        SERVICE_NAME,
         Vault,
         VaultUnavailable,
         _former_names,
@@ -68,7 +69,6 @@ except ImportError:  # pragma: no cover - direct script execution
     from subscription_vault_types import (  # type: ignore
         PROVIDER_NAMES,
         RENAMED_PROVIDERS,
-        SERVICE_NAME,
         Vault,
         VaultUnavailable,
         _former_names,
