@@ -1,6 +1,5 @@
 "use client";
 
-import { useMemo } from "react";
 import { useSyncHook, type UseSyncReturn } from "./useSyncHook";
 import type { FlowAnalysisData } from "./types";
 
@@ -11,6 +10,5 @@ const config = {
 };
 
 export function useFlowAnalysis(active: boolean): UseSyncReturn<FlowAnalysisData> {
-  const stableConfig = useMemo(() => config, []);
-  return useSyncHook<FlowAnalysisData>(stableConfig, active);
+  return useSyncHook<FlowAnalysisData>(config, active);
 }

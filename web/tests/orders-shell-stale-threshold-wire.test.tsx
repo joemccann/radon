@@ -64,7 +64,7 @@ vi.mock("@/lib/useMarketHours", async (importOriginal) => {
   return { ...actual, useMarketHours: () => actual.MarketState.CLOSED };
 });
 vi.mock("@/lib/OrderActionsContext", () => ({
-  useOrderActions: () => ({ drainNotifications: () => [], setOrdersUpdater: () => {} }),
+  useOrderActions: () => ({ drainNotifications: () => [], subscribeNotifications: () => () => {}, setOrdersUpdater: () => {} }),
 }));
 vi.mock("@/lib/RealtimePricesContext", () => ({
   useRealtimePrices: () => ({

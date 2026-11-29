@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { ChevronDown, ChevronRight, History, XCircle } from "lucide-react";
-import type { PositionFillGroup } from "@/components/WorkspaceSections";
+import type { PositionFillGroup } from "@/lib/orders/executedOrderGroups";
 import { formatExecutedFillTime } from "@/lib/orders/executedToday";
 import { fmtPrice } from "@/lib/positionUtils";
 import Card from "./Card";

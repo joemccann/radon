@@ -231,18 +231,18 @@ def test_verified_unlimited_removes_stale_legacy_scan_brake(monkeypatch):
     monkeypatch.setenv("RADON_UW_LIMITS_VERIFIED", "1")
     monkeypatch.setenv("RADON_UW_DAILY_LIMIT", "unlimited")
     uw_budget.record_hits(40000)
-    assert uw_budget.should_block_universe_scan() is False
-    assert uw_budget.remaining() == float("inf")
-    assert uw_budget.usage_snapshot()["limit"] is None
-    assert uw_budget.usage_snapshot()["remaining"] is None
+    assert gov.should_block_universe_scan() is False
+    assert gov.remaining() == float("inf")
+    assert gov.usage_snapshot()["limit"] is None
+    assert gov.usage_snapshot()["remaining"] is None
 
 
 def test_corrupt_legacy_state_still_blocks_under_unlimited_policy(monkeypatch):
     monkeypatch.setenv("RADON_UW_LIMITS_VERIFIED", "1")
     monkeypatch.setenv("RADON_UW_DAILY_LIMIT", "unlimited")
     uw_budget.BUDGET_PATH.write_text("broken")
-    assert uw_budget.should_block_universe_scan() is True
-    assert uw_budget.remaining() == 0
+    assert gov.should_block_universe_scan() is True
+    assert gov.remaining() == 0
 
 
 def test_client_does_not_follow_provider_redirects(monkeypatch):
