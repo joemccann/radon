@@ -37,7 +37,7 @@ from utils.scan_health import (
     next_quota_reset_iso,
     record_scan_degraded,
 )
-from utils.uw_budget import should_block_universe_scan
+from utils.uw_governor import should_block_universe_scan
 from utils.uw_surface import fetch_surface, scan_ib_session
 
 try:

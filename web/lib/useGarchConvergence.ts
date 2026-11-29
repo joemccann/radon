@@ -1,6 +1,5 @@
 "use client";
 
-import { useMemo } from "react";
 import { useSyncHook, type UseSyncReturn } from "./useSyncHook";
 import type { GarchConvergenceData } from "./types";
 
@@ -19,6 +18,5 @@ const config = {
 };
 
 export function useGarchConvergence(active: boolean): UseSyncReturn<GarchConvergenceData> {
-  const stableConfig = useMemo(() => config, []);
-  return useSyncHook<GarchConvergenceData>(stableConfig, active);
+  return useSyncHook<GarchConvergenceData>(config, active);
 }

@@ -1,6 +1,5 @@
 "use client";
 
-import { useMemo } from "react";
 import { useSyncHook, type UseSyncReturn } from "./useSyncHook";
 import type { LeapData } from "./types";
 
@@ -18,6 +17,5 @@ const config = {
 };
 
 export function useLeap(active: boolean): UseSyncReturn<LeapData> {
-  const stableConfig = useMemo(() => config, []);
-  return useSyncHook<LeapData>(stableConfig, active);
+  return useSyncHook<LeapData>(config, active);
 }

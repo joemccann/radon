@@ -71,7 +71,6 @@ def signal_state_series(dates: list[date], closes: list[float]) -> list[str | No
     if len(dates) != len(closes):
         raise ValueError("dates and closes must align")
 
-    ladder = traditional_box_ladder()
     states: list[str | None] = []
     state: str | None = None
 
@@ -125,5 +124,4 @@ def signal_state_series(dates: list[date], closes: list[float]) -> list[str | No
 
         states.append(state)
 
-    _ = ladder  # ladder cached; retained for readability of the walk above
     return states

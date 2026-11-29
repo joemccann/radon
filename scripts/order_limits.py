@@ -411,16 +411,59 @@ def combo_max_loss(params: dict) -> Optional[float]:
     return quantity * max(risk_per_unit - credit_per_unit, 0.0)
 
 
+def _norm_expiry(raw: Any) -> str:
+    return str(raw or "").replace("-", "")
+
+
+def _norm_right(raw: Any) -> str:
+    value = str(raw or "").upper()
+    return {"CALL": "C", "PUT": "P", "STOCK": "STK", "FUTURE": "FUT"}.get(value, value)
+
+
+def _combo_expiry_loss(legs: Any, quantity: float, price: float, sell: bool) -> Optional[float]:
+    """Exact worst case at expiry for single-expiry option combos.
+
+    The payoff is piecewise linear, so its minimum sits at S=0 or a strike
+    unless calls are net short (unbounded). A debit structure therefore risks
+    its premium, not its width. None (fall back to the margin proxy) for
+    stock legs, calendars, or a net short call tail.
+    """
+    if not isinstance(legs, list) or not legs:
+        return None
+    parsed = []
+    for leg in legs:
+        if not isinstance(leg, dict):
+            return None
+        right = _norm_right(leg.get("right"))
+        strike = _finite(leg.get("strike"))
+        ratio = _finite(leg.get("ratio", 1) or 1)
+        if right not in ("C", "P") or strike is None or strike <= 0 or ratio is None or ratio <= 0:
+            return None
+        side = -1.0 if str(leg.get("action") or "").upper().startswith("SELL") else 1.0
+        parsed.append((right, strike, side * ratio, _norm_expiry(leg.get("expiry"))))
+    if len({expiry for *_, expiry in parsed}) != 1:
+        return None
+    if sum(signed for right, _, signed, _ in parsed if right == "C") < 0:
+        return None
+
+    def payoff(spot: float) -> float:
+        return sum(
+            signed * (max(spot - strike, 0.0) if right == "C" else max(strike - spot, 0.0))
+            for right, strike, signed, _ in parsed
+        )
+
+    worst = min(payoff(spot) for spot in [0.0] + [strike for _, strike, _, _ in parsed])
+    is_debit = (price > 0) != sell
+    cost = abs(price) if is_debit else -abs(price)
+    return abs(quantity) * max(cost - worst, 0.0) * 100.0
+
+
 def _limit_combo_expiry_loss(params: dict) -> Optional[float]:
     """Exact single-expiry loss for a limit combo, or None to keep the proxy.
 
     A SELL envelope is reversed once here. ``combo_max_loss`` reverses again
     from the envelope, so this must not hand it already-flipped legs.
     """
-    try:
-        from bankroll_guard import _combo_expiry_loss
-    except ImportError:
-        from scripts.bankroll_guard import _combo_expiry_loss
     quantity = _finite(params.get("quantity"))
     price = _finite(params.get("limitPrice") or params.get("stopPrice"))
     if quantity is None or price is None or quantity == 0 or price == 0:
@@ -591,37 +634,6 @@ def check_order_limits(params: dict) -> Optional[dict[str, Any]]:
         }
 
     return None
-
-
-def check_placement_limits(params: dict) -> Optional[dict[str, Any]]:
-    """Placement fat-finger check, including a fresh reducing close.
-
-    ``check_order_limits`` prices a SELL envelope as new short assignment.
-    That refusal stands unless the latest portfolio snapshot is inside the
-    bankroll freshness window and every leg only reduces a held leg
-    (REL-329 / R-740). The snapshot read is attempted only after that one
-    code fires, and a failed read keeps the refusal. Quantity, notional,
-    and shape refusals are never waived.
-    """
-    violation = check_order_limits(params)
-    if not violation or violation.get("code") != "ORDER_MAX_LOSS_LIMIT":
-        return violation
-    try:
-        from bankroll_guard import fresh_reducing_close, _load_latest_snapshot, _utcnow
-    except ImportError:
-        from scripts.bankroll_guard import (
-            fresh_reducing_close,
-            _load_latest_snapshot,
-            _utcnow,
-        )
-    try:
-        snapshot = _load_latest_snapshot()
-        now = _utcnow()
-    except Exception:  # noqa: BLE001 — unreadable snapshot keeps the refusal
-        return violation
-    if fresh_reducing_close(params, snapshot, now):
-        return None
-    return violation
 
 
 def _is_known_action(action: Any) -> bool:
