@@ -295,14 +295,23 @@ export function useSyncHook<T>(config: UseSyncConfig<T>, active: boolean): UseSy
           signal: AbortSignal.timeout(SYNC_REQUEST_TIMEOUT_MS),
         });
         networkResolved = true;
-        if (identityGeneration !== getReturnCacheGeneration()) return;
+        if (identityGeneration !== getReturnCacheGeneration()) {
+          setLoading(false);
+          return;
+        }
         const meta = readOfflineMeta(res.headers);
         if (meta.servedOffline) reportOfflineServed(meta.cachedAt);
         else reportFetchSuccess();
         if (!res.ok) throw new Error(await readErrorResponse(res, "The data could not be loaded. Please try again."));
         const json = (await res.json()) as T;
-        if (identityGeneration !== getReturnCacheGeneration()) return;
-        if (seq <= appliedSeqRef.current) return;
+        if (identityGeneration !== getReturnCacheGeneration()) {
+          setLoading(false);
+          return;
+        }
+        if (seq <= appliedSeqRef.current) {
+          setLoading(false);
+          return;
+        }
         appliedSeqRef.current = seq;
         const scanFailed = (json as { scan_succeeded?: unknown } | null)?.scan_succeeded === false;
         const sync = extractTimestamp ? extractTimestamp(json) : null;
@@ -321,7 +330,10 @@ export function useSyncHook<T>(config: UseSyncConfig<T>, active: boolean): UseSy
         clearRetry();
         armRetry(json);
       } catch (err) {
-        if (identityGeneration !== getReturnCacheGeneration()) return;
+        if (identityGeneration !== getReturnCacheGeneration()) {
+          setLoading(false);
+          return;
+        }
         if (!networkResolved) reportFetchFailure();
         if (seq <= appliedSeqRef.current) {
           setLoading(false);

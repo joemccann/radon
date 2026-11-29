@@ -3,7 +3,7 @@ import RequestError from "@/components/RequestError";
 import ErrorToast from "@/components/ErrorToast";
 
 import { userErrorMessage } from "@/lib/userError";
-import { useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useNewsfeedPosts, type NormalisedPost } from "@/lib/useNewsfeedPosts";
@@ -115,10 +115,16 @@ export default function ResearchWorkbench({ portfolio }: { portfolio?: Portfolio
   const [notice, setNotice] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const sourceRef = useRef<HTMLElement>(null);
+  const scrollToSourceRef = useRef(false);
   const analysis = useMemo(() => analyzeResearch(workspace, asOf), [workspace, asOf]);
   const current = workspace.documents.find((document) => document.id === selected);
   const cite = (fact: ResearchFact) => <Citation key={fact.id} fact={fact} sources={workspace.documents} onInspect={inspect} />;
-  function inspect(id: string) { setSelected(id); setTimeout(() => sourceRef.current?.scrollIntoView({ behavior: "auto", block: "start" }), 0); }
+  useEffect(() => {
+    if (!scrollToSourceRef.current || !selected) return;
+    scrollToSourceRef.current = false;
+    sourceRef.current?.scrollIntoView({ behavior: "auto", block: "start" });
+  }, [selected]);
+  function inspect(id: string) { scrollToSourceRef.current = true; setSelected(id); }
   function add(document: SourceDocument) {
     if (workspace.documents.some((source) => source.id === document.id)) throw new Error("This source is already in the workspace.");
     const next = parseResearchWorkspace({ ...workspace, documents: [...workspace.documents, document], facts: [...workspace.facts, ...extractDocumentFacts(document)] });
