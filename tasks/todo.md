@@ -1,3 +1,13 @@
+# Explain chart-post toast (2026-11-29)
+
+- [x] T1 depends_on: [] Failing tests: 6+ figures and a long body are rejected; wide charts, gateway 413, malformed JSON, and timeouts become the generic toast.
+- [x] T2 depends_on: [T1] Truncate instead of rejecting. Drop oversized charts. Retry transient gateway errors. Explain from text. Publish a locally checked draft. Do not cache a failure.
+- [x] T3 depends_on: [T2] Focused vitest green. PR. Do not merge. Do not deploy.
+
+## Review
+
+The toast was the client hiding every failure, and the usual failure was admission: a Morgan Stanley card with more than 4 charts never reached the model. Vision and Humanizer failures on the charts that did fit took the same path.
+
 # Repair gateway model resolution on both hosts
 
 - [x] T1 depends_on: [] Compare deployed Mac and VPS behavior with main.

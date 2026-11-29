@@ -7,7 +7,10 @@ export type ExplainImageBlock = {
 };
 
 const MAX_IMAGES = 2;
-const MAX_BYTES = 2 * 1024 * 1024;
+/** Two charts stay under the gateway's 16MB request cap and its 5MB image cap. */
+export const EXPLAIN_IMAGE_MAX_BYTES = 1_200_000;
+/** Gateway rejects images above 16 megapixels. Charts are dropped before that. */
+export const EXPLAIN_IMAGE_MAX_PIXELS = 4_000_000;
 const RESEARCH_FILE = /^\/api\/newsfeed\/research\/files\/([a-f0-9]{64})\.png$/i;
 const ALLOWED_TYPES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
 
@@ -55,12 +58,33 @@ function admitUrl(raw: string): FetchTarget | null {
   }
 }
 
-async function readBytes(response: Response): Promise<Uint8Array | null> {
+function u32(bytes: Uint8Array, offset: number): number {
+  return (bytes[offset] * 0x1000000) + ((bytes[offset + 1] << 16) | (bytes[offset + 2] << 8) | bytes[offset + 3]);
+}
+
+function pixelCount(bytes: Uint8Array): number | null {
+  if (
+    bytes.length >= 24
+    && bytes[0] === 0x89 && bytes[1] === 0x50
+    && bytes[12] === 0x49 && bytes[13] === 0x48 && bytes[14] === 0x44 && bytes[15] === 0x52
+  ) {
+    const width = u32(bytes, 16);
+    const height = u32(bytes, 20);
+    if (width > 0 && height > 0) return width * height;
+  }
+  return null;
+}
+
+async function readBytes(response: Response): Promise<{ bytes: Uint8Array; mediaType: string } | null> {
+  const declared = Number(response.headers.get("content-length"));
+  if (Number.isFinite(declared) && declared > EXPLAIN_IMAGE_MAX_BYTES) return null;
   const bytes = new Uint8Array(await response.arrayBuffer());
-  if (bytes.length === 0 || bytes.length > MAX_BYTES) return null;
+  if (bytes.length === 0 || bytes.length > EXPLAIN_IMAGE_MAX_BYTES) return null;
   const mediaType = mediaTypeFrom(response.headers.get("content-type"), bytes);
   if (!mediaType) return null;
-  return bytes;
+  const pixels = pixelCount(bytes);
+  if (pixels !== null && pixels > EXPLAIN_IMAGE_MAX_PIXELS) return null;
+  return { bytes, mediaType };
 }
 
 function toBlock(bytes: Uint8Array, mediaType: string): ExplainImageBlock {
@@ -78,21 +102,26 @@ async function fetchTarget(
     ? await radonFetchResponse(target.path, { token: opts?.token, signal: opts?.signal, cache: "no-store" })
     : await fetch(target.url, { signal: opts?.signal, cache: "no-store", redirect: "error" });
   if (!response.ok) return null;
-  const bytes = await readBytes(response);
-  if (!bytes) return null;
-  const mediaType = mediaTypeFrom(response.headers.get("content-type"), bytes);
-  if (!mediaType) return null;
-  return toBlock(bytes, mediaType);
+  const read = await readBytes(response);
+  if (!read) return null;
+  return toBlock(read.bytes, read.mediaType);
 }
 
-export async function loadExplainImages(
+export type ExplainImageSet = {
+  images: ExplainImageBlock[];
+  skipped: number;
+};
+
+export async function loadExplainImageSet(
   urls: string[],
   opts?: { token?: string; signal?: AbortSignal },
-): Promise<ExplainImageBlock[]> {
+): Promise<ExplainImageSet> {
   const admitted: FetchTarget[] = [];
+  let skipped = 0;
   for (const url of urls) {
     const target = admitUrl(url);
     if (target) admitted.push(target);
+    else skipped += 1;
   }
   const images: ExplainImageBlock[] = [];
   let index = 0;
@@ -108,7 +137,15 @@ export async function loadExplainImages(
     }));
     for (const image of fetched) {
       if (image && images.length < MAX_IMAGES) images.push(image);
+      else skipped += 1;
     }
   }
-  return images;
+  return { images, skipped };
+}
+
+export async function loadExplainImages(
+  urls: string[],
+  opts?: { token?: string; signal?: AbortSignal },
+): Promise<ExplainImageBlock[]> {
+  return (await loadExplainImageSet(urls, opts)).images;
 }
