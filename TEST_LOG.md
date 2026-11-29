@@ -1436,3 +1436,56 @@ Per-finding pre-commit focused gates passed 133 (T-538), 361 (T-540), 8 (T-541) 
 | ID | Status | Evidence |
 |---|---|---|
 | T-593 | DONE | Chained URLError `assert 1 == 0`; cause-less TimeoutError text `assert 0 == 1` (`/tmp/t593-red.log`). `_is_transport_blip` uses `is_transport_error` on `__cause__`. Green 10 passed; file 104 passed ×3. Closing rounds: root pytest Darwin 5-red is T-591+T-592 on #1587; r3 credentials xdist flake then serial 2 passed; 19,866/19,866/19,865 passed / 10 skipped / 40 subtests. Vitest 11,631 passed / 21 skipped / 1,209 files each round. Cloud 58 failed / 4,288 passed / 23 skipped each round, 0 added / 0 removed against `8aaad84e9`. |
+
+## 2026-11-18
+
+| ID | Status | Evidence |
+|---|---|---|
+| T-594 | DONE | Mutation `if False and` on the index-options stale fallback: 1 failed / 1 passed (`/tmp/t594-red.log`, 502 timeout while `test_subprocess_failure_returns_502` stayed green). Restored product source. Green 2 passed; file+budget 9 passed ×3. Product source unchanged. |
+
+## 2026-11-19
+
+| ID | Status | Evidence |
+|---|---|---|
+| T-595 | DONE | Old daily fill at 17:00 ET: 1 failed / 21 passed (`due` true vs false, `/tmp/t595-red.log`). Green: 22 passed; related rail files 106 passed ×2. e2e countdown `Due`, `data-state="due"`, fill `100.00`. Product source unchanged. Playwright left to CI. Closing rounds: root pytest credentials xdist flake then serial 2 passed each round; 19,920 passed / 10 skipped / 40 subtests. Vitest 11,664 passed / 21 skipped / 1,211 files each round. Cloud 58 failed / 4,292 passed / 23 skipped each round, 0 added / 0 removed vs origin/main `45660cd1c`. |
+| T-596 | DONE | Hourly mutation: 1 failed / 1 passed (`expected 1 to be 2` at 5 minutes, `/tmp/t596-red.log`). Restored 300_000. Green: 2 passed ×3. Product source unchanged. Closing rounds: same as T-595. |
+
+## 2026-11-20
+
+| ID | Status | Evidence |
+|---|---|---|
+| T-597 | DONE | shareBody mutation: existing four files 26 passed; new wire test 1 failed / 1 passed (POST `/api/regime/share` with no body while the hero is live). Restored both props. Green 2 passed ×3. Product source unchanged. Closing rounds: root pytest r1 19,956 passed / 11 skipped; r2 credentials xdist flake then serial 2 passed; r3 19,956 passed / 11 skipped. Vitest 11,678 passed / 21 skipped / 1,215 files each round. Cloud 58 failed / 4,292 passed / 23 skipped each round, 0 added / 0 removed vs origin/main `1ef4fdff5`. |
+
+## 2026-11-22
+
+| ID | Status | Evidence |
+|---|---|---|
+| T-598 | DONE | Serial `OSError: AF_UNIX path too long` / `unavailable` / missing sock (`/tmp/pytest-runner-serial-1.log`). Sockets under `/tmp`. Green 4 passed; files 177 passed. Product source unchanged. Closing rounds: r1/r2 20,141 passed; r3 credentials xdist flake then serial 11 passed. Vitest 11,681 passed / 21 skipped / 1,215 files each round. Cloud 58 failed / 4,293 passed / 23 skipped each round, 0 added / 0 removed against `194f62060`. |
+| T-599 | DONE | Hartnett byline `PublicationAdmissionError: EQUITY_RESEARCH_SUBJECT_UNRESOLVED` (`/tmp/t599-red.log`). `page_text` is body then title. Green 2 passed ×3; blast 273 passed. Closing rounds: same as T-598. |
+
+## 2026-11-24
+
+| ID | Status | Evidence |
+|---|---|---|
+| T-600 | DONE | Hourly mutation: panel 27 passed, hook poll 1 failed (`expected 1 to be 2`, `/tmp/t600-red.log`). Restored `300_000`. Green 2 passed ×3. Product source unchanged. Closing rounds: root pytest load flake then serial green each round; 20,201 passed / 11 skipped / 40 subtests. Vitest 11,692 passed / 21 skipped / 1,220 files each round. Cloud 58 failed / 4,307 passed / 23 skipped each round, 0 added / 0 removed against `194f62060`. |
+| T-601 | DONE | Dropped `with shared_browser():` left the substring check 3 passed (`/tmp/t601-harm-green.log`). AST walk 1 failed at `generate_gex_share.py:663` (`/tmp/t601-red.log`). Restored wrapper. Green 4 passed ×3. Product source unchanged. Closing rounds: same as T-600. |
+| T-602 | DONE | Serial `OSError: AF_UNIX path too long` (`/tmp/pytest-1-serial.log`). Socket under `/tmp`. Green 1 passed; file 23 passed ×3. Product source unchanged. Closing rounds: same as T-600. |
+## 2026-11-25
+
+| ID | Status | Evidence |
+|---|---|---|
+| T-603 | DONE | Live gateway call 1 failed in 43.41s (`/tmp/cta-serial-1.log`). Equality stayed green after one recorded `chat` (`/tmp/t603-harm.log`). Token-absent skip: 1 failed (`assert [] == ['chat']`, `/tmp/t603-red.log`), reverted. Green 33 passed ×3. Product source unchanged. Closing rounds: publisher AF_UNIX remains (T-602 on #1654). R1/r3 credentials xdist flake, serial 2 passed. Vitest 11,690 passed / 21 skipped / 1,218 files each round. Cloud 58 failed / 4,307 passed / 23 skipped each round, 0 added / 0 removed vs origin/main `4d6687cf5`. |
+## 2026-11-26
+
+| ID | Status | Evidence |
+|---|---|---|
+| T-604 | DONE | `cmd_serve` billion-slot semaphore: `assert 65 == 64` (`/tmp/t604-red.log`). Constant 100000: `assert 100000 == 64` (`/tmp/t604-red-constant.log`). Restored product source. Green 3 passed (`/tmp/t604-t605-green.log`). Product source unchanged. Closing rounds: root pytest red only on T-602 (and r2 T-603, r2/r3 credentials flake then serial 2 passed). Vitest 11,691 passed / 21 skipped / 1,218 files each round. Cloud 58 failed / 4,307 passed / 23 skipped each round, 0 added / 0 removed vs origin/main `6dd0418de`. |
+| T-605 | DONE | `refuse_link` and the key-path check returning 0: `assert 0 == 77` (`/tmp/t605-red.log`, `/tmp/t605-red-inline.log`). Source greps had stayed green. Restored product source. Green in `/tmp/t604-t605-green.log`. Product source unchanged. Closing rounds: same as T-604. |
+| T-606 | DONE | Thanksgiving 10:00 ET is not an EXT session. Weekend-only helper: 3 failed / 3 passed, `assert 'degraded' == 'down'` (`/tmp/pytest-1-health-serial.log`). Helper walks closed days. Green 6 passed ×3 (`/tmp/t606-green.log`). Product source unchanged. Closing rounds: same as T-604. |
+## 2026-11-27
+
+| ID | Status | Evidence |
+|---|---|---|
+| T-607 | DONE | Serial `OSError: AF_UNIX path too long` at `idle.connect` (`/tmp/t607-serial.log`). Socket under `/tmp`. Green 1 passed; file 35 passed. Product source unchanged. Closing rounds: each full pytest had one xdist flake then a serial pass; 20,257/20,258/20,258 passed with 11 skipped and 40 subtests. Vitest 11,692 passed / 21 skipped / 1,218 files each round. Cloud 58 failed / 4,307 passed / 23 skipped each round, 0 added / 0 removed against `6dd0418de`. |
+| T-608 | DONE | Series type-check removed: 19 passed and payload kept `book XOFF` (`/tmp/t608-mutation.log`). New cases 1 failed / 18 passed (`/tmp/t608-red.log`). Restored product source. Green 19 passed ×3. Closing rounds: same as T-607. |
+| T-609 | DONE | Split-line `chown` of the expanded key: grep 1 passed, executing test failed (`/tmp/t609-red.log`). Restored product source. Green file 24 passed. Closing rounds: same as T-607. |

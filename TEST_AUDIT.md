@@ -12492,3 +12492,334 @@ Serial from the repo root, Python 3.13.16, `/bin/bash` 3.2.57, caddy on PATH, no
 | 1 | 5 failed (T-591×3 + T-592×2) / 19,866 passed / 10 skipped / 40 subtests (110.14s) | 11,631 passed / 21 skipped / 1,209 files (50.25s) | 58 failed / 4,288 passed / 23 skipped (975.85s) | — |
 | 2 | 5 failed (same T-591+T-592) / 19,866 passed / 10 skipped / 40 subtests (177.40s) | 11,631 passed / 21 skipped / 1,209 files (128.55s) | 58 failed / 4,288 passed / 23 skipped (1037.57s) | 0 added / 0 removed |
 | 3 | credentials xdist flake then serial 2 passed; 5 Darwin T-591+T-592 / 19,865 passed / 10 skipped / 40 subtests (159.14s) | 11,631 passed / 21 skipped / 1,209 files (100.69s) | 58 failed / 4,288 passed / 23 skipped (984.57s) | 0 added / 0 removed |
+
+## Delta audit 2026-11-18
+
+Range `b40788e1ac5f10745726d7960ca8b51cd96d2a53..6d1e5541a1fd5e583bad5d44ce06dc1b2c7a034c`: 41 commits / 40 paths. Newest trusted checkpoint on issue #83 is `audited-through: b40788e1ac5f10745726d7960ca8b51cd96d2a53` (2026-11-17). It carried no open verified finding. Open `testing/` PR #1598 (T-593, CI green) is skipped so tonight neither repeats nor reallocates it. Highest id T-593. Next id T-594.
+
+Codemap (`tools/codemap/codemap.json`) has no node for `cloud/scripts/radon-app-runtime.sh`, `scripts/runner/hooks/security_post.sh`, or `scripts/research/marketdesk_pdf_store.py`. `rg` confirmed importers: `web/tests/probe-freshness.test.ts` and `web/tests/probe-freshness-route.test.ts` for journal liveness; `scripts/api/tests/test_ws_ticket_validate_local_only.py` for the loopback validator; `scripts/tests/test_marketdesk_pdf_sim.py` / `test_marketdesk_pdf_store.py` for PDF age-out and reclaim; `cloud/tests/test_cip030_podman_pull_skip.py` for the podman pull skip. Inverse: `scripts/api/tests/test_index_options_chain.py` gained `isolated_cache_dir` so leftover DATA_DIR files cannot skip `ib_chain.py`, but `test_subprocess_failure_returns_502` still uses an empty tmp dir, so PERF-058's stale-on-failure path (`scripts/api/server.py:5173-5176`) has no failing-test-first pin. Futures sibling is `test_futures_chain.py:161`.
+
+`ci.yml` and coverage thresholds (`vitest.config.ts` lines 75 / functions 71 / branches 65; pytest `--fail-under=56`) are unchanged in the range. No new `skip` / `xfail`. Re-triaged `TEST_LOG.md`: T-590 SUPERSEDED, T-591 / T-592 DONE. T-593 lives on #1598. Historical OPEN/BLOCKED rows T-488 / T-490 / T-492 / T-493 / T-495 have later DONE evidence.
+
+Not filed: probe journal-liveness matrix (evaluateJournalCheck + route SQL `not_ok_since` + health-probe additive keys); service-token `/ws-ticket` set-equality plus live 401/403; CIP-030 pull-skip argv; PDF age-out / protected-claim sims; T-592 bash 3.2 fence (already merged).
+
+### T-594 — P1 — Index-options live miss with a cache 502s with every existing test still green
+
+`scripts/api/server.py:5111-5176` (PERF-058) serves a same-day cache without spawning, then on a live miss returns the last-good book flagged `stale` so the VIX/SPX/NDX ticket does not show a timeout. `scripts/api/tests/test_index_options_chain.py:99-105` (`test_subprocess_failure_returns_502`) writes no cache. `scripts/api/tests/test_index_options_chain_cache_budget.py:70-108` only pins spawn counts on success. Mutation `if False and` on the stale fallback: new test 1 failed / 1 passed (`/tmp/t594-red.log`, 502 `"The operation was aborted due to timeout"`); the pre-existing 502 case stayed green.
+
+Acceptance: a cross-day cache plus a timed-out `ib_chain.py` returns 200 `stale=true` with the cached `conId`. No cache still 502s. Disabling the fallback fails the cached case.
+
+Audited through: 6d1e5541a1fd5e583bad5d44ce06dc1b2c7a034c on 2026-11-18 — 1 new finding
+
+## Remediation 2026-11-18
+
+| Finding | Status | Red / green evidence |
+|---|---|---|
+| T-594 | DONE | Mutation `if False and` at `server.py:5173`: 1 failed / 1 passed (`/tmp/t594-red.log`). Restored product source. Green: 2 passed (`/tmp/t594-green.log`); `test_index_options_chain.py` + budget 9 passed ×3. Product source unchanged. |
+
+### Closing gates 2026-11-18
+
+Serial from the repo root, Python 3.13, `/bin/bash` 3.2.57, caddy on PATH, node v26.12.1. Root pytest r1/r2/r3 had the known credentials xdist clock flake in `test_real_stalled_vault_stops_at_request_deadline_or_disconnect[True]`; r3 also had `test_many_assignment_lines_stay_linear` under load. Each isolated serial retry passed. Vitest EXIT 0 each round. Cloud EXIT 1 each round. FAILED list matches the origin/main audit run at `6d1e5541a` (58 nodes, 0 added / 0 removed). Linux CI is the authority.
+
+| Round | Root pytest | Vitest | cloud/tests | FAILED vs origin/main |
+|---|---|---|---|---|
+| 1 | credentials xdist flake then serial 2 passed; 19,900 passed / 10 skipped / 40 subtests (160.65s) | 11,651 passed / 21 skipped / 1,209 files (98.08s) | 58 failed / 4,292 passed / 23 skipped (975.72s) | 0 added / 0 removed |
+| 2 | credentials xdist flake then serial 1 passed ×3; 19,900 passed / 10 skipped / 40 subtests (165.15s) | 11,651 passed / 21 skipped / 1,209 files (101.85s) | 58 failed / 4,292 passed / 23 skipped (975.74s) | 0 added / 0 removed |
+| 3 | credentials xdist flake + linear load flake then serial 1 passed each; 19,899 passed / 10 skipped / 40 subtests (189.01s) | 11,651 passed / 21 skipped / 1,209 files (105.65s) | 58 failed / 4,292 passed / 23 skipped (1143.87s) | 0 added / 0 removed |
+
+## Delta audit 2026-11-19
+
+Range `6d1e5541a1fd5e583bad5d44ce06dc1b2c7a034c..45660cd1c9e352ee799ea4f721e3c7933ee4f6a3`: 22 commits / 45 paths. Newest trusted checkpoint on issue #83 is `audited-through: 6d1e5541a1fd5e583bad5d44ce06dc1b2c7a034c` (2026-11-18). It carried no open verified finding. Open `testing/` PRs: #1606 (T-594, all checks green) and #1598 (T-593, all checks green). Highest id in ledgers T-592; PRs hold T-593/T-594. Next id T-595.
+
+Codemap has no node for `scripts/utils/share_cards.py` or the timer units. `rg` confirmed importers: `scripts/tests/test_share_cards_dir.py` and `scripts/tests/test_vixcor.py` / `web/tests/vixcor-*.ts*` for the live row; `web/tests/refresh-schedule.test.ts` for the 5-minute OnCalendar pin. Inverse: `web/lib/refreshSchedule.ts` IV_RANK_REFRESH grew the 09:00-16:55 ET line, but `web/tests/freshness-rail.test.ts` switched to a `DAILY_2210` fixture and `web/e2e/ivrank-tab.spec.ts:191-226` still asserted the daily behind/95.14 fill at 17:00 ET. `web/lib/useIvRank.ts:12` dropped to `interval: 300_000` with no hook test (`ivrank-panel.test.tsx` mocks the hook); `web/tests/vixcor-hook.test.tsx:113` already pins the vixcor sibling.
+
+`ci.yml` and coverage thresholds (`vitest.config.ts` lines 75 / functions 71 / branches 65) are unchanged in the range. No new `skip` / `xfail`. Re-triaged `TEST_LOG.md`: T-588 / T-589 / T-591 / T-592 remain DONE; T-590 SUPERSEDED; T-493 / T-495 / T-488 have later DONE evidence.
+
+Not filed: ivrank/vixcor `SERVICE_FRESHNESS_WINDOWS` stay 26h (`serviceHealthWindows.ts:222-228`), matching the vix-pc / vixts 5-minute-plus-daily pattern; `_expected_live_corr` in `test_vixcor.py` mirrors `compute_corr_series` beside date/gap/write assertions; `web/app/api/ivrank/route.ts:30` comment still says daily (the 48h max-age still holds).
+
+### T-595 — P1 — IV RANK freshness rail still asserted the daily 24h fill after the timer went 5-minute
+
+`web/lib/refreshSchedule.ts:60-63` is 09:00-16:55 ET every 5 minutes plus 22:10 UTC. `web/e2e/ivrank-tab.spec.ts:212-226` (T-221) pinned 17:00 ET Wednesday / asOf Tuesday as `data-state="behind"`, countdown `1h 10m`, fill `95.14`. `computeFreshnessRail(IV_RANK_REFRESH, "2026-08-25", 2026-08-26T21:00Z)` is now `due=true`, `elapsedFraction=1`, last sample 20:55 UTC. The vitest rail cases no longer import `IV_RANK_REFRESH`, so a wrong-schedule regression of the live constant is untested in CI. Spec is not in the Playwright CI job.
+
+Acceptance: `computeFreshnessRail(IV_RANK_REFRESH, "2026-08-25", WED_1700_ET)` is due, not overdue, awaiting 2026-08-26, fill `100.00`, last sample 20:55 UTC, next 22:10 UTC. Reasserting `due=false` / `95.14` fails. The e2e at the same clock reads `Due` / `data-state="due"` / fill `100.00`.
+
+### T-596 — P2 — useIvRank 5-minute poll is untested, so an hourly revert stays green
+
+`web/lib/useIvRank.ts:12` is `interval: 300_000`. Codemap lists no test importer; `web/tests/ivrank-panel.test.tsx:132` mocks the hook. `web/tests/vixcor-hook.test.tsx:113-131` pins the sibling. Mutation `300_000` → `3_600_000`: GET case stayed green, poll case 1 failed (`expected 1 to be 2` at 5 minutes, `/tmp/t596-red.log`).
+
+Acceptance: render `useIvRank`, one GET at mount, none at 2.5 minutes, one more GET at 5. Restoring `3_600_000` fails the 5-minute GET.
+
+Audited through: 45660cd1c9e352ee799ea4f721e3c7933ee4f6a3 on 2026-11-19 — 2 new findings
+
+## Remediation 2026-11-19
+
+| Finding | Status | Red / green evidence |
+|---|---|---|
+| T-595 | DONE | Old daily fill: 1 failed / 21 passed (`/tmp/t595-red.log`, `due` true vs false). Corrected pin: 22 passed (`/tmp/t595-green.log`); delta Vitest 106 passed ×2. Product source unchanged. Playwright e2e left to CI (no browser here). |
+| T-596 | DONE | Hourly mutation: 1 failed / 1 passed (`/tmp/t596-red.log`). Restored 300_000. Green: 2 passed ×3 (`/tmp/t596-green.log`). Product source unchanged. |
+
+### Closing gates 2026-11-19
+
+Serial from the repo root, Python 3.13, `/bin/bash` 3.2.57, caddy on PATH, node v26.12.1. Root pytest EXIT 1 each round on the known credentials xdist clock flake in `test_real_stalled_vault_stops_at_request_deadline_or_disconnect[True]`; that file passed serially after isolated retries (2 passed each). Vitest EXIT 0 each round. Cloud EXIT 1 each round. FAILED node list matches origin/main standing at `45660cd1c` (58 nodes, 0 added / 0 removed). Linux CI is the authority.
+
+| Round | Root pytest | Vitest | cloud/tests | FAILED vs origin/main |
+|---|---|---|---|---|
+| 1 | credentials xdist flake then serial 2 passed; 19,920 passed / 10 skipped / 40 subtests (174.75s) | 11,664 passed / 21 skipped / 1,211 files (81.71s) | 58 failed / 4,292 passed / 23 skipped (952.83s) | 0 added / 0 removed |
+| 2 | credentials xdist flake then serial 2 passed; 19,920 passed / 10 skipped / 40 subtests (145.46s) | 11,664 passed / 21 skipped / 1,211 files (94.66s) | 58 failed / 4,292 passed / 23 skipped (1017.59s) | 0 added / 0 removed |
+| 3 | credentials xdist flake then serial 2 passed; 19,920 passed / 10 skipped / 40 subtests (240.35s) | 11,664 passed / 21 skipped / 1,211 files (153.77s) | 58 failed / 4,292 passed / 23 skipped (1184.43s) | 0 added / 0 removed |
+
+## Delta audit 2026-11-20
+
+Range `45660cd1c9e352ee799ea4f721e3c7933ee4f6a3..1ef4fdff5dc2cabcf092756b4ad710e383502c52`: 15 commits / 37 paths. Newest trusted checkpoint on issue #83 is `audited-through: 45660cd1c9e352ee799ea4f721e3c7933ee4f6a3` (2026-11-19). It carried no open verified finding. Open `testing/` PRs: #1618 T-595 T-596, #1606 T-594, #1598 T-591 T-592 T-593 — skipped, not reallocated. Highest id T-596. Next id T-597.
+
+`rg` confirmed importers for the delta sources: `scripts/api/tests/test_ib_pool_connect_loop.py` for the connect-loop pool call; `scripts/tests/test_index_live_rows.py` for SKEW `carry`; `scripts/api/tests/test_regime_share_route.py` and `scripts/tests/test_regime_share_live_overlay.py` for the overlay generator; `web/tests/share-report-live-reading.test.tsx` for the modal POST; `web/tests/regime-share-live-reading-route.test.ts` for the Next proxy; `scripts/api/tests/test_subprocess_interactive_lane.py` for the share-generator lane; `scripts/tests/test_share_cards_dir.py` and `web/tests/share-card-regular-file.test.ts` for `O_NOFOLLOW`. Inverse: `web/components/RegimePanel.tsx:225` and `:235` now pass `shareBody={readShareReading}`, but `web/tests/regime-share.test.ts:107-143` greps `ShareReportModal` / `shareEndpoint` and never `shareBody`, and `web/tests/regime-cri-chart-layout.test.tsx:45` mocks the modal to `null`.
+
+`ci.yml` and coverage thresholds (`vitest.config.ts` lines 75 / functions 71 / branches 65) are unchanged in the range. One new `@unittest.skipUnless(_chromium_available())` on the real-render screenshot case (`scripts/tests/test_card_screenshot.py:115`); the fake-browser cases always run. No `.only` / `xfail`. Re-triaged `TEST_LOG.md`: T-591 / T-592 remain DONE on main. Historical OPEN/BLOCKED rows T-488 / T-490 / T-492 / T-493 / T-495 have later DONE evidence.
+
+Delta-touched files 3×: Python 69 passed / 1 skipped; Vitest 76 passed / 9 files.
+
+Not filed: remaining source-greps in `regime-share.test.ts` (pre-existing; the new API has executing siblings except the owner wiring, which is T-597); Chromium skipUnless (environment-conditional real render); overlay `triggered` recompute keeps snapshot `realized_vol_gt_25` (`test_regime_share_live_overlay.py:66`).
+
+### T-597 — P1 — RegimePanel share wiring is untested, so dropping the live reading stays green
+
+`web/components/RegimePanel.tsx:225` and `:235` pass `shareBody={readShareReading}` so Share to X posts the live CRI the hero shows (`web/lib/regimeShareReading.ts:28`, `web/components/ShareReportModal.tsx:99`). The modal, Next route, FastAPI overlay, and generator each have executing tests. The owner does not. Mutation: delete both `shareBody={readShareReading}` props. Existing four files 26 passed (`/tmp/t597-existing-mut.log`). New wire test: 1 failed / 1 passed (`/tmp/t597-red.log`, POST `/api/regime/share` with no body while the hero is live 43.9).
+
+Acceptance: render `RegimePanel` with real `ShareReportModal` and live VIX/VVIX/SPY ticks. Share to X must POST `{live}` whose `cri.score` is `computeCri` of those ticks, not the scan snapshot 48. Empty `prices` posts no body. Reverting the panel to omit `shareBody` fails the live case.
+
+Audited through: 1ef4fdff5dc2cabcf092756b4ad710e383502c52 on 2026-11-20 — 1 new finding
+
+## Remediation 2026-11-20
+
+| Finding | Status | Red / green evidence |
+|---|---|---|
+| T-597 | DONE | shareBody mutation: existing tests 26 passed; new wire test 1 failed / 1 passed (`/tmp/t597-red.log`). Restored both props. Green: 2 passed (`/tmp/t597-green.log`) ×3. Product source unchanged. |
+
+### Closing gates 2026-11-20
+
+Serial from the repo root, Python 3.13, `/bin/bash` 3.2.57, caddy on PATH, node v26.12.1. Root pytest r1 and r3 EXIT 0. r2 had the known credentials xdist clock flake in `test_real_stalled_vault_stops_at_request_deadline_or_disconnect[True]`; that file passed serially after an isolated retry (2 passed, `/tmp/pytest-2-serial.log`). Vitest EXIT 0 each round. Cloud EXIT 1 each round. Sorted FAILED lists match the origin/main worktree at `1ef4fdff5` (58 nodes, 0 added / 0 removed). Linux CI is the authority.
+
+| Round | Root pytest | Vitest | cloud/tests | FAILED vs origin/main |
+|---|---|---|---|---|
+| 1 | 19,956 passed / 11 skipped / 40 subtests (108.77s) | 11,678 passed / 21 skipped / 1,215 files (48.56s) | 58 failed / 4,292 passed / 23 skipped (938.08s) | 0 added / 0 removed |
+| 2 | credentials xdist flake then serial 2 passed; 19,955 passed / 11 skipped / 40 subtests (158.54s) | 11,678 passed / 21 skipped / 1,215 files (95.87s) | 58 failed / 4,292 passed / 23 skipped (965.27s) | 0 added / 0 removed |
+| 3 | 19,956 passed / 11 skipped / 40 subtests (153.02s) | 11,678 passed / 21 skipped / 1,215 files (96.36s) | 58 failed / 4,292 passed / 23 skipped (1,162.88s) | 0 added / 0 removed |
+
+## Delta audit 2026-11-22
+
+Range `1ef4fdff5dc2cabcf092756b4ad710e383502c52..194f6206015ca08fa9cea41f4c5adacf3bb7deb6`: 40 non-merge commits / 93 paths. Newest trusted checkpoint on issue #83 is `audited-through: 1ef4fdff5dc2cabcf092756b4ad710e383502c52` (2026-11-20). It carried no open verified finding. Open `testing/` PRs #1606 (T-594), #1618 (T-595, T-596), #1630 (T-597) are CI-green; tonight skipped those. Highest merged id T-593. Next id T-598.
+
+Codemap has no node for the new runner modules. `rg` confirmed importers: `scripts/tests/test_runner_egress.py`, `test_runner_logd.py`, `test_runner_publisher.py`, `test_runner_run_loop.py`; `scripts/tests/test_research_force_include.py` for `force_include.py` (stale map listed zero test importers). Inverse: `skips_unresolved_subject_hold` (`scripts/research/force_include.py:116`) is called from `publish.py:291` and crash-heal `marketdesk_job.py:319`, but rebuilt the desk from `post['title']` only, so a Hartnett byline titled The Biggest Picture still raised at publish while the filter had already published.
+
+Coverage thresholds (`vitest.config.ts` lines 75 / functions 71 / branches 65) are unchanged. `ci.yml` CIP-031 rest `--dist load` is pinned by `test_cip031_rest_load.py`. No new unlinked `skip` / `xfail`. Re-triaged `TEST_LOG.md`: T-593 remains DONE. Historical OPEN/BLOCKED rows T-488 / T-490 / T-492 / T-493 / T-495 have later DONE evidence.
+
+Standing root pytest: 4 failed (`/tmp/pytest-standing.log`) on the new AF_UNIX binds. Serial isolated the same 4 (`/tmp/pytest-runner-serial-1.log`). Delta Vitest file `web/tests/straddle-panel.test.tsx` was already updated with the 03:25 rail.
+
+Not filed: IV RANK 17:00 ET rail (T-595 / T-596 on #1618). `pytest.skip` when euid is 0 in `test_runner_logd.py:245` is a host gate, not a hidden defect. Publisher `_call` `time.sleep(0.025)` retries `unavailable` until the bind exists.
+
+### T-598 — P1 — runner unix-socket tests bind under pytest tmp_path, so Darwin never reaches the contract
+
+`scripts/tests/test_runner_logd.py:174` (pre-fix) used `tmp_path / "ingest.sock"`. `test_runner_publisher.py:80` set `socket_path=tmp_path / "run" / "publisher.sock"`. `test_runner_run_loop.py:1749` bound a datagram socket at `tmp_path / "ingest.sock"`. This host's basetemp is `/Users/_radonbot/radon-runner/tmp/pytest-of-_radonbot/...` (129+ bytes). Darwin `sockaddr_un` is 104 bytes. Serial: 4 failed (`/tmp/pytest-runner-serial-1.log`) with `OSError: AF_UNIX path too long` / `unavailable` / missing sock. Sibling suites already bind under `/tmp` (`test_control_service.py:569`, `test_subscription_vault.py:41`).
+
+Acceptance: the four cases bind under `/tmp` and pass on Darwin. Reintroducing `tmp_path` for the socket path fails with `AF_UNIX path too long` here.
+
+### T-599 — P1 — publish() misses a Hartnett byline because the skip only reads the title
+
+`scripts/research/force_include.py:125` (pre-fix) passed `page_text=post.get('title')`. Filter match uses page one (`marketdesk_filter.py:81`). A BofA note titled The Biggest Picture with `Michael Hartnett.` in the body: `equity_admission.decide` returns `held` / `EQUITY_RESEARCH_SUBJECT_UNRESOLVED`, `skips_unresolved_subject_hold` was False, `publish.publish` raised. Flow Show still skipped via filename. Red: 1 failed / 1 passed (`/tmp/t599-red.log`). A BofA initiation without the byline still holds.
+
+Acceptance: that Hartnett byline post inserts. The same unresolved body without the byline still raises `EQUITY_RESEARCH_SUBJECT_UNRESOLVED`. Title-only `page_text` fails the byline case.
+
+Audited through: 194f6206015ca08fa9cea41f4c5adacf3bb7deb6 on 2026-11-22 — 2 new findings
+
+## Remediation 2026-11-22
+
+| Finding | Status | Red / green evidence |
+|---|---|---|
+| T-598 | DONE | Serial 4 failed (`/tmp/pytest-runner-serial-1.log`). Sockets under `/tmp/r{l,p,r}*`. Green: 4 passed (`/tmp/t598-green.log`); three files 177 passed. Product source unchanged. |
+| T-599 | DONE | Hartnett byline `PublicationAdmissionError` (`/tmp/t599-red.log`). `page_text` is `content` then title. Green: 2 passed ×3 (`/tmp/t599-green.log`); blast 273 passed. |
+
+### Closing gates 2026-11-22
+
+Serial from the repo root, Python 3.13.18, `/bin/bash` 3.2.57, caddy on PATH, node v26.12.1. Root pytest r1/r2 EXIT 0. r3 credentials xdist flake in `test_real_stalled_vault_stops_at_request_deadline_or_disconnect[True]` then serial 11 passed (`/tmp/pytest-3-serial.log`). Vitest EXIT 0 each round. Cloud EXIT 1 each round on the same 58 nodes as origin/main `194f62060` (0 added / 0 removed). Linux CI is the authority.
+
+| Round | Root pytest | Vitest | cloud/tests | FAILED vs origin/main |
+|---|---|---|---|---|
+| 1 | 20,141 passed / 11 skipped / 40 subtests (104.59s) | 11,681 passed / 21 skipped / 1,215 files (48.26s) | 58 failed / 4,293 passed / 23 skipped (951.52s) | 0 added / 0 removed |
+| 2 | 20,141 passed / 11 skipped / 40 subtests (179.28s) | 11,681 passed / 21 skipped / 1,215 files (170.56s) | 58 failed / 4,293 passed / 23 skipped (990.32s) | 0 added / 0 removed |
+| 3 | credentials xdist flake then serial 11 passed; 20,140 passed / 11 skipped / 40 subtests (165.20s) | 11,681 passed / 21 skipped / 1,215 files (95.87s) | 58 failed / 4,293 passed / 23 skipped (955.31s) | 0 added / 0 removed |
+
+## Delta audit 2026-11-24
+
+Range `194f6206015ca08fa9cea41f4c5adacf3bb7deb6..4d6687cf5d369389b9dd8375145537f4e81b6aee`: 146 commits / 108 paths. Newest trusted checkpoint on issue #83 is `audited-through: 194f6206015ca08fa9cea41f4c5adacf3bb7deb6` (2026-11-22). It carried no open verified finding. No open `testing/` PR. Highest merged id T-599. Next id T-600.
+
+Codemap (generated 2026-11-23, before `scripts/model_gateway/latest.py`) has no node for that module. `rg` confirmed importers: `scripts/tests/test_model_latest_discovery.py`, `test_model_ladder.py`, `test_model_gateway_native.py`. `web/lib/useIvSpread.ts` has no test importer; `web/tests/iv-spread-panel.test.tsx:153` mocks the hook. `scripts/generate_gex_share.py` and `scripts/generate_vcg_share.py` have no codemap test importer; the share-card budget test reads them as text.
+
+Coverage thresholds (`vitest.config.ts:120-124`, lines 75 / functions 71 / branches 65) are unchanged and not in the diff. No new unlinked `skip` / `xfail`. New tests sit in collected paths (`web/tests`, `scripts/tests`, `scripts/lib`, `cloud/tests`). Re-triaged `TEST_LOG.md`: historical OPEN/BLOCKED rows T-488 / T-490 / T-492 / T-493 / T-495 have later DONE evidence. Checkpoint carried none forward.
+
+Not filed: `web/tests/llm-latest-model-policy.test.ts` greps `catalog.ts`, and `scripts/tests/test_model_latest_discovery.py` already calls `resolved_default`. The IV spread rail countdown is pinned at `web/tests/iv-spread-panel.test.tsx:396` (`3m 00s`). Gateway recheck and intraday restatement are behavioral in `scripts/tests/test_iv_spread.py:645-718`. The vixcor live-row test asserts one `batch` of two snapshot reads (`web/tests/vixcor-live-snapshot-pipeline-budget.test.ts:98-122`).
+
+### T-600 — P2 — useIvSpread 5-minute poll is untested, so an hourly revert stays green
+
+`web/lib/useIvSpread.ts:12` is `interval: 300_000` (was `3_600_000`). Codemap lists no test importer. `web/tests/iv-spread-panel.test.tsx:153` mocks `useIvSpread`. Mutation `300_000` → `3_600_000`: panel 27 passed; new poll case 1 failed (`expected 1 to be 2` at 5 minutes, `/tmp/t600-red.log`).
+
+Acceptance: render `useIvSpread`, one GET at mount, none at 2.5 minutes, one more GET at 5. Restoring `3_600_000` fails the 5-minute GET.
+
+### T-601 — P2 — the share-card wrapper check is a substring the import already satisfies
+
+`scripts/tests/test_card_screenshot_browser_budget.py:84-91` (pre-fix) asserted `"shared_browser" in source`. Each generator imports the name (`scripts/generate_gex_share.py:30`). Replacing `with shared_browser():` at `scripts/generate_gex_share.py:654` with `if True:` left the old test 3 passed (`/tmp/t601-harm-green.log`). The four screenshots would each launch Chromium again.
+
+Acceptance: every `screenshot_card` call in the four generators sits inside `with shared_browser()`. Dropping that wrapper fails the generator case. The import line alone does not pass.
+
+### T-602 — P1 — the new idle publisher socket still binds under pytest tmp_path
+
+`scripts/tests/test_runner_publisher.py:588-589` (pre-fix) used `_cfg(tmp_path)` and `cfg.socket_path.parent.mkdir()`. Siblings call `_short_socket` (`:332-336`) because this host's basetemp exceeds Darwin's 104-byte `sockaddr_un`. Full pytest and a serial re-run both failed `test_an_idle_connection_does_not_wedge_the_serving_loop` with `OSError: AF_UNIX path too long` (`/tmp/pytest-1.log`, `/tmp/pytest-1-serial.log`). The serving-loop contract never ran.
+
+Acceptance: the idle case binds under `/tmp` and passes on Darwin. Reintroducing `tmp_path` for that socket path fails with `AF_UNIX path too long` here.
+
+Audited through: 4d6687cf5d369389b9dd8375145537f4e81b6aee on 2026-11-24 — 3 new findings
+
+## Remediation 2026-11-24
+
+| Finding | Status | Red / green evidence |
+|---|---|---|
+| T-600 | DONE | Hourly mutation: panel 27 passed, hook poll 1 failed (`/tmp/t600-red.log`). Restored `300_000`. Green: 2 passed ×3 (`/tmp/t600-green-1.log`). Product source unchanged. |
+| T-601 | DONE | Dropped wrapper: old grep 3 passed (`/tmp/t601-harm-green.log`). AST walk 1 failed at `generate_gex_share.py:663` (`/tmp/t601-red.log`). Restored wrapper. Green: 4 passed ×3. Product source unchanged. |
+| T-602 | DONE | Serial `AF_UNIX path too long` (`/tmp/pytest-1-serial.log`). Socket via `_short_socket`. Green: 1 passed; file 23 passed ×3 (`/tmp/t602-file-1.log`). Product source unchanged. |
+
+### Closing gates 2026-11-24
+
+Serial from the repo root, Python 3.13.18, `/bin/bash` 3.2.57, caddy on PATH, node v26.12.1. Root pytest each round had one load flake, then the failing file passed serially. Vitest EXIT 0 each round. Cloud EXIT 1 each round on the same 58 nodes as origin/main `194f62060` (0 added / 0 removed; base worktree 58 failed / 4,293 passed / 23 skipped). Linux CI is the authority for that suite.
+
+| Round | Root pytest | Vitest | cloud/tests | FAILED vs origin/main |
+|---|---|---|---|---|
+| 1 | CTA copy xdist flake then serial 1 passed; 20,201 passed / 11 skipped / 40 subtests (99.10s) | 11,692 passed / 21 skipped / 1,220 files (49.49s) | 58 failed / 4,307 passed / 23 skipped (1,002.13s) | 0 added / 0 removed |
+| 2 | vault deadline xdist flake, first serial miss, second serial 2 passed; 20,201 passed / 11 skipped / 40 subtests (225.14s) | 11,692 passed / 21 skipped / 1,220 files (155.64s) | 58 failed / 4,307 passed / 23 skipped (983.67s) | 0 added / 0 removed |
+| 3 | vault deadline xdist flake then serial 2 passed; 20,201 passed / 11 skipped / 40 subtests (176.23s) | 11,692 passed / 21 skipped / 1,220 files (103.70s) | 58 failed / 4,307 passed / 23 skipped (1,159.56s) | 0 added / 0 removed |
+## Delta audit 2026-11-25
+
+Range `4d6687cf5d369389b9dd8375145537f4e81b6aee..4d6687cf5d369389b9dd8375145537f4e81b6aee`: empty. Newest trusted checkpoint on issue #83 is `audited-through: 4d6687cf5d369389b9dd8375145537f4e81b6aee` (2026-11-24). It carried no open verified finding. Open `testing/` PR #1654 (T-600, T-601, T-602) is CI-green; tonight skipped those. Highest id anywhere is T-602. Next id T-603.
+
+Standing sweep, not a source delta. `scripts/utils/cta_llm.py:196-202` calls `gateway_request` and ignores the explicit env. `generate_share_copy` uses that caller when none is injected (`scripts/utils/cta_llm.py:213-226`). The missing-key test at `scripts/tests/test_cta_share_llm_copy.py:296` (pre-fix) passed only the flag and compared the string to the template. On this host `RADON_MODEL_GATEWAY_SOCKET` is set, so the call reached a live gateway: 43.41s, non-deterministic prose, 1 failed (`/tmp/cta-serial-1.log`). A stub that records one `chat` and raises `GatewayError` still satisfies `out == TEMPLATE` (`/tmp/t603-harm.log`). `setting` says an explicit mapping must not reach live credentials (`scripts/utils/cta_llm.py:84-89`).
+
+Not filed: `scripts/tests/test_runner_publisher.py:588` still binds the idle socket under `tmp_path` and fails `AF_UNIX path too long`. #1654 already fixes that. Historical OPEN/BLOCKED rows T-488 / T-490 / T-492 / T-493 / T-495 have later DONE evidence. The credentials deadline case failed under load and passed alone (`/tmp/pytest-3-serial-2.log`, 2 passed).
+
+### T-603 — P1 — the missing-key share test calls the live gateway and only checks the string
+
+Acceptance: with the flag on and no token, a stubbed unavailable grant returns the template after exactly one `chat` attempt, and the live socket is not used. Skipping the gateway when `CLAUDE_CODE_OAUTH_TOKEN` is absent fails the attempt count. Product source stays unchanged.
+
+Audited through: 4d6687cf5d369389b9dd8375145537f4e81b6aee on 2026-11-25 — 1 new finding
+
+## Remediation 2026-11-25
+
+| Finding | Status | Red / green evidence |
+|---|---|---|
+| T-603 | DONE | Live call 1 failed in 43.41s (`/tmp/cta-serial-1.log`). Equality stayed green after one recorded `chat` (`/tmp/t603-harm.log`). Skipping the gateway when the token is absent: 1 failed (`assert [] == ['chat']`, `/tmp/t603-red.log`), then reverted. Green: 33 passed ×3 (`/tmp/t603-green-1.log`). Product source unchanged. |
+
+### Closing gates 2026-11-25
+
+Serial from the repo root, Python 3.13.18, `/bin/bash` 3.2.57, caddy on PATH, node v26.12.1. The only standing pytest red is `test_an_idle_connection_does_not_wedge_the_serving_loop` (T-602, open #1654). R1 and r3 also hit the known credentials xdist clock flake; r1 serial 2 passed, r3 first serial failed by 16ms under load then 2 passed (`/tmp/pytest-3-serial-2.log`). Vitest EXIT 0 each round. Cloud EXIT 1 each round. Sorted FAILED lists match the origin/main worktree at `4d6687cf5` (58 nodes, 0 added / 0 removed). Linux CI is the authority.
+
+| Round | Root pytest | Vitest | cloud/tests | FAILED vs origin/main |
+|---|---|---|---|---|
+| 1 | publisher AF_UNIX plus credentials flake then serial 2 passed; 20,199 passed / 11 skipped / 40 subtests (103.44s) | 11,690 passed / 21 skipped / 1,218 files (49.60s) | 58 failed / 4,307 passed / 23 skipped (980.74s) | 0 added / 0 removed |
+| 2 | publisher AF_UNIX; 20,200 passed / 11 skipped / 40 subtests (193.15s) | 11,690 passed / 21 skipped / 1,218 files (105.08s) | 58 failed / 4,307 passed / 23 skipped (980.77s) | 0 added / 0 removed |
+| 3 | publisher AF_UNIX plus credentials flake then serial 2 passed; 20,199 passed / 11 skipped / 40 subtests (175.03s) | 11,690 passed / 21 skipped / 1,218 files (102.39s) | 58 failed / 4,307 passed / 23 skipped (982.29s) | 0 added / 0 removed |
+## Delta audit 2026-11-26
+
+Range `4d6687cf5d369389b9dd8375145537f4e81b6aee..6dd0418dea2ea8059eee17f3a11d3c72015e952c`: 20 commits / 21 paths. Newest trusted checkpoint on issue #83 is `audited-through: 4d6687cf5d369389b9dd8375145537f4e81b6aee` (2026-11-25). It carried no open verified finding. Open `testing/` PRs #1654 (T-600, T-601, T-602) and #1660 (T-603) are CI green; tonight skipped those. Highest id on those PRs is T-603. Next id was T-604.
+
+Codemap (`tools/codemap/codemap.json`, generated 2026-11-23) has a test importer for `scripts/db/mirror_market_snapshots_to_demo.js` (`scripts/lib/demoMirrorReliability.test.js`) and four for `scripts/fetch_equibles_ats_venue_share.py`. Runner modules and `scripts/ci/bump_vendor_cli_pins.py` have no node or no test edge. `rg` confirmed the gated importers: `scripts/tests/test_runner_egress.py`, `test_runner_logd.py`, `test_runner_publisher.py`, `test_runner_run_loop.py`, `test_model_gateway_specialized.py`, `test_vendor_cli_pin_bump.py`, `test_equibles_ats_venue_share.py`.
+
+Coverage thresholds (`vitest.config.ts:121-123` lines 75 / functions 71 / branches 65) are unchanged. `ci.yml` is unchanged. No new `skip` / `xfail` in the range. Re-triaged `TEST_LOG.md`: T-598 / T-599 remain DONE. Historical OPEN/BLOCKED rows T-488 / T-490 / T-492 / T-493 / T-495 have later DONE evidence.
+
+Delta Python files 3×: 1 failed / 377 passed each run. The failure is `test_an_idle_connection_does_not_wedge_the_serving_loop` (`scripts/tests/test_runner_publisher.py:725`), serial `OSError: AF_UNIX path too long` (`/tmp/t602-serial.log`). That is T-602 on #1654. Delta Vitest `scripts/lib/demoMirrorReliability.test.js` 18 passed ×3.
+
+Not filed: forecast column-union bound (`scripts/model_gateway/specialized.py:137-139`) — removing it fails the existing sparse-row case (`test_forecast_inputs_are_bounded_before_the_model_loads[payload10]`, 1 failed / 12 passed). Publisher `except Exception` (`scripts/runner/publisher.py:854`) — removing it fails `test_a_malformed_request_shape_is_rejected_not_raised` with `TypeError: unhashable type: 'list'`. Log-follower order and `check_source`-before-probe are source-order pins that fail if the call moves. CTA missing-key live call is T-603 on #1660.
+
+### T-604 — P1 — the egress serve command can drop the 64-tunnel cap and the suite stays green
+
+`scripts/runner/egress_proxy.py:758` passes `threading.BoundedSemaphore(MAX_CONNECTIONS)` into `serve_loop`. `MAX_CONNECTIONS = 64` at `scripts/runner/egress_proxy.py:46`. `scripts/tests/test_runner_egress.py` called `serve_loop` with a semaphore the test built and asserted `MAX_CONNECTIONS >= 16`. Replacing the production call with `BoundedSemaphore(10**9)` left the cap tests green (`/tmp/egress-unwire.log`, 4 passed). Raising the constant to 100000 also left them green (`/tmp/egress-cap-mutation.log`, 1 passed).
+
+Acceptance: `cmd_serve` passes a semaphore that drains at 64, and `MAX_CONNECTIONS == 64`. A billion-slot semaphore fails `assert 65 == 64`. A constant of 100000 fails `assert 100000 == 64`.
+
+### T-605 — P1 — install symlink refusals are source greps, so a success exit stays green
+
+`scripts/runner/install.sh:77` returns 77 from `refuse_link` when the path is a symlink. Inline checks at `scripts/runner/install.sh:924`, `:932`, and `:933` do the same for the log daemon output and key paths. `test_logd_key_paths_refuse_a_symlink_and_root_only_touches_a_fresh_key` and `test_service_owned_children_refuse_a_symlink_before_root_installs_them` read the script text. Changing `return 77` to `return 0` in `refuse_link` left those greps green (`/tmp/refuse-link-mutation.log`, 4 passed). The same change on the key-path line left `test_logd_key_paths_refuse_a_symlink_and_root_only_touches_a_fresh_key` green (`/tmp/key-return0.log`, 1 passed).
+
+Acceptance: running `refuse_link` against a symlink exits 77, and each inline `$LOGD_ROOT` check exits 77 on a symlink and 0 on a regular file. A `return 0` on either form fails `assert 0 == 77`.
+
+### T-606 — P1 — the dwell fixture treats Thanksgiving as mid-session, so a correct closed-market suppression looks like a missed page
+
+`scripts/tests/test_health_service.py` `_most_recent_weekday_at_10_et` (pre-fix) replaced the clock with 10:00 ET and walked weekends only. `scripts/health_service/probes.py:286-294` treats a holiday as closed via `is_equity_ext_session_et`. 2026-11-26 10:00 ET is not an EXT session; 2026-11-25 is. The helper returned Thanksgiving, and `test_every_other_role_keeps_the_dwell_escalation` failed `assert 'degraded' == 'down'` for broker, combined, and the default role (`/tmp/pytest-1-health-serial.log`, 3 failed / 3 passed).
+
+Acceptance: the instant passed as `now_et` is an equity EXT session, and those three roles still escalate a dwell past the bound to `down`. A weekend-only walk on 2026-11-26 fails the session precondition or the `down` assertion.
+
+Audited through: 6dd0418dea2ea8059eee17f3a11d3c72015e952c on 2026-11-26 — 3 new findings
+
+## Remediation 2026-11-26
+
+| Finding | Status | Red / green evidence |
+|---|---|---|
+| T-604 | DONE | `cmd_serve` with `BoundedSemaphore(10**9)`: `assert 65 == 64` (`/tmp/t604-red.log`). Constant 100000: `assert 100000 == 64` (`/tmp/t604-red-constant.log`). Restored product source. Green: 3 passed (`/tmp/t604-t605-green.log`). Product source unchanged. |
+| T-605 | DONE | `refuse_link` `return 0`: `assert 0 == 77` (`/tmp/t605-red.log`). Key-path `return 0`: same assertion (`/tmp/t605-red-inline.log`). Restored product source. Green: the executing test passed in `/tmp/t604-t605-green.log`. Product source unchanged. |
+| T-606 | DONE | Standing serial 3 failed / 3 passed (`/tmp/pytest-1-health-serial.log`). Helper walks closed days with `is_equity_ext_session_et`. Green: 6 passed ×3 (`/tmp/t606-green.log`). Product source unchanged. |
+
+### Closing gates 2026-11-26
+
+Serial from the repo root, Python 3.13.18, `/bin/bash` 3.2.57, caddy on PATH (`/opt/homebrew/bin/caddy`), node v26.12.1. Root pytest each round stayed red only on `test_an_idle_connection_does_not_wedge_the_serving_loop` (T-602 on #1654, Darwin `AF_UNIX path too long`). r2 and r3 also had the credentials xdist clock flake; that case passed serially (2 passed, `/tmp/pytest-2-serial-cred.log`, `/tmp/pytest-3-serial.log`). r2 also failed `test_missing_api_key_never_reaches_the_network` serially in 44.17s because the missing-key path called the live model (T-603 on #1660). Vitest EXIT 0 each round. Cloud EXIT 1 each round on the same 58 nodes as the `6dd0418de` worktree (0 added / 0 removed). Linux CI is the authority for `cloud/tests`.
+
+| Round | Root pytest | Vitest | cloud/tests | FAILED vs origin/main `6dd0418de` |
+|---|---|---|---|---|
+| 1 | 1 failed (T-602) / 20,257 passed / 11 skipped / 40 subtests (123.86s) | 11,691 passed / 21 skipped / 1,218 files (50.09s) | 58 failed / 4,307 passed / 23 skipped (1031.01s) | 0 added / 0 removed |
+| 2 | credentials flake then serial 2 passed; T-603 live-model call; T-602. 3 failed / 20,255 passed / 11 skipped / 40 subtests (188.20s) | 11,691 passed / 21 skipped / 1,218 files (102.94s) | 58 failed / 4,307 passed / 23 skipped (975.91s) | 0 added / 0 removed |
+| 3 | credentials flake then serial 2 passed; T-602. 2 failed / 20,256 passed / 11 skipped / 40 subtests (188.14s) | 11,691 passed / 21 skipped / 1,218 files (104.15s) | 58 failed / 4,307 passed / 23 skipped (1173.24s) | 0 added / 0 removed |
+## Delta audit 2026-11-27
+
+Range `6dd0418dea2ea8059eee17f3a11d3c72015e952c..2a4616f1277f2eabfcd77e7e35103775fd7101c0`: 3 non-merge commits / 7 paths. Checkpoint on issue #83 is `audited-through: 6dd0418dea2ea8059eee17f3a11d3c72015e952c`. It carried no open verified finding. Open `testing/` PRs #1654 (T-600, T-601, T-602), #1660 (T-603) and #1665 (T-604, T-605, T-606) are CI-green; tonight skipped those. Highest id before tonight T-606. Next id T-607.
+
+Codemap importers: `scripts/db/mirror_market_snapshots_to_demo.js` is imported by `scripts/lib/demoMirrorReliability.test.js` only. `scripts/health_service/probes.py` is imported by `scripts/tests/test_health_service.py`, `test_rel135_dependency_dwell.py`, `test_rel140_recovery_evidence_and_heartbeats.py`, `test_rel181_gateway_suppression.py` and `test_rel243_role_suppression_precondition.py`. `scripts/runner/install.sh` is not a codemap node; `scripts/tests/test_runner_logd.py` reads it. The sibling gateway tests pin fixed Tuesday and Saturday instants, not a live weekday walk.
+
+Coverage thresholds (`vitest.config.ts` lines 75 / functions 71 / branches 65) are unchanged. No new unlinked `skip` / `xfail`. `scripts/lib/**/*.test.js` is in the Vitest include. Re-triaged `TEST_LOG.md`: historical OPEN/BLOCKED rows T-488 / T-490 / T-492 / T-493 / T-495 have later DONE evidence. T-598 and T-599 remain DONE.
+
+Not filed: `scripts/health_service/probes.py:207` still says holidays are not calendared. `_market_closed_et` at `probes.py:286` calls `is_equity_ext_session_et`. The new case at `scripts/tests/test_health_service.py:1235` executes `build_status` and expects `down` on 2026-11-25 and `degraded` on 2026-11-26. The comment is documentation drift. T-605 already executes the symlink refusals on #1665.
+
+Standing root pytest before the fix: 1 failed / 20,257 passed / 11 skipped / 40 subtests (`/tmp/pytest-standing.log`). Serial of that node: `OSError: AF_UNIX path too long` (`/tmp/t607-serial.log`). Standing Vitest: 11,692 passed / 21 skipped / 1,218 files. Standing cloud: 58 failed / 4,307 passed / 23 skipped, same sorted FAILED nodes as a worktree of `6dd0418de` (0 added / 0 removed). Linux CI is the authority for that suite.
+
+### T-607 — P1 — the idle publisher socket binds under pytest tmp_path, so Darwin never runs the wedge contract
+
+`scripts/tests/test_runner_publisher.py:730` (pre-fix) called `_cfg(tmp_path)`, whose socket is `tmp_path / "run" / "publisher.sock"` (`test_runner_publisher.py:82`). The sibling at `test_runner_publisher.py:633` already binds under `/tmp`. This host's basetemp is `/Users/_radonbot/radon-runner/tmp/pytest-of-_radonbot/...`. Serial: `idle.connect` raised `OSError: AF_UNIX path too long` (`/tmp/t607-serial.log`) and `publisher.serve` raised the same at `scripts/runner/publisher.py:916`. The assertion that an idle client does not wedge the loop was never reached.
+
+Acceptance: the socket path is under `/tmp` and shorter than 104 bytes, and the idle client still gets `ok` / `pushed`. Putting the socket back under pytest `tmp_path` fails with `AF_UNIX path too long` on this host.
+
+### T-608 — P1 — a reshaped ATS series still copies a private name, and the new fail-closed test stays green
+
+`scripts/db/mirror_market_snapshots_to_demo.js:173` drops a `series` that is not a name-keyed object. The new cases at `scripts/lib/demoMirrorReliability.test.js:539` cover a missing tag and malformed per-ticker rows, not `series`. Removing the type check left that file 19 passed (`/tmp/t608-mutation.log`) and `stripAccountDerivedFields` returned `{"series":"book XOFF","universe":{"order":["watchlist"]}}`.
+
+Acceptance: a string series, an array series, a null series, and a non-array `carried_forward` each return null. Removing the series type check fails the string-series case with the private name still in the payload.
+
+### T-609 — P1 — the key-ownership test greps source lines, so a chown through a variable stays green
+
+`scripts/tests/test_runner_logd.py:293` (pre-fix) rejects a line that contains both `keys/` and `chown` or `chmod`. `scripts/runner/install.sh:936` generates the key as `$LOGD_USER` and does not chown it. Assigning the key path to `key` and then `chown "$key"` left that grep 1 passed (`/tmp/t609-mutation.log`). T-605 on #1665 executes the symlink exit codes, not this chown.
+
+Acceptance: running the key block invokes `sudo -u daemonacct /usr/bin/ssh-keygen` and creates the key file. A root `chown` of the expanded key path fails. The same-line grep may stay.
+
+Audited through: 2a4616f1277f2eabfcd77e7e35103775fd7101c0 on 2026-11-27 — 3 new findings
+
+## Remediation 2026-11-27
+
+| Finding | Status | Red / green evidence |
+|---|---|---|
+| T-607 | DONE | Serial `OSError: AF_UNIX path too long` (`/tmp/t607-serial.log`). Socket under `/tmp/pub*`, length asserted `< 104`. Green: 1 passed (`/tmp/t607-green.log`); file 35 passed. Product source unchanged. |
+| T-608 | DONE | Series type-check removed: existing file 19 passed and copied `series: "book XOFF"` (`/tmp/t608-mutation.log`). New cases: 1 failed / 18 passed (`/tmp/t608-red.log`). Restored product source. Green: 19 passed (`/tmp/t608-green.log`) ×3. |
+| T-609 | DONE | Split-line `chown` of the expanded key path: grep 1 passed, executing test failed (`/tmp/t609-red.log`). Restored product source. Green: file 24 passed (`/tmp/t609-green.log`). |
+
+Delta files, three serial runs: Python 145 passed each (`/tmp/delta-pytest-1.log` through `-3`); Vitest 19 passed each. Product source unchanged.
+
+### Closing gates 2026-11-27
+
+Serial from the repo root, Python 3.13.18, `/bin/bash` 3.2.57, caddy on PATH, node v26.12.1. Each full pytest round had one xdist load flake; the unchanged file passed alone. Vitest EXIT 0 each round. Cloud EXIT 1 each round on the same 58 nodes as the worktree of `6dd0418de` (0 added / 0 removed). Linux CI is the authority for that suite.
+
+| Round | Root pytest | Vitest | cloud/tests | FAILED vs `6dd0418de` |
+|---|---|---|---|---|
+| 1 | credentials clock flake and hundred-commit git 128, then serial 2 passed and 1 passed; 20,257 passed / 2 failed / 11 skipped / 40 subtests (175.83s) | 11,692 passed / 21 skipped / 1,218 files (101.18s) | 58 failed / 4,307 passed / 23 skipped (974.17s) | 0 added / 0 removed |
+| 2 | credentials clock flake then serial 11 passed; 20,258 passed / 1 failed / 11 skipped / 40 subtests (181.99s) | 11,692 passed / 21 skipped / 1,218 files (113.09s) | 58 failed / 4,307 passed / 23 skipped (1,141.10s) | 0 added / 0 removed |
+| 3 | CTA missing-key string flake then serial 33 passed; 20,258 passed / 1 failed / 11 skipped / 40 subtests (193.26s) | 11,692 passed / 21 skipped / 1,218 files (109.68s) | 58 failed / 4,307 passed / 23 skipped (973.64s) | 0 added / 0 removed |

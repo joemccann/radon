@@ -21,7 +21,7 @@ Research copy (capacity auctions, collars, MW-day) is written for specialists. T
 - `export const radonCapability = "internal"` (chat must not call this paid path)
 - `requireRouteAccess` with `operatorOnly: false` (any admitted principal, including demo)
 - Rate: `{ key: "newsfeed-explain", limit: 8, windowMs: 60_000 }`, `durableRateTier: "D"`
-- Body cap: 80_000 bytes
+- Body cap: 256_000 bytes. Longer title, body, or figure lists are truncated for the model instead of rejected.
 - Pin: add `"newsfeed/explain": "internal"` to `web/tests/assistant-catalog-pin.test.ts`
 - Do not add a `nextLoaders` entry (`internal` is not advertised)
 
@@ -34,7 +34,7 @@ Request JSON:
 - `postId`: nonempty string, max 200
 - `title`: string, max 500
 - `content`: string, max 12_000
-- `imageUrls`: optional string array, max 4 entries, each max 2_000 chars
+- `imageUrls`: optional string array. Research posts may send up to 12 figure URLs. Extra URLs and junk entries are dropped. A non-array is invalid.
 
 Invalid body: `400` JSON `{ error }` with `Cache-Control: no-store`.
 
@@ -64,7 +64,9 @@ Budget: `EXPLAIN_BUDGET_MS = 90_000`. Client timeout: budget + 10s.
 
 Cached hits still use the stream: `queued` then `result` with `cached: true`. Instant, no model call.
 
-Do not leak provider errors. Timeouts: `504` "Explanation timed out. Try again." Other failures: `502` "Could not explain this post. Try again."
+Do not leak provider errors. The error event is `{ error, status, code }`. `code` is `timeout` (504), `rate_limited` (429), `model_invalid`, `model_failed`, or `unexplainable` (502). The browser shows `error` only when it is one of the fixed sentences. Anything else, including a provider body, becomes "Could not explain this post. Try again."
+
+The server log line is `[newsfeed/explain] code=<code> ...` with secrets scrubbed. Degradation that still returns text is logged as `image_degraded`, `review_degraded`, `content_truncated`, or `cache_write` and is not an error event.
 
 ## Cache
 
@@ -86,7 +88,9 @@ CREATE INDEX IF NOT EXISTS idx_newsfeed_explanations_created
 INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (96, datetime('now'));
 ```
 
-`content_hash` is SHA-256 hex of `JSON.stringify([NEWSFEED_EXPLAIN_PROMPT_VERSION, title, content, imageUrls])` after sanitise. Version is currently `2`. Image URL order is preserved. A body, chart, or prompt-contract change misses the row.
+`content_hash` is SHA-256 hex of `JSON.stringify([NEWSFEED_EXPLAIN_PROMPT_VERSION, HUMANIZER_VERSION, title, content, imageUrls])` after sanitise. Version is currently `5`. Image URL order is preserved. A body, chart, or prompt-contract change misses the row.
+
+A failure sentence is not written. A cache write that throws is logged as `cache_write` and the explanation is still returned.
 
 The cache is read and written only by `web/lib/newsfeedExplainCache.ts`, through `dbExecute`. Missing table: treat as cache miss, still return an explanation.
 
@@ -98,8 +102,7 @@ Reuse `chat()` from `web/lib/llm/provider.ts`. Subscriptions only. Never read `C
 
 Default: `resolveProvider()`. Images present: skip OpenAI (ChatGPT grant is text-only). Use Anthropic or xAI. If neither vision provider is wired, explain from text and set `hasImage: false`.
 
-`web/lib/newsfeedExplainGenerate.ts` calls the selected provider with
-`fallback: false`, `reasoningEffort: "low"` and `maxTokens: 700`.
+`web/lib/newsfeedExplainGenerate.ts` calls the gateway with `reasoningEffort: "low"` and `maxTokens: 700`. The draft budget is 18s, with one retry after 80ms on a timeout, 429, 5xx, or a malformed gateway body. Chart bytes are not retried: a 400/413/422 image rejection, or charts that cannot be loaded, falls through to one text-only attempt. The editorial review gets 8s. If that call times out or returns malformed JSON, a draft that already passed the local check is published. Those steps share the 90s route budget, under Caddy's 300s read timeout. Headers still stream before the model call, so the catch-all 30s header guard does not apply.
 
 Recorded fixture for tests: `web/tests/fixtures/newsfeed-explain-pjm.json`.
 
@@ -112,7 +115,7 @@ Admit:
 1. `https://media.radon.run/...` via `isAllowedImageUrl`
 2. same-origin research chart `/api/newsfeed/research/files/<64hex>.png` via `radonFetch` with the principal token
 
-Refuse loopback, localhost, private IPs, `http:`, and any other host. Max 2 images, 2 MB decoded each, `image/png`, `image/jpeg`, `image/webp`, `image/gif`. Failed fetch: continue text-only.
+Refuse loopback, localhost, private IPs, `http:`, and any other host. Max 2 images, 1.2 MB decoded each, 4 megapixels, `image/png`, `image/jpeg`, `image/webp`, `image/gif`. Oversized, over-pixel, or failed fetches are skipped. If none remain, or the vision call is rejected, explain from the text and set `hasImage: false`.
 
 Pass admitted images as `{ type: "image", source: { type: "base64", media_type, data } }` plus the text prompt.
 
@@ -159,7 +162,7 @@ Copy (no em dashes):
 
 - Button: `Explain` / `Explaining` while in flight
 - Collapse: `Hide explanation`
-- Error: `Could not explain this post. Try again.` via `ErrorToast` with retry
+- Error: the server's fixed sentence via `ErrorToast` with retry. A leaked provider string is replaced with `Could not explain this post. Try again.`
 - Thin: the canned sentence above
 - Region label: `Explanation`
 

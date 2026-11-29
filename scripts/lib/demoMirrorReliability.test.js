@@ -10,6 +10,7 @@ import {
   PER_KEY,
   PURGED_ACCOUNT_TABLES,
   isTransientTursoError,
+  stripAccountDerivedFields,
   runMarketMirror,
 } from "../db/mirror_market_snapshots_to_demo.js";
 
@@ -481,5 +482,169 @@ describe("equibles per-ticker decks reach the demo database", () => {
     const read = src.execute.mock.calls.map((c) => String(c[0]));
     expect(read.some((s) => /PARTITION BY ticker ORDER BY report_date DESC/.test(s))).toBe(true);
     expect(read.some((s) => /PARTITION BY ticker ORDER BY as_of DESC/.test(s))).toBe(true);
+  });
+});
+
+describe("account-derived fields never reach the demo database", () => {
+  // The ATS venue-share universe meta counts the open-position book
+  // (universe.counts.portfolio). The demo trial tier must never learn it.
+  it("strips every portfolio-derived count from the mirrored ATS venue-share payload", async () => {
+    // The production shape: the portfolio tier, and the core / unique
+    // aggregates that return it by subtraction from the public tiers.
+    const payload = JSON.stringify({
+      universe: {
+        order: ["portfolio", "watchlist", "ndx100", "r2k", "sp500"],
+        counts: { portfolio: 7, watchlist: 40, ndx100: 100, r2k: 0, sp500: 0, unique: 147, core: 47 },
+        core: 47,
+        this_cycle: 12,
+        index_offset: 3,
+      },
+      series: {},
+    });
+    const src = {
+      execute: vi.fn().mockResolvedValue({
+        columns: ["service", "scan_time", "payload", "rn"],
+        rows: [
+          { service: "equibles-ats-venue-share", scan_time: "2026-08-21T21:00:00Z", payload, rn: 1 },
+          { service: "gex", scan_time: "2026-08-21T21:00:00Z", payload: JSON.stringify({ counts: { portfolio: 3 } }), rn: 1 },
+        ],
+      }),
+    };
+    const dst = { execute: vi.fn().mockResolvedValue({ rows: [] }), batch: vi.fn().mockResolvedValue(undefined) };
+
+    await runMarketMirror({
+      src,
+      dst,
+      tables: { latestOne: [], perKey: [PER_KEY.find((e) => e.table === "scan_snapshots")], history: [], purgedAccountTables: [] },
+      sleep: vi.fn().mockResolvedValue(undefined),
+      log: () => {},
+      runId: "strip-portfolio",
+    });
+
+    const statements = dst.batch.mock.calls[0][0].filter((s) => s.args && /^INSERT/.test(s.sql));
+    const byService = Object.fromEntries(statements.map((s) => [s.args[0], JSON.parse(s.args[2])]));
+    // A row the fetch did not tag cannot be classified, so it is dropped
+    // whole rather than copied with only the counts removed.
+    expect(byService["equibles-ats-venue-share"]).toBeUndefined();
+    expect(JSON.stringify(statements)).not.toMatch(/\b(?:47|147|7)\b/);
+    expect(byService.gex).toEqual({ counts: { portfolio: 3 } });
+  });
+
+  it("deletes the previously mirrored row for a service whose newest row the strip rejects", async () => {
+    // The per-key prune keeps the newest DESTINATION row per service. When
+    // the newest source row cannot be classified and is dropped, the row
+    // mirrored before it would keep serving. The rejected key is deleted in
+    // the same batch so the demo panel goes empty rather than stale.
+    const src = {
+      execute: vi.fn().mockResolvedValue({
+        columns: ["service", "scan_time", "payload", "rn"],
+        rows: [
+          { service: "equibles-ats-venue-share", scan_time: "2026-08-21T21:00:00Z", payload: JSON.stringify({ tickers: ["XOFF"] }), rn: 1 },
+          { service: "gex", scan_time: "2026-08-21T21:00:00Z", payload: "{}", rn: 1 },
+        ],
+      }),
+    };
+    const dst = { execute: vi.fn().mockResolvedValue({ rows: [] }), batch: vi.fn().mockResolvedValue(undefined) };
+
+    await runMarketMirror({
+      src,
+      dst,
+      tables: { latestOne: [], perKey: [PER_KEY.find((e) => e.table === "scan_snapshots")], history: [], purgedAccountTables: [] },
+      sleep: vi.fn().mockResolvedValue(undefined),
+      log: () => {},
+      runId: "reject-deletes-stale",
+    });
+
+    const statements = dst.batch.mock.calls[0][0];
+    const upserts = statements.filter((s) => s.args && /^INSERT/.test(s.sql));
+    expect(upserts.map((s) => s.args[0])).toEqual(["gex"]);
+    const deletes = statements.filter((s) => s.args && /^DELETE FROM scan_snapshots WHERE service = \?$/.test(s.sql));
+    expect(deletes.map((s) => s.args)).toEqual([["equibles-ats-venue-share"]]);
+    expect(JSON.stringify(statements)).not.toContain("XOFF");
+  });
+
+  it("drops an ATS venue-share row whose private-name tag is missing or malformed", () => {
+    // Every open-position name is present only by the tag's say-so. Without
+    // an array tag the strip cannot tell a public name from a portfolio
+    // name, so the row is dropped like an unparsable one. Rows whose
+    // per-ticker entries are not objects are dropped for the same reason.
+    const row = (payload) => ({ service: "equibles-ats-venue-share", payload: JSON.stringify(payload) });
+    const dropped = [
+      { tickers: ["XOFF"], current: [{ ticker: "XOFF" }] },
+      { tickers: ["XOFF"], universe: { order: ["portfolio"] } },
+      { tickers: ["XOFF"], universe: { private_tickers: "XOFF", core: 1 } },
+      { tickers: ["XOFF"], universe: { private_tickers: { XOFF: true } } },
+      { tickers: ["XOFF"], universe: "portfolio" },
+      { current: ["XOFF", null, 5], universe: { private_tickers: ["XOFF"] } },
+      { errors: ["XOFF"], universe: { private_tickers: ["XOFF"] } },
+      { tickers: [{ ticker: "XOFF" }], universe: { private_tickers: ["XOFF"] } },
+      // series is a map. A string or array still carries the private name,
+      // and a non-array carried_forward does too. Both drop whole.
+      { series: "book XOFF", universe: { private_tickers: ["XOFF"], order: ["watchlist"] } },
+      { series: ["XOFF", "AAPL"], universe: { private_tickers: ["XOFF"] } },
+      { series: null, universe: { private_tickers: [] } },
+      { carried_forward: "XOFF", universe: { private_tickers: ["XOFF"] } },
+    ];
+    for (const payload of dropped) {
+      expect(stripAccountDerivedFields("scan_snapshots", row(payload))).toBeNull();
+    }
+    const kept = stripAccountDerivedFields(
+      "scan_snapshots",
+      row({ tickers: ["AAPL"], universe: { order: ["watchlist"], private_tickers: [] } }),
+    );
+    expect(JSON.parse(kept.payload)).toEqual({ tickers: ["AAPL"], universe: { order: ["watchlist"] } });
+    expect(stripAccountDerivedFields("scan_snapshots", { service: "gex", payload: "{not json" })).toEqual({
+      service: "gex",
+      payload: "{not json",
+    });
+  });
+
+  it("drops the tagged private names and the cycle position from the mirrored ATS venue-share payload", async () => {
+    // A portfolio name outside every public tier reveals an open position
+    // by its presence; this_cycle minus the index_offset delta reveals the
+    // core size. Both are account-derived and stay in the production tier.
+    const payload = JSON.stringify({
+      count: 2,
+      tickers: ["AAPL", "XOFF"],
+      current: [{ ticker: "XOFF", z: 2 }, { ticker: "AAPL", z: 1 }],
+      series: { AAPL: [{ w: 1 }], XOFF: [{ w: 1 }] },
+      errors: [{ ticker: "XOFF", error: "late" }, { ticker: "MSFT", error: "404" }],
+      carried_forward: ["XOFF"],
+      universe: {
+        order: ["portfolio", "watchlist", "ndx100", "r2k", "sp500"],
+        private_tickers: ["XOFF"],
+        this_cycle: 12,
+        index_offset: 3,
+      },
+    });
+    const src = {
+      execute: vi.fn().mockResolvedValue({
+        columns: ["service", "scan_time", "payload", "rn"],
+        rows: [{ service: "equibles-ats-venue-share", scan_time: "2026-08-21T21:00:00Z", payload, rn: 1 }],
+      }),
+    };
+    const dst = { execute: vi.fn().mockResolvedValue({ rows: [] }), batch: vi.fn().mockResolvedValue(undefined) };
+
+    await runMarketMirror({
+      src,
+      dst,
+      tables: { latestOne: [], perKey: [PER_KEY.find((e) => e.table === "scan_snapshots")], history: [], purgedAccountTables: [] },
+      sleep: vi.fn().mockResolvedValue(undefined),
+      log: () => {},
+      runId: "strip-private-names",
+    });
+
+    const statements = dst.batch.mock.calls[0][0].filter((s) => s.args);
+    const mirrored = JSON.parse(statements[0].args[2]);
+    expect(mirrored).toEqual({
+      count: 1,
+      tickers: ["AAPL"],
+      current: [{ ticker: "AAPL", z: 1 }],
+      series: { AAPL: [{ w: 1 }] },
+      errors: [{ ticker: "MSFT", error: "404" }],
+      carried_forward: [],
+      universe: { order: ["portfolio", "watchlist", "ndx100", "r2k", "sp500"] },
+    });
+    expect(statements[0].args[2]).not.toContain("XOFF");
   });
 });

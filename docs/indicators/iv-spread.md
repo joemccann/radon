@@ -285,19 +285,32 @@ environment variables: every path derives from the project directory.
 
 ## E. Scheduling
 
-`OnCalendar=*-*-* 22:15:00 UTC`, every calendar day, between
+Intraday: `OnCalendar=Mon..Fri *-*-* 09..16:00,05,...,55 America/New_York`.
+IB serves the in-progress session's `OPTION_IMPLIED_VOLATILITY` daily bar,
+so the current session's spread is live every 5 minutes (VIX P/C
+precedent). The partial row is upserted like any other; the merge lets the
+fetched bar win by date, so each later run restates it, and as the newest
+row it is an edge the bad-print gate never flags.
+
+Final: `OnCalendar=*-*-* 22:15:00 UTC`, every calendar day, between
 `radon-ivrank` at 22:10 UTC and `radon-dispersion` at 22:20 UTC.
 22:15 UTC is after the 16:00 ET close year-round
 (20:00/21:00 UTC), so both daily IV bars are final, and it sits between the
 two neighbouring IB daily pulls so the three never share a minute (each uses
 an auto client id anyway). Weekend and holiday runs are unchanged-data
-heartbeats.
+heartbeats. `23:15 UTC` is a recovery slot (dispersion precedent).
+
+Gateway blips: the job re-probes `/health` after each of
+`GATEWAY_RECHECK_DELAYS_S` (60s x 3) while `auth_state` is set and not
+`authenticated`, then falls back to the cache. On 2026-11-17 the gateway
+upstream died 22:16-22:18 UTC; the 22:16:54 run probed once, re-served
+2026-11-16 and the session was missing for a day.
 
 `cloud/services/radon-iv-spread.service` — copy `radon-ivrank.service` minus
 the `RADON_UW_CALLER` line (oneshot, `User=radon`,
 `WorkingDirectory=/home/radon/radon`, `EnvironmentFile=/etc/radon/env`,
 venv python directly, journald,
-`TimeoutStartSec=300`, `StartLimitIntervalSec=300` / `StartLimitBurst=5`).
+`TimeoutStartSec=420` (re-probe window + one fetch + persist budget), `StartLimitIntervalSec=300` / `StartLimitBurst=5`).
 `cloud/services/radon-iv-spread.timer` — `Persistent=true`,
 `RandomizedDelaySec=120`, comment naming the 22:15 UTC reasoning.
 
@@ -324,6 +337,8 @@ Key `iv-spread` in: writer heartbeat, snapshot service, route
 "iv-spread": { open: 26 * HOUR, extended: 26 * HOUR, closed: 26 * HOUR, category: "scheduled", requires_ib: true },
 ```
 
+The window comment names the 22:15 UTC close fire. Section E is the timer: every 5 minutes 09:00-16:55 ET Mon-Fri, plus 22:15 and 23:15 UTC. The 26h window stays because weekend heartbeats are the longest gap.
+
 `scripts/watchdog/services.py`, two edits beside `ivrank`: the
 `SCHEDULED_SERVICES` entry `{"open": 26 * _HOUR, "closed": 26 * _HOUR,
 "requires_ib": True}` and the daily-bucket check list, comments naming 22:15
@@ -335,7 +350,11 @@ plus an `it("iv-spread ...")` case mirroring the ivrank one with
 
 ```ts
 /** cloud/services/radon-iv-spread.timer */
-export const IV_SPREAD_REFRESH: UtcSchedule = { cadence: "daily", hourUtc: 22, minuteUtc: 15 };
+export const IV_SPREAD_REFRESH: RefreshSchedule = [
+  { tz: "America/New_York", weekdays: MON_FRI, hours: range(9, 16), minutes: every(5) },
+  daily(22, 15),
+  daily(23, 15),
+];
 ```
 
 `web/tests/refresh-schedule.test.ts`: `it("IV spread mirrors
@@ -348,7 +367,7 @@ radon-iv-spread.timer")` via the existing `expectedOnCalendar` /
 
 ### F.1 FastAPI: none
 
-Daily timer + Turso-reading Next.js route, same as ivrank. No operator
+Intraday plus daily timer, Turso-reading Next.js route, same shape as ivrank. No operator
 rescan in v1.
 
 ### F.2 Next.js route — `web/app/api/iv-spread/route.ts`
@@ -373,16 +392,18 @@ const MISSING_IV_SPREAD = {
   excluded: [],
 };
 
-// radon-iv-spread.timer fires daily at 22:15 UTC including weekends, so a
-// snapshot older than two days means the writer is down. A stale_source
+// radon-iv-spread.timer fires every 5 minutes in ET trading hours plus daily
+// at 22:15/23:15 UTC including weekends, so a snapshot older than two days
+// means the writer is down. A stale_source
 // re-serve refreshes scan_time every run, so its age rides the DATA date
 // (as_of) via ivSpreadContentTimestampMs; other payloads age by scan_time.
 const IV_SPREAD_MAX_AGE_MS = 48 * 60 * 60_000;
 ```
 
-`dbFirstRead({ fromDb, fromDisk, maxAgeMs, label: "iv-spread", isDegraded:
+`dbFirstRead({ fromDb, maxAgeMs, label: "iv-spread", isDegraded:
 isMissingPayload })`, `fromDb` = latest `scan_snapshots` row for
-`service = 'iv-spread'`, `fromDisk` = `data/iv_spread.json`;
+`service = 'iv-spread'`. No disk read. A failed Turso read serves the last
+good in-memory snapshot for that label.
 `staleCollapse(MISSING_IV_SPREAD, result)` on the not-fresh path;
 `setCacheResponseHeaders(..., { maxAgeSeconds: 300,
 staleWhileRevalidateSeconds: 3600, requestId, cacheState: "HIT", tags:
@@ -442,9 +463,9 @@ re-served.
 
 ### F.4 Hook — `web/lib/useIvSpread.ts`
 
-`useSyncHook({ endpoint: "/api/iv-spread", interval: 3_600_000, hasPost:
-false, extractTimestamp: d => d.scan_time }, true)` — hourly poll for a daily
-series. Types live in `web/lib/ivSpread.ts`.
+`useSyncHook({ endpoint: "/api/iv-spread", interval: 300_000, hasPost:
+false, extractTimestamp: d => d.scan_time }, true)` — 5-minute poll matching
+the intraday timer line. Types live in `web/lib/ivSpread.ts`.
 
 ---
 
@@ -553,8 +574,7 @@ series. Types live in `web/lib/ivSpread.ts`.
    nothing; backfill without IB raises; row-upsert failure folds into an
    error heartbeat while the snapshot still lands; JSON mirrored atomically.
 2. `web/tests/iv-spread-api.test.ts` — in-memory `@libsql/client` seeded with
-   `scan_snapshots`; Turso-beats-older-disk; disk fallback; Turso throw →
-   disk at 200; no cross-service leak; exact `MISSING_IV_SPREAD` at 200 for
+   `scan_snapshots`; no cross-service leak; exact `MISSING_IV_SPREAD` at 200 for
    absent; >48h stale → `{ ...MISSING, stale: true, scan_time }`; inside 48h
    served; `stale_source` passes through; null `z_score`/`regime` intact;
    `dynamic`, `runtime`, no `POST`, cache headers + `iv-spread` tag.

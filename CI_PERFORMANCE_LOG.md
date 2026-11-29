@@ -2962,3 +2962,450 @@ higher. Status `VALIDATING`.
 passed). Related shard contracts 64 passed; path filter and gate
 integrity 68 passed. YAML parses. Full suites, Vitest, Docker builds,
 and workflow lint are left to PR CI.
+
+## CIP-032 - skip apt-get when the image jobs already have sshd (2026-11-19) - VALIDATING
+
+Python and gateway image jobs always `apt-get update` then install
+openssh-server so `check_model_transport.py` can see `/usr/sbin/sshd`.
+GitHub ubuntu-24.04 already has that file. The install is a no-op after a
+network index refresh.
+
+Evidence, attempt-1 main image jobs (`gh run view --json jobs` plus job
+logs). Queue 2-3s is excluded from the gain:
+
+| Run | Class | Clock | Job | apt-get until "already the newest" |
+|---|---|---|---|---|
+| [44386917407](https://github.com/joemccann/radon/actions/runs/44386917407) | mixed, gateway rebuild | 591s | gateway 211s (job 135094530935) | 43.6s (`apt-get update` 20:03:41Z, already-newest 20:04:24Z). Gateway was the last required gate. |
+| [44357745454](https://github.com/joemccann/radon/actions/runs/44357745454) | mixed, python rebuild | 410s | python 135s (job 134990848552) | 66.6s |
+| [44336305147](https://github.com/joemccann/radon/actions/runs/44336305147) | mixed, gateway rebuild | 571s | gateway 226s (job 134914462737) | 10.9s |
+
+Newest mixed successful clocks (n=10, 44127208355..44386917407) p50 456s /
+p95 582s. Gateway rebuilds are the last required job on 10 of 27 mixed
+runs. Skipping the no-op apt is expected to cut 11-67s of those image
+jobs. On 44386917407 that is 43.6s of the 211s gateway wall after Exact
+app images authorized deploy, which clears 15s. A runner without
+`/usr/sbin/sshd` still apt-gets. The transport check still runs. Runner
+minutes fall with the skipped index refresh.
+
+**Change.** Both image verify steps test `[ ! -f /usr/sbin/sshd ]` before
+`apt-get`. Missing file still updates and installs. `check_model_transport.py`
+still runs either way. No `needs` edge, test inventory, coverage, health
+check, stability window, rollback, or exact-SHA image admission change.
+Do not retry CIP-022/023/024 client-reuse. CIP-031 (open #1597) is the
+rest-shard `--dist load` change; this does not touch pytest.
+
+**Safety and revert trigger.** Revert if a python or gateway image job
+skips the transport check, if a runner without `/usr/sbin/sshd` fails to
+install openssh-server, or if deploy no longer waits for Exact app images.
+
+| Job | Before | After | % change |
+|---|---|---|---|
+| Exact app images / Build gateway image | 211s | pending | TBD until 5 samples |
+
+Before is the gateway-image job wall on run 44386917407 (job
+135094530935). Acceptance remains five comparable mixed gateway-rebuild
+deploys before and after: same-class p50 at least 10% and 15s faster;
+p95 no worse than 5% or 15s; cold p50 no worse than 10%; runner minutes
+no more than 20% higher. Status `VALIDATING`.
+
+**Verification.** `cloud/tests/test_cip032_skip_sshd_apt.py` was red
+(1 failed: unconditional `apt-get update`) then green (3 passed). Related
+CIP-027/029/disk tests 16 passed. YAML parses. Full suites, Vitest, Docker
+builds, and workflow lint are left to PR CI.
+
+## CIP-033 - skip the python docker-load tarball on main publish (2026-11-19) - VALIDATING
+
+Main python rebuilds still set `load: true` so the next step can
+`docker run --pull=never`. That export is the job tail after the image
+build's own playwright smoke. CIP-032 skipped the sshd apt no-op; it does
+not remove the tarball. Dockerfile.python already smokes playwright as
+`USER radon`.
+
+Evidence, attempt-1 mixed python-rebuild steps (`gh run view --json jobs`
+plus job logs). Queue 2s is excluded from the gain:
+
+| Run | Clock | Python image | Load tarball | Post-build docker run |
+|---|---|---|---|---|
+| [44357745454](https://github.com/joemccann/radon/actions/runs/44357745454) | 410s | 135s (job 134990848552) | 10.8s (`exporting to docker image format` 17:24:00Z–17:24:11Z) | ~9s |
+| [44386917407](https://github.com/joemccann/radon/actions/runs/44386917407) | 591s | 79s (job 135094530994) | 16.6s | ~8s |
+
+Load plus the duplicate smoke is 20-25s of the python rebuild. Skipping
+that export on main is expected to cut the python job by about 20s, which
+clears 15s. Pull requests still `load: true` (they cannot push). Exact SHA
+tags, Darwin-before-publish, CIP-032 sshd skip, ihash receipts, and
+fail-closed reuse stay. No `needs` edge, test inventory, coverage, health
+check, stability window, rollback, or exact-SHA image admission change.
+
+**Change.** Python `load:` is true only when the run is not a main push.
+Main smoke prints that the image build already ran the playwright
+assertions and exits 0. PR smoke keeps `docker run --pull=never`.
+
+**Safety and revert trigger.** Revert if a main rebuild publishes a python
+SHA that fails `docker run --pull=never` of that tag, if a PR rebuild
+skips the local docker-run smoke, or if deploy no longer waits for Exact
+app images.
+
+| Job | Before | After | % change |
+|---|---|---|---|
+| Exact app images / Build python image | 135s | pending | TBD until 5 samples |
+
+Before is the python-image job wall on run 44357745454 (job
+134990848552). Acceptance remains five comparable mixed python-rebuild
+deploys before and after: same-class p50 at least 10% and 15s faster;
+p95 no worse than 5% or 15s; cold p50 no worse than 10%; runner minutes
+no more than 20% higher. Status `VALIDATING`.
+
+**Verification.** `cloud/tests/test_cip033_python_skip_load.py` was red
+(2 failed: unconditional `load: true`) then green (3 passed). Related
+CIP-027/029/032/disk tests 19 passed. YAML parses. Full suites, Vitest,
+Docker builds, and workflow lint are left to PR CI.
+
+## CIP-034 - cache-from the previous gateway SHA on scripts-only rebuilds (2026-11-20) - VALIDATING
+
+Scripts-only mixed rebuilds still pip-install torch and re-export the
+gateway even though CIP-028 put the lock before vendor CLIs and
+runtime-deps layers are CACHED. The GHA docker cache is gone (Actions
+cache listing is uv/bun only). `buildcache` imported in 0.3s and did
+not supply the torch layer.
+
+Evidence, attempt-1 mixed scripts-rebuild gateway steps (`gh run view
+--json jobs` plus job logs). Queue 2–3s is excluded from the gain:
+
+| Run | Clock | Gateway job | Torch pip | Export layers | Last required gate |
+|---|---|---|---|---|---|
+| [44612924566](https://github.com/joemccann/radon/actions/runs/44612924566) | 543s | 206s (job 135874396489) | 36.8s | 49.8s | gateway |
+| [44610736666](https://github.com/joemccann/radon/actions/runs/44610736666) | 631s | 202s | present | present | gateway |
+| [44386917407](https://github.com/joemccann/radon/actions/runs/44386917407) | 591s | 211s | present | present | gateway |
+| [43996903765](https://github.com/joemccann/radon/actions/runs/43996903765) | 760s | 228s | 43.6s | 50.5s | gateway |
+
+Newest mixed scripts-rebuild p50 clock among those gateway-wall runs is
+591s (n=4; 10% is 59s). On 44612924566 torch + export are 86.6s of the
+171s build step after Exact app images authorized deploy. Cache-from
+the previous 40-hex SHA image is expected to reuse torch and skip the
+full layer export, about 60–80s of the 206s gateway job. A missing,
+all-zero, or non-40-hex `github.event.before` keeps buildcache only.
+`:latest` is not a cache donor. Ihash retags (gateway 26–40s) are a
+different class. Runner minutes fall with the skipped pip.
+
+**Change.** Gateway `cache-from` starts with
+`ghcr.io/joemccann/radon-model-gateway:${{ github.event.before }}` when
+that value is a real 40-hex SHA, then the existing buildcache and GHA
+scopes. Exact SHA tags, Darwin-before-publish, CIP-026 `pbounds-` skip,
+CIP-029 skip-load, ihash receipts, health, recovery, rollback, and the
+40-second stability window stay. No `needs` edge, test inventory,
+coverage, or exact-SHA image admission change.
+
+**Safety and revert trigger.** Fail closed to build. Revert if a
+scripts-only main rebuild with an unchanged torch lock still runs
+`pip install ... torch==2.12.1+cpu`, if a pull request or first-push
+empty before SHA is used as a registry ref, if `:latest` becomes a
+cache or deploy donor, or if deploy no longer waits for gateway.
+
+| Job | Before | After | % change |
+|---|---|---|---|
+| Exact app images / Build gateway image | 206s | pending | TBD until 5 samples |
+
+Before is the gateway-image job wall on run 44612924566 (job
+135874396489). Acceptance remains five comparable mixed scripts-rebuild
+deploys whose torch lock is unchanged, before and after: same-class p50
+at least 10% and 15s faster; p95 no worse than 5% or 15s; cold p50 no
+worse than 10%; runner minutes no more than 20% higher. The first
+after-run still measures. Status `VALIDATING`.
+
+**Verification.** `cloud/tests/test_cip034_gateway_image_cache_from.py`
+was red (3 failed: missing previous-SHA cache step) then green (3
+passed). Related cloud gateway image contracts 32 passed. YAML parses.
+Full suites, Vitest, Docker builds, and workflow lint are left to PR
+CI.
+
+## CIP-035 - copy scripts/ after the Next build in the node image (2026-11-20) - VALIDATING
+
+`COPY scripts/ ./scripts` sits above `bun run build`, so a scripts-only
+push invalidates the Next layer even though the compile reads only
+`scripts/config/market_holidays.json` and
+`scripts/config/market_early_closes.json`
+(`web/lib/marketCalendar.ts`). Other `scripts/` imports under `web/`
+are tests, which `.dockerignore` already excludes.
+
+Evidence, mixed run
+[44594349045](https://github.com/joemccann/radon/actions/runs/44594349045)
+job 135808679573 (`gh run view --json jobs` plus the node image log).
+Queue is excluded from the gain:
+
+| Step | Wall |
+|---|---|
+| bun install (root + web) | CACHED |
+| playwright install | 16.9s (uncached; separate from this COPY) |
+| COPY scripts/ | 4.1s |
+| bun run build (Turbopack 20.0s compile) | 24.7s |
+| export layers / cache-to / push | 8.0s / 12.1s / 84.3s |
+| node job wall | 171s, last image gate (gateway 122s) |
+
+CIP-002 deferred this move. After CIP-034 the gateway job is expected
+to drop, so the 171s node job becomes the image authorizer on
+scripts-only mixed deploys. Copying the two holiday tables before
+`COPY web/` + `bun run build`, then the rest of `scripts/` after the
+build, is expected to cache the 24.7s Next layer whenever holidays and
+`web/` are unchanged. Playwright cache misses stay CIP-036. Exact SHA
+tags, health, recovery, rollback, and the 40-second stability window
+stay. Runner minutes fall with the skipped compile.
+
+**Change.** `docker/app/Dockerfile.node` copies the two holiday JSON
+files before `COPY web/` and `bun run build`, then `COPY scripts/`
+after the `.next/cache` cleanup and before `USER radon`. bun install
+and playwright install stay ahead of the holiday COPY. No `needs`
+edge, test inventory, coverage, or exact-SHA image admission change.
+
+**Safety and revert trigger.** Revert if a scripts-only main rebuild
+with unchanged holiday tables and `web/` still runs
+`next build --experimental-build-mode=compile` for ~20s, if the image
+drops `scripts/` (newsfeed / relay need the tree), or if Next compile
+starts importing any other path under `scripts/`.
+
+| Job | Before | After | % change |
+|---|---|---|---|
+| Exact app images / Build node image | 171s | pending | TBD until 5 samples |
+
+Before is the node-image job wall on run 44594349045 (job
+135808679573). Acceptance remains five comparable mixed scripts-only
+deploys whose holiday tables and `web/` are unchanged, before and
+after: same-class p50 at least 10% and 15s faster; p95 no worse than
+5% or 15s; cold p50 no worse than 10%; runner minutes no more than
+20% higher. The first after-run still measures. Status `VALIDATING`.
+
+**Verification.** `cloud/tests/test_cip035_node_scripts_after_build.py`
+was red (2 failed: holiday COPY missing) then green (2 passed).
+Related `test_app_images.py` + `test_app_plane_cutover_safety.py` 109
+passed / 2 skipped. Full suites, Vitest, Docker builds, and workflow
+lint are left to PR CI.
+
+## CIP-036 - cache-from the previous node SHA on rebuilds (2026-11-20) - VALIDATING
+
+The node job already reads `radon-node:buildcache` plus GHA scope.
+Scripts-only mixed run 44594349045 still missed earlier layers:
+buildcache imported in 0.8s, then playwright install ran 16.9s and
+`bun run build` ran 24.7s. Actions cache listing is uv/bun only.
+
+Evidence, attempt-1 mixed run
+[44594349045](https://github.com/joemccann/radon/actions/runs/44594349045)
+job 135808679573. Queue is excluded from the gain. CIP-035 moves
+`COPY scripts/` after the Next build so those layers can hit; this
+experiment supplies the previous 40-hex SHA image as cache-from so
+they actually do. A missing, all-zero, or non-40-hex
+`github.event.before` keeps buildcache only. `:latest` is not a cache
+donor. Ihash retags are a different class.
+
+Expected: playwright 16.9s plus the CIP-035 Next layer reuse when
+holidays and `web/` are unchanged, about 40s of the 171s node job.
+After CIP-034 the node job is more often the image authorizer.
+Runner minutes fall with the skipped install and compile.
+
+**Change.** Node `Select image cache` prepends
+`ghcr.io/joemccann/radon-node:${{ github.event.before }}` when that
+value is a real 40-hex SHA, then the existing buildcache inspect and
+GHA scope. Exact SHA tags, health, recovery, rollback, and the
+40-second stability window stay. No `needs` edge, test inventory,
+coverage, or exact-SHA image admission change. Python cache selection
+is unchanged.
+
+**Safety and revert trigger.** Fail closed to build. Revert if a
+scripts-only main rebuild with unchanged bun.lock / playwright still
+runs `playwright install chromium`, if a pull request or first-push
+empty before SHA is used as a registry ref, if `:latest` becomes a
+cache or deploy donor, or if deploy no longer waits for the node
+image.
+
+| Job | Before | After | % change |
+|---|---|---|---|
+| Exact app images / Build node image | 171s | pending | TBD until 5 samples |
+
+Before is the node-image job wall on run 44594349045 (job
+135808679573). Acceptance remains five comparable mixed scripts-only
+deploys, before and after: same-class p50 at least 10% and 15s
+faster; p95 no worse than 5% or 15s; cold p50 no worse than 10%;
+runner minutes no more than 20% higher. The first after-run still
+measures. Status `VALIDATING`.
+
+**Verification.** `cloud/tests/test_cip036_node_image_cache_from.py`
+was red (1 failed: missing BEFORE_SHA) then green (3 passed). Related
+image workflow contracts 115 passed / 2 skipped. YAML parses. Full
+suites, Vitest, Docker builds, and workflow lint are left to PR CI.
+
+## CIP-037 - rest steals leftover tests across workers (2026-11-22) - VALIDATING
+
+Warm mixed deploys still wait on `pytest (rest)` before coverage and
+prestage. CIP-031 switched rest to `--dist load` so two runner modules
+could split; load still left them on two workers. CIP-032..036 (open
+#1617, #1629) target image jobs, which finish before this python gate.
+
+Evidence, attempt-1 mixed warm rest jobs (`gh run view --json jobs`
+plus junit from run 44979169331 artifact `pytest-coverage-rest`).
+Queue 3s is excluded from the gain:
+
+| Run | Clock | Rest job | Pytest step | run_loop | security_hooks |
+|---|---|---|---|---|---|
+| [44979169331](https://github.com/joemccann/radon/actions/runs/44979169331) | 427s | 175s (job 137075708225) | 159.67s / 2597 passed | 90.17s | 69.83s |
+| [44966227759](https://github.com/joemccann/radon/actions/runs/44966227759) | 447s | 165s | — | — | — |
+| [44881154065](https://github.com/joemccann/radon/actions/runs/44881154065) | 374s | 151s | — | — | — |
+| [44880631751](https://github.com/joemccann/radon/actions/runs/44880631751) | 378s | 147s | — | — | — |
+
+Newest clean mixed-warm p50 clock is 430s (n=10; 10% is 43s). On
+44979169331 junit sum is 275.1s across 4 workers (balanced wall ≈69s)
+plus 22s collection, but load serialized 90s + 70s. Switching rest to
+`--dist worksteal` (pytest-xdist 3.8.0) is expected to cut the rest
+job toward ~110s (22s collect + ~69-90s exec). Letter shards stay
+loadfile. No new shard (CIP-009 slot cap). Runner minutes fall with
+the shorter rest job. If rest falls to the scripts-ac / scripts-rs
+wall (~128s jobs, collection-bound), the python gate drops from 216s
+toward ~165s.
+
+**Change.** `py-tests` rest `xdist` is `-n auto --dist worksteal`.
+The other eight shards stay `-n auto --dist loadfile`. Shard globs,
+lead modules, coverage combine, deploy `needs`, health, recovery,
+rollback, and the 40-second stability window stay.
+
+**Safety and revert trigger.** Revert if rest flakes from xdist
+worksteal in the first five main runs, if any letter shard loses
+loadfile, or if the shard union no longer equals recursive
+collection.
+
+| Job | Before | After | % change |
+|---|---|---|---|
+| pytest (rest) | 175s | pending | TBD until 5 samples |
+
+Before is the rest job wall on run 44979169331 (job 137075708225).
+Acceptance remains five comparable mixed-warm deploys before and after:
+same-class p50 at least 10% and 15s faster; p95 no worse than 5% or
+15s; cold p50 no worse than 10%; runner minutes no more than 20%
+higher. Status `VALIDATING`.
+
+**Verification.** `scripts/tests/test_cip037_rest_worksteal.py` was red
+(1 failed: rest still load) then green (4 passed). Related shard
+contracts 136 passed. YAML parses. Full suites, Vitest, Docker builds,
+and workflow lint are left to PR CI.
+
+## CIP-038 - batch install-units tip reads (2026-11-25) - VALIDATING
+
+Warm mixed deploys still spend the last minutes in `Deploy via SSH`.
+After the 40-second stability window, the next largest slice is
+`install-units`, which installed nothing (`unchanged=158 skipped=30`)
+and still walked every timer-owned unit with its own `git cat-file blob`
+and `sha256sum`. Images and the python gate finish before this step, so
+the walk is on the critical path. Queue delay is excluded from the gain.
+
+Evidence, Deploy via SSH logs (`gh run view --log`), gap from
+`model clients promoted` to `install-units: installed=`:
+
+| Run | Deploy job | Job wall | install-units | Result |
+|---|---|---|---|---|
+| [45183187555](https://github.com/joemccann/radon/actions/runs/45183187555) | 137724020382 | 163s | 34.1s | unchanged=158 |
+| [45181898751](https://github.com/joemccann/radon/actions/runs/45181898751) | — | 160s | 34.7s | unchanged=158 |
+| [45179451125](https://github.com/joemccann/radon/actions/runs/45179451125) | — | 169s | 34.9s | unchanged=158 |
+| [45109521405](https://github.com/joemccann/radon/actions/runs/45109521405) | — | 125s | 21.1s | unchanged=158 |
+| [45180408426](https://github.com/joemccann/radon/actions/runs/45180408426) | — | 131s | 22.3s | unchanged=158 |
+| [44979169331](https://github.com/joemccann/radon/actions/runs/44979169331) | — | 155s | 33.2s | unchanged=158 |
+| [45072047330](https://github.com/joemccann/radon/actions/runs/45072047330) | — | 167s | 36.8s | updated=2 |
+
+Healthy mixed-warm push-to-deploy p50 is 406s (n=10; 10% is 41s). One
+`git cat-file --batch` plus an isolated SHA-256 of the same tip blobs
+is expected to cut the unchanged walk from ~34s toward 2-4s, about 30s
+of deploy SSH and of the primary clock. That may miss the 10% clock bar
+on its own; acceptance waits for five after-runs. Runner seconds fall
+by about the same 30s (no new job). The 40-second stability window,
+exact-SHA image checks, rollback journal, and non-cancelling deploy
+concurrency stay.
+
+**Change.** `install_manifest_units` still classifies control-plane,
+excluded, release-managed, and symlinked units first. The rest are read
+from the root provision store in one `cat-file --batch`. An unchanged
+unit (tip blob hash, live hash, and manifest digest all equal) is not
+promoted. A changed unit is copied from that blob, then re-hashed and
+`systemd-analyze` verified before promote. A missing tip blob or a
+digest mismatch is skipped. Batch failure falls back to the per-unit
+`cat-file blob` path. No `needs` edge, test inventory, coverage, or
+exact-SHA admission change.
+
+**Safety and revert trigger.** Revert if a main deploy skips a unit
+whose tip blob differs from the installed body, installs a body that is
+not the tip blob, follows a symlink, or loses the per-unit fallback when
+`cat-file --batch` fails.
+
+| Job | Before | After | % change |
+|---|---|---|---|
+| Deploy to VPS | 163s | pending | TBD until 5 samples |
+
+Before is the Deploy to VPS job wall on run 45183187555 (job
+137724020382), whose install-units phase was 34.1s. Acceptance remains
+five comparable mixed-warm deploys before and after: same-class p50 at
+least 10% and 15s faster; p95 no worse than 5% or 15s; cold p50 no
+worse than 10%; runner minutes no more than 20% higher. Status
+`VALIDATING`.
+
+**Verification.** `cloud/tests/test_cip038_install_units_batch.py` was
+red (batch path absent: per-unit `cat-file` still ran, fallback message
+missing) then green. Related `test_install_units.py` covers promote,
+mismatch, symlink, and control-plane skips on the batch path. Full
+## CIP-039 - read the client payload label from image inspect JSON (2026-11-26) - VALIDATING
+
+CIP-024 compares `radon.model-clients.payload-sha256` with
+`image inspect --format '{{index .Config.Labels "..."}}'`. Nine successful
+main deploys still printed `model clients staged from exact CI image`.
+The published gateway config for `6dd0418dea2ea8059eee17f3a11d3c72015e952c`
+(config blob `sha256:0c761a98183420663c28d931d493d36827a6785e9af758cc23f5724e2b6e102f`)
+carries that label at `f97da6b2177474da954357a2d9bdab76da07dfc5a9c663452094bed2ebe3a11e`.
+Podman, the host engine, prints `<no value>` for that Go template even when
+default `image inspect` JSON has `Config.Labels`. CIP-038 (open #1659)
+batches install-units; it does not touch this export.
+
+Evidence, attempt-1 deploy SSH logs, seconds from "exact image pair is
+local" to the staging line. Queue is 2-3s on these runs and is not part
+of the gain:
+
+| Run | Clock | Deploy job | Staging gap |
+|---|---|---|---|
+| [45638350375](https://github.com/joemccann/radon/actions/runs/45638350375) | 436s | 180s (job 139292529004) | 32.8s |
+| [45183187555](https://github.com/joemccann/radon/actions/runs/45183187555) | 385s | 163s | 22.3s |
+| [45181898751](https://github.com/joemccann/radon/actions/runs/45181898751) | 385s | 160s | 21.4s |
+| [45180408426](https://github.com/joemccann/radon/actions/runs/45180408426) | 415s | 131s | 21.7s |
+| [45179451125](https://github.com/joemccann/radon/actions/runs/45179451125) | 420s | 169s | 22.8s |
+| [45111366441](https://github.com/joemccann/radon/actions/runs/45111366441) | 392s | 162s | 18.1s |
+| [45109521405](https://github.com/joemccann/radon/actions/runs/45109521405) | 361s | 125s | 18.0s |
+| [45072047330](https://github.com/joemccann/radon/actions/runs/45072047330) | 643s | 167s | 19.9s |
+| [44979169331](https://github.com/joemccann/radon/actions/runs/44979169331) | 427s | 155s | 20.3s |
+
+Staging-gap p50 is 21.4s (n=9, all misses). Mixed successful clock p50 is
+417s (n=20); 10% is 42s. Replacing the export with a verified hardlink is
+expected to cut about 18-30s of Deploy to VPS, which clears 15s and is
+about 5% of the mixed clock. Acceptance may therefore stay unmet after
+five samples. A missing donor tag still exports. Runner minutes fall with
+the shorter deploy. The deploy job syncs the control plane before
+`stage-model-clients`, so the merge deploy installs this reader before it
+stages.
+
+**Change.** `_payload_label` reads default `image inspect` JSON
+(`Config.Labels`, else top-level `Labels` when `Config.Labels` is absent).
+Missing, malformed, or unequal labels still export. Image-id reuse, receipt
+keys, exact SHA admission, clone digest checks, health, recovery, rollback,
+and the 40-second stability window stay. No `needs` edge and no test
+inventory change.
+
+**Safety and revert trigger.** Fail closed to export. Revert if a reused
+receipt hash does not match an export of a payload-identical image, if a
+missing or malformed label reuses, or if five after-runs with an unchanged
+payload and a local donor tag still print `staged from exact CI image`.
+
+| Job | Before | After | % change |
+|---|---|---|---|
+| Deploy to VPS | 180s | pending | TBD until 5 samples |
+
+Before is the deploy job wall on run 45638350375 (job 139292529004).
+Acceptance remains five comparable mixed deploys before and five after:
+same-class p50 at least 10% and 15s faster; p95 no worse than 5% or 15s;
+cold p50 no worse than 10%; runner minutes no more than 20% higher. The
+expected save clears 15s and not 10% of the 417s mixed p50. Status
+`VALIDATING`.
+
+**Verification.** `cloud/tests/test_cip039_payload_label_json.py` was red
+(3 failed: template `<no value>` still missed a JSON label) then green
+(6 passed). Related reuse, stage, and install tests 46 passed. Full
+suites, Vitest, Docker builds, and workflow lint are left to PR CI.

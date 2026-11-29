@@ -4,11 +4,18 @@ No model is consulted unless CLAIRIC_DATES_ENABLED=1, and then only for the
 report date. Every fact carries its source so the selector receives it as
 given data; a missing text date falls down a ladder (PDF creation date,
 Dropbox client_modified) and never holds a document.
+
+Publisher evidence stops at the first confident layer: explicit metadata,
+email sender, title alias, filename or library/Dropbox path, then letterhead,
+disclaimer boilerplate, the existing page brand and the document score.
+The alias table lives in ``research.publishers``.
 """
 from __future__ import annotations
 import re
 from dataclasses import dataclass, asdict
 from datetime import date, datetime
+
+from research import publishers
 
 # Nemotron image-derived spans are fenced in the extracted page text; the
 # grounding text (what a copy figure must match) excludes them.
@@ -25,16 +32,8 @@ def grounding_text(text: str) -> str:
 # Dropbox folders that group by topic rather than by publisher.
 TOPIC_FOLDERS = {'nuclear', 'other', 'week ahead', 'misc', 'unknown', 'unidentified', 'unverified'}
 
-PUBLISHER_DISPLAY = {
-    'goldman sachs': 'Goldman Sachs', 'jp morgan': 'J.P. Morgan', 'bank of america': 'BofA Global Research',
-    'deutsche bank': 'Deutsche Bank Research', 'ubs': 'UBS', 'citi': 'Citi Research', 'societe generale': 'Societe Generale',
-    'ts lombard': 'TS Lombard', 'zero hedge': 'Tyler Durden', 'nomura (mcelligott)': 'Nomura', 'nomura': 'Nomura',
-    'wolfe': 'Wolfe Research', 'barclays': 'Barclays', 'btig': 'BTIG', 'canaccord': 'Canaccord Genuity', 'mizuho': 'Mizuho',
-    'mufg': 'MUFG', 'rabobank': 'RaboResearch', 'pnc': 'PNC Economics', 'rbc': 'RBC Capital Markets', 'safra': 'Bank J Safra Sarasin',
-    'standard chartered': 'Standard Chartered', 'apollo': 'Apollo', 'jefferies': 'Jefferies', 'bnp paribas': 'BNP Paribas',
-    'morgan stanley': 'Morgan Stanley', 'kb securities': 'KB Securities', 'seb': 'SEB',
-    'lseg': 'LSEG', 'london stock exchange group': 'LSEG', 'london stock exchange group plc': 'LSEG',
-}
+# Historic folder map, now derived from research.publishers so new firms land in one place.
+PUBLISHER_DISPLAY = publishers.FOLDER_DISPLAY
 
 # Brand tokens looked for on page 1 when the folder is a topic, ordered longest first.
 PAGE_BRANDS = [
@@ -86,7 +85,7 @@ _MONTH_INDEX['sept'] = 9
 @dataclass
 class Identity:
     publisher: str
-    publisher_source: str        # folder | page | document | none
+    publisher_source: str        # metadata | sender | title | filename | folder | page | document | none
     publisher_folder: str
     series: str
     date: str | None
@@ -400,14 +399,120 @@ def doc_type(name, page_one):
     return 'research', ''
 
 
+def _stem(name):
+    return re.sub(r'\.pdf$', '', name or '', flags=re.I).strip()
+
+
+_NOT_EXPLICIT = TOPIC_FOLDERS | {'unknown', 'unidentified', 'unverified', 'marketdesk', 'n/a', 'none', 'null'}
+
+
+def _explicit_hit(value):
+    """Alias-table hit for a metadata publisher. A topic bucket or "unknown" is not one."""
+    if not isinstance(value, str):
+        return None
+    text = ' '.join(value.split())
+    if not text or text.casefold() in _NOT_EXPLICIT:
+        return None
+    key = publishers._fold(text)
+    if key in publishers.FOLDER_DISPLAY:
+        return publishers.Hit(publishers.FOLDER_DISPLAY[key], text)
+    hit = publishers.match_text(text)
+    if hit and publishers._fold(hit.quote) == key:
+        return hit
+    return None
+
+
+def _sender_text(metadata):
+    parts = []
+    for key in ('sender', 'from', 'sender_email', 'sender_name', 'from_name'):
+        value = metadata.get(key)
+        if isinstance(value, str) and value.strip():
+            parts.append(value.strip())
+    return ' '.join(parts)
+
+
+def _path_bank(path, primary):
+    """A later path segment that names a firm when the publisher slot is a topic bucket."""
+    parts = [part for part in (path or '').split('/') if part]
+    for segment in parts[5:]:
+        if segment.casefold().endswith('.pdf') or segment.casefold() in TOPIC_FOLDERS:
+            continue
+        if primary and segment.casefold() == primary.casefold():
+            continue
+        key = publishers._fold(segment)
+        if key in publishers.FOLDER_DISPLAY:
+            return publishers.FOLDER_DISPLAY[key]
+        hit = publishers.match_text(segment)
+        if hit and publishers._fold(hit.quote) == key:
+            return hit.canonical
+    return None
+
+
+def _resolve_publisher(metadata, folder, name):
+    """Layers (a)-(d). None means the page/PDF layers still have to run."""
+    for key in ('publisher', 'institution', 'source_publisher'):
+        hit = _explicit_hit(metadata.get(key))
+        if hit:
+            return hit.canonical, 'metadata', None, hit.quote
+    sender = _sender_text(metadata)
+    if sender:
+        hit = publishers.match_sender(sender)
+        if hit:
+            return hit.canonical, 'sender', None, hit.quote
+    title = metadata.get('title') if isinstance(metadata.get('title'), str) and metadata['title'].strip() else _stem(name)
+    hit = publishers.match_text(title)
+    if hit:
+        return hit.canonical, 'title', None, hit.quote
+    file_stem = _stem(name)
+    if publishers._fold(file_stem) != publishers._fold(title):
+        hit = publishers.match_text(file_stem)
+        if hit:
+            return hit.canonical, 'filename', None, hit.quote
+    if folder and folder.casefold() not in TOPIC_FOLDERS:
+        return publishers.folder_label(folder), 'folder', None, None
+    bank = _path_bank(metadata.get('path_lower') or '', folder)
+    if bank:
+        return bank, 'folder', None, None
+    return None
+
+
+def _disclaimer_or_letterhead(page_text, page_one):
+    """Legal name, author email, then a short letterhead. None leaves document discovery in charge."""
+    if not page_text:
+        return None
+    numbers = sorted(page_text)
+    chosen = []
+    if 1 in page_text:
+        chosen.append(1)
+    for number in numbers[-3:]:
+        if number not in chosen:
+            chosen.append(number)
+    best = None
+    for number in chosen:
+        hit = publishers.match_boilerplate(grounding_text(page_text.get(number) or ''))
+        if hit and (best is None or len(hit.quote) > len(best[0].quote)):
+            best = (hit, number)
+    if best:
+        return best[0].canonical, 'page', best[1], best[0].quote
+    blob = '\n'.join(grounding_text(page_text.get(number) or '') for number in chosen)
+    email = publishers.match_emails(blob)
+    if email:
+        return email.canonical, 'page', chosen[0], email.quote
+    letter = publishers.match_text((page_one or '')[:240])
+    if letter:
+        return letter.canonical, 'page', 1, letter.quote
+    return None
+
+
 def identify(page_text, metadata, folder_date, pdf_created=None):
     """page_text: {page_number: markdown}. Returns an Identity with sourced facts."""
     folder = publisher_folder(metadata.get('path_lower', ''))
     name = metadata.get('name') or metadata.get('path_lower', '').split('/')[-1]
     page_one = grounding_text(page_text.get(1, '')) if page_text else ''
     attribution_page, attribution_quote = None, None
-    if folder and folder not in TOPIC_FOLDERS:
-        publisher, source = PUBLISHER_DISPLAY.get(folder, folder.title()), 'folder'
+    early = _resolve_publisher(metadata, folder, name)
+    if early:
+        publisher, source, attribution_page, attribution_quote = early
     else:
         ownership = _publisher_ownership(page_text)
         if ownership:
@@ -415,12 +520,18 @@ def identify(page_text, metadata, folder_date, pdf_created=None):
             source = 'page'
         else:
             brand = _brand_on_page(page_one)
-            found = None if brand else _discover_publisher(page_text or {})
-            publisher, source = (brand, 'page') if brand else (found, 'document') if found else ('unknown', 'none')
             if brand:
+                publisher, source = brand, 'page'
                 attribution_page = 1
                 pattern = next(pattern for display, pattern in PAGE_BRANDS if display == brand)
                 attribution_quote = re.search(pattern, page_one[:3000]).group(0)
+            else:
+                layered = _disclaimer_or_letterhead(page_text, page_one)
+                if layered:
+                    publisher, source, attribution_page, attribution_quote = layered
+                else:
+                    found = _discover_publisher(page_text or {})
+                    publisher, source = (found, 'document') if found else ('unknown', 'none')
 
     limit = date.fromisoformat(folder_date) if folder_date else None
     found = None

@@ -18,13 +18,28 @@ The gateway receives canonical subscription grants, a scoped credential-broker s
 
 The service owns model selection, deadlines, concurrency, cancellation and refresh coordination. Newsfeed tagging (`purpose: newsfeed-tags`) uses the plain ladder. The `slm-tagger` rung and its shadow telemetry are unwired, and the gateway refuses `slm-tagger` as a provider. Model inventory reads cached, sanitized metadata and marks configured defaults explicitly when discovery is unavailable. Missing context limits are unknown, never estimated.
 
-Each ladder rung gets a slice of the request deadline. A rung may spend the whole remaining deadline except 20 seconds for each later live rung, and never less than an even split. An accepted draft still finishes inside that budget (120 seconds unless the caller set another read_timeout). When a draft is rejected, each later live rung is guaranteed 60 seconds (`contracts.MIN_FALLBACK_SLICE_S`). If the leftover deadline is shorter, it is extended by only that shortfall, so a rejected draft can run past 120 seconds. The caller waits that long on a continuation. An accepted first draft does not extend the deadline. A later rung counts as live only when it has a credential, is not marked dead and is not cooling down. A rung whose every model failed with 401, 402, 403, 404, `quota_or_billing` or `credit_balance` is marked dead for 10 minutes, in-process. A dead rung is still attempted, and a win clears the mark. Timeouts, 429 and 5xx never mark a rung dead (`engine._rung_slice`). A 429 whose body names a reset records `clients.provider_cooldown` (provider name and expiry) and later calls, including a new oneshot, skip that rung as `rate_limited_cooldown` until it lapses. A bare 429 records nothing.
+Each ladder rung gets a slice of the request deadline. A rung may spend the whole remaining deadline except 20 seconds for each later live rung, and never less than an even split. An accepted draft still finishes inside that budget (120 seconds unless the caller set another read_timeout). When a draft is rejected, each later live rung is guaranteed 60 seconds (`contracts.MIN_FALLBACK_SLICE_S`). If the leftover deadline is shorter, it is extended by only that shortfall, so a rejected draft can run past 120 seconds. The caller waits that long on a continuation. An accepted first draft does not extend the deadline. A later rung counts as live only when it has a credential, is not marked dead and is not cooling down. A rung whose every model failed with 401, 402, 403, 404, `quota_or_billing` or `credit_balance` is marked dead for 10 minutes, in-process. A dead rung is still attempted, and a win clears the mark. Timeouts, 429 and 5xx never mark a rung dead (`engine._rung_slice`). An incomplete Anthropic stop (`stop_reason` other than `end_turn` while `require_end_turn` is set) and a stream that exceeds the response byte cap are that rung's failure. The next live rung still runs. Cancellation and a spent request deadline still abort the whole request. If every tried rung fails only that way, the original response error is raised and partial JSON is not accepted. A 429 whose body names a reset records `clients.provider_cooldown` (provider name and expiry) and later calls, including a new oneshot, skip that rung as `rate_limited_cooldown` until it lapses. A bare 429 records nothing.
 
 A spent quota, at any status, also records that cooldown (`engine._note_provider_cooldown`). The body must name a quota, usage limit, credit balance, billing or payment required; overload and capacity errors do not count. The cooldown lasts until the reset the provider names: Codex `resets_at` epoch seconds, Antigravity `Resets in 24h34m35s`, a `Retry-After` header or an ISO time. With no reset it backs off 5 minutes and doubles on each further quota failure, up to 6 hours (`provider_cooldown.QUOTA_BACKOFF_BASE_S` and `QUOTA_BACKOFF_CAP_S`). The rung's other models are not tried, because they share the account. A cooling rung sends no request and holds no provider lock. The skip is recorded in `tried=`, so a ladder where every rung is cooling reads as an outage, not a content rejection. The first win clears the cooldown and the backoff step. The expiry is persisted and survives a restart; the doubling step is in-process.
 
 Each provider admits `RADON_MODEL_PROVIDER_CONCURRENCY` in-flight calls at a time (`provider_gate.ProviderGate`; default 1, the VPS setting; 1 to 16, anything else refuses to start). Credential renewal takes the provider exclusively: it waits for in-flight calls to drain and holds new ones back while it waits. The first pass probes for a slot for 1 second and fails over when every slot is held. A busy provider then gets a second pass after the other rungs, still ahead of the Cerebras last resort, and waits up to 60 seconds of its slice for the lock. Busy is contention, not an outage, so a busy rung stays available to a continuation.
 
 NVIDIA and Cerebras are paused in every environment by `engine.PAUSED_BY_DEFAULT` (operator, 2026-11-01). A paused rung reads as unkeyed, so no request is sent, and its stored key is kept. `RADON_LADDER_PAUSED_PROVIDERS` in the gateway env adds more rungs and cannot unpause these two. Cerebras returns 402 for every model. NVIDIA won 4 of about 1,550 requests over 3 days, and its research figure match is unsafe in either model order (pilot results, PR #1382). To unpause, remove the name from the set.
+
+## Latest model
+
+Every rung resolves a model in this order (operator, 2026-11-22). An env override wins. Otherwise the provider's own latest alias or account default is used when the CLI or API has one. Otherwise the id is the newest chat flagship from the catalog refresh, chosen by release date (`latest.select_latest_flagship`). Source files do not pin a snapshot id.
+
+| Provider | Unset resolution |
+| --- | --- |
+| Antigravity | Account default. `agy` is invoked with no `--model` unless `ANTIGRAVITY_MODEL` is set. |
+| Grok | `grok-latest`, the alias xAI moves. `XAI_MODEL` or `GROK_MODEL` overrides it. |
+| Anthropic | Newest eligible model from the gateway’s background metadata refresh, then the catalog file. A failed refresh retains the last successful selection for the life of the process. `RADON_RESEARCH_MODEL`, `ANTHROPIC_MODEL`, or `ANTHROPIC_VISION_MODEL` overrides it. The Messages API has no floating latest id. |
+| Codex | Catalog row, else the newest flagship in `~/.codex/models_cache.json`. The ChatGPT grant cannot list models. `OPENAI_MODEL` or `OPENAI_VISION_MODEL` overrides it. |
+| Cursor | Unwired. No model id. |
+| NVIDIA, Cerebras | Paused, and still resolved the same way from the catalog. A stored key is used only to list models. `NVIDIA_*_MODEL` and `CEREBRAS_*_MODEL` override the id. There is no second pinned vision fallback. |
+
+Nemotron ids (`nvidia/nemotron…`) still send `reasoning_effort: none` and `stream: false`. Cerebras requests still send `reasoning_effort: none`. CLI binaries stay checksum and signature pinned, and an Antigravity artifact is accepted only from Google's official release path on every platform (the pin bump verifier, the Linux image installer and the Mac installer all refuse any other host or a redirected download). `.github/workflows/vendor-cli-latest.yml` opens a `factory/` pull request when a verified newer release exists.
 
 ## Upgrades and rollback
 
@@ -83,7 +98,10 @@ listed under `localhost/ghcr.io/...` after a prune untagged the donor SHA,
 or a Linux receipt that already recorded that image id. Failing those, a
 donor tag whose image carries the same `radon.model-clients.payload-sha256`
 label is reused (the hash of `docker/app/Dockerfile.python`, the vendor-clis
-and chart-runtime locks, and the exported `model_gateway` helpers). It
+and chart-runtime locks, and the exported `model_gateway` helpers). The
+label is read from default `image inspect` JSON (`Config.Labels`, else
+top-level `Labels`); a Go-template `index .Config.Labels` read is not used,
+because podman prints `<no value>` for a label that JSON carries. It
 hardlinks those bytes, rewrites only the release SHA, re-checks every hash,
 and activates the Linux selector. It does not move the Darwin selector; that
 still happens at commit. A tree that already exists for the deploying SHA is

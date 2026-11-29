@@ -27,6 +27,14 @@ each artifact's `case_id` anchors into this file. Triage them with the
 
 ---
 
+## newsfeed-explain-chart-post
+
+- **Detection:** Explain on a research card returns the red toast "Could not explain this post. Try again." The post has several chart images. Retry repeats the same toast. The SSE error event is that sentence with status 502, or the request never reaches the model (400).
+- **Mechanism:** Research posts publish up to 12 figures. Explain treated more than 4 image URLs, or a body over 12,000 characters, as an invalid request and the client replaced every server sentence with the same toast. Charts that did load could still fail the whole call: a wide PNG under the old 2MB cap is rejected by the model gateway on pixel count, two chart payloads can 413, and the draft plus the Humanizer review shared one 90s abort with no retry. The review fails closed on an em dash, a curly quote, or malformed reviewer JSON, so a usable draft was thrown away. None of those failures were cached, so the next tap repeated them. Earlier fixes (disclaimer strip, admitted-host image fetch, parallel fetches, Humanizer publication) never changed the 4-URL rejection or the fail-closed review.
+- **Discriminating check:** `POST /api/newsfeed/explain` with 6 `https://media.radon.run/...` URLs and a long Morgan Stanley-style body. 400 means this case. A 200 stream whose `result.explanation` is non-empty is the fixed path, including `hasImage: false` when the charts were dropped. The log line is `[newsfeed/explain] code=image_degraded` or `code=review_degraded`, not a bare 502.
+- **Fix:** truncate instead of rejecting, drop oversized or over-pixel charts, retry transient gateway failures, explain from text when vision fails, publish a locally checked draft when the reviewer fails, and never write a failure sentence. Regression: `web/tests/newsfeed-explain-resilience.test.ts`.
+- **Do not:** add a visible "not investment advice" line. That guard stays in the prompt. Do not cache the toast text.
+
 ## off-book-equity-research-publication
 
 - **Detection:** research feed cards contain company earnings previews, stock
@@ -2656,9 +2664,10 @@ transient Turso HTTP 502 reading `scan_snapshots`.** Peak: 2026-08-21
   platform; stand down.
 - **Remediation (code):** bounded retries on transient Turso source/dest
   errors (`MIRROR_MAX_ATTEMPTS`, default 3), same class as the newsfeed
-  demo mirror. Persistent 502 still fails the unit. Do not restart-flap;
-  next timer (Mon–Fri 21:45 UTC) or one `radon unit restart
-  radon-demo-mirror` after the fix deploys.
+  demo mirror. Persistent 502 still fails the unit. Do not restart-flap.
+  The timer fires every day at 21:45 UTC and retries at 23:30 UTC, weekends
+  included. After the fix deploys, one `radon unit restart
+  radon-demo-mirror.service`. A bare name exits 2.
 - **Regression:** `scripts/lib/demoMirrorReliability.test.js` market suite
   (`retries a transient scan_snapshots source 502 then mirrors`,
   `still fails the unit when scan_snapshots 502 persists past the budget`,
@@ -2837,10 +2846,14 @@ transient Turso HTTP 502 reading `scan_snapshots`.** Peak: 2026-08-21
 - **Remediation (code):** `migrate.py --demo` applies
   `scripts/db/migrations` to `TURSO_DEMO_*` (refuses the prod marker;
   requires `radon-demo`). `radon-demo-mirror.service` runs it as
-  `ExecStartPre` before the Node mirror. The unit is on
-  `RERUNNABLE_ONESHOT_UNITS` so the page responder can
-  `reset-failed` + `start` after a green deploy (next timer is ~24h).
-  Manual: `python3.13 scripts/db/migrate.py --demo` then start the unit.
+  `ExecStartPre` before the Node mirror. The unit is not on
+  `RERUNNABLE_ONESHOT_UNITS`. The page responder does not
+  `reset-failed` or `start` it, because that `ExecStartPre` applies
+  migrations ([`grok-page-responder.md`](grok-page-responder.md)). The timer
+  fires every day at 21:45 UTC and retries at 23:30 UTC, weekends included.
+  After the fix deploys, one `radon unit restart radon-demo-mirror.service`.
+  A bare name exits 2. That restart runs the unit's `ExecStartPre`, including
+  `migrate.py --demo`.
 - **Regression:** `test_migrate.py::TestMigrateDemoTarget`;
   `test_systemd_services.py::TestDemoMirrorSchemaGate`.
 - **Code:** `scripts/db/migrate.py` (`resolve_target`,
@@ -5782,7 +5795,7 @@ The article path must not request a PDF. It persists every discovered reference 
 - **Observed:** page `d1d7c1bdcd60158b96f79b87ea3d82f1` at 2026-10-29T09:00:00Z. The oneshot started 2026-10-29T08:59:41Z and went inactive at 2026-10-29T08:59:47Z, `ExecMainStatus=1`, `NRestarts=0`. `marketdesk-research` `last_error` was `1 of 1 articles failed; last error: no_summary`. `marketdesk-dropbox` stayed `ok`. `marketdesk-pdf` was `ok` on its 09:02Z fire. Edge `/status` was `up` and `/sign-in` was HTTP 200. The health read succeeded, so this was not a Turso platform outage. IB gateway was down and is unused by this job. No deploy was in progress: the green marker was `e3b7788145d5c9e19fe71d5d926b5638b1a7f4a9` at 02:11Z. Journal text was not readable from this account. The pending row's provider time was 2026-10-29T02:55:14Z, first seen 02:59Z, and this was attempt 1, just past the 6 hour wait. A newer sibling was still `summary_pending` with zero attempts. The 09:04Z and 09:09Z fires failed the same way. At 09:09:48Z the health message was `2 of 2 articles failed; last error: no_summary`, with attempts 3 and 2. Both rows were still `pending`.
 - **Mechanism:** an item with an empty summary is parked as `summary_pending` and spends no attempt. After `MARKETDESK_SUMMARY_WAIT_HOURS` (default 6) it is `no_summary`, spends an attempt, and `ArticlesFailed` is raised when nothing else published. `service_cycle` writes the error row, then `main` returned 1. The timer is `*:04/5:41`, so each fire is a new `InactiveEnterTimestamp`. The unit watchdog treats that as a fresh P1. The error row is the designed visibility signal. The P2 error bucket fires through hysteresis. Five attempts retire the row to `failed`.
 - **Discriminating check:** the health message ends in `last error: no_summary`, the oneshot span is a few seconds rather than `TimeoutStartSec`, and `marketdesk-dropbox` is `ok`. A younger item still on `summary_pending` is the same provider delay and is not an error. `Result=signal` or exit 143 inside a deploy window is `deploy-stop-clean-oneshot-signal`. A copy failure, transport error, listing gap, parked outage, or a mix of those with `no_summary` still exits 1. A Turso read failure in the same minute is a platform outage: stand down, do not restart-flap.
-- **Remediation (code):** a cycle whose only article failures are `no_summary` still logs the message and keeps the error row, and the oneshot exits 0. Other failures still exit 1. Do not `reset-failed` as the fix. The provider summary itself is unchanged. Since 2026-11-11 the deadline retires the ledger row to `failed` in that one cycle (all attempts spent), so the writer is red for one cycle, not five.
+- **Remediation (code):** a cycle whose only article failures are `no_summary` still logs the message and keeps the error row, and the oneshot exits 0. Other failures still exit 1. Do not `reset-failed` as the fix. The provider summary itself is unchanged. Since 2026-11-11 the deadline retires the ledger row to `failed` in that one cycle (all attempts spent), so the writer is red for one cycle, not five. Since 2026-11-21 that cycle writes a `warn` row instead of the error row, so it no longer reaches the P2 digest.
 - **Regression:** `scripts/tests/test_marketdesk_job.py::test_summary_deadline_keeps_error_and_exits_zero`, `test_repeated_summary_deadline_exits_zero_until_retired`, `test_copy_failure_still_fails_the_oneshot`, `test_summary_deadline_does_not_hide_another_article_failure`, `test_listing_gap_still_fails_the_oneshot_beside_a_summary_deadline`.
 - **Code:** `scripts/research/marketdesk_job.py` (`SUMMARY_DEADLINE`, `_summary_deadline_only`, `main`). The owner doc is `docs/marketdesk-research.md`.
 
@@ -5862,3 +5875,14 @@ The article path must not request a PDF. It persists every discovered reference 
 - **Remediation (code):** a one-session gap before 20:00 ET records a warning, keeps the retained snapshot, and exits 0. The 20:15 ET calendar retries. That pass still exits 1 if the expected session is missing, as does any hole older than one session. Do not `reset-failed` as the fix.
 - **Regression:** `scripts/tests/test_record_high_breadth.py::test_18_15_et_single_session_lag_does_not_fail_the_oneshot`, `test_20_15_et_single_session_lag_still_fails`, `test_multi_session_hole_fails_at_18_15_et`.
 - **Code:** `scripts/record_high_breadth_scan.py` (`single_session_publication_lag`, `run`), `cloud/services/radon-record-high-breadth.timer`.
+
+## marketdesk-incomplete-rung-aborts-ladder
+
+**`radon-marketdesk.service` oneshot pages P1 `Result=exit-code` (`NRestarts=0`) when one provider returns an incomplete model reply and the ladder never tries the next live rung.**
+
+- **Observed:** page `58ebcea2da2e002401a126012a0ae34a` at 2026-11-24T21:45:00.853824Z. The oneshot started 2026-11-24T21:44:41Z and went inactive at 2026-11-24T21:44:59Z, `ExecMainStatus=1`, about 18 seconds, `NRestarts=0`. `marketdesk-research` `last_error` was `1 of 1 articles failed; last error: Gateway returned an incomplete or invalid model response`, with `next_attempt_at` 2026-11-24T21:49:59Z. `marketdesk-dropbox` was `ok` at that same second. `marketdesk-pdf` was `ok` from 21:42Z. Edge `/status` was `up`. `/sign-in` was HTTP 200. `:8321/health/lite` returned the auth perimeter. `nextjs-db-read` was `ok`. The model gateway status was `ok` with providers `antigravity`, `anthropic`, `grok`, and `codex`. IB gateway was inactive and `not_applicable`. `radon-deploy.service` was inactive. Journal text was not readable from this account. This was not a Turso platform outage and not IB.
+- **Mechanism:** MarketDesk copy and Humanizer set `require_end_turn`. An Anthropic reply whose `stop_reason` is not `end_turn` raises `ModelResponseError` code `incomplete`. `_run_ladder` re-raised that error before grok or codex ran. The gateway mapped it to code `incomplete`. The client turned that into `Gateway returned an incomplete or invalid model response`. `write_copy` and `certify` treat `ModelResponseError` as `CopyUnavailable`, which spends an attempt. Nothing published, so `ArticlesFailed` made `main` return 1. `Type=oneshot` has no `Restart=`. The timer is `*:04/5:41`, so each fire is a new `InactiveEnterTimestamp` and the unit watchdog pages P1. An 18-second span is one rung, not a full ladder. A stream over the byte cap (`response_too_large`) aborted the same way.
+- **Discriminating check:** the health message is exactly that gateway sentence, `marketdesk-dropbox` is `ok` in the same cycle, the oneshot span is seconds rather than `TimeoutStartSec=270`, and the gateway status lists a later live provider. A cycle whose only article failure is `no_summary` is `marketdesk-summary-deadline-oneshot`. A health message of exactly `TimeoutError: The read operation timed out` is `marketdesk-research-read-timeout-oneshot`. `Result=signal` or exit 143 inside a deploy window is `deploy-stop-clean-oneshot-signal`. A gateway status that is not `ok`, or a Turso `SELECT 1` failure in the same minute with siblings also failing, is a platform outage: stand down, do not restart-flap. A sole keyed provider that returns incomplete still fails closed. Do not `reset-failed` as the fix.
+- **Remediation (code):** `incomplete` and `response_too_large` are recorded on that rung and the next live rung runs. Cancellation and a spent request deadline still abort. If every tried rung fails only that way, the original `ModelResponseError` is still raised, so partial JSON is not accepted. The article still spends an attempt and the oneshot still exits 1 when the gateway returns that error after failover. Do not `reset-failed`. After deploy, the next timer retries the pending article.
+- **Regression:** `scripts/tests/test_model_ladder.py::TestMultimodalReviewFailover::test_incomplete_anthropic_falls_through_to_the_next_live_rung`, `test_oversized_anthropic_stream_falls_through_to_the_next_live_rung`. The sole-provider incomplete and oversized tests still raise `ModelResponseError`.
+- **Code:** `scripts/model_gateway/engine.py` (`_RUNG_RESPONSE_CODES`, `_run_ladder`). The owner docs are `docs/model-gateway.md` and `docs/marketdesk-research.md`.

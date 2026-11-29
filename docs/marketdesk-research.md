@@ -46,9 +46,17 @@ research; off-book stock ratings, price targets, valuation theses and separate
 issuer-research sections cannot be admitted under a broad desk-note title.
 
 1. Identity: `research.identify` on the original article title and source facts.
-   The institution folder identifies the publisher; publication does not read a PDF.
+   Publisher evidence stops at the first confident layer: an explicit institution
+   that names a known firm, the email sender, a title alias, the filename or
+   library folder, then letterhead and disclaimer text. The institution folder
+   is that path layer when it names a firm. A topic bucket (`nuclear`, `other`)
+   is not a publisher. Publication does not download a PDF when an earlier layer
+   already names the firm. The alias table is `research.publishers`.
 2. Source facts must be present (`SOURCE_MATERIAL_MISSING` otherwise), and an
-   unknown publisher remains held (`PUBLISHER_UNKNOWN`).
+   unknown publisher remains held (`PUBLISHER_UNKNOWN`). Held rows are not
+   released by a later subject match; they age out. Re-resolve them with
+   `python3 scripts/research/backfill_publisher_unknown.py` (dry-run). `--apply`
+   requeues matches and is operator-approved only.
 3. Shared `research.equity_admission` runs before copy/image models. Primary
    issuer subjects must all pass `research.book.current_tickers`; incidental
    references to watched peers do not qualify an off-book issuer. The complete
@@ -57,16 +65,22 @@ issuer-research sections cannot be admitted under a broad desk-note title.
    data holds publication; local JSON fallbacks cannot establish eligibility.
    A resolved off-book issuer is dropped; unresolved subjects or mixed report
    scope remain held. Every issuer in a resolved recommendation list must qualify.
-   Desk force-inclusion and operator notes cannot override this gate.
+   Desk force-inclusion and operator notes cannot override this gate, except an
+   always-publish desk: The Flow Show, a BofA Fund Manager Survey, a note
+   authored by Hartnett, or Citadel Rubner GMI. Those desks skip only the
+   unresolved-subject hold and the 24h hold expiry. A resolved off-book issuer
+   still drops. Deutsche Bank positioning stays on this gate.
 4. Novelty drops `DUPLICATE_OF_PUBLISHED`, retaining the existing cross-publisher
    always-publish desk exception. This exception does not override eligibility.
 5. The source summary and images proceed to grounded copy generation without
    a generic model relevance SELECT. The final generated title, body and rendered figure captions are checked for
-   equity eligibility again, then pass the existing numerical/ticker/source
+   equity eligibility again, with the same always-publish unresolved-subject exception,
+   then pass the existing numerical/ticker/source
    validation and exact-copy Humanizer certification. Source bullet lists are
    input facts and are never appended to the article.
 6. The shared `research.publish` boundary checks the exact certified final copy
-   against the current canonical book immediately before its database write. A
+   against the current canonical book immediately before its database write.
+   The always-publish unresolved-subject exception applies at this write too. A
    saved certificate or queued payload cannot retain eligibility after an issuer
    leaves the book. MarketDesk records a terminal eligibility outcome; the legacy
    Dropbox outbox parks the affected batch with payload/history preserved.
@@ -175,7 +189,8 @@ fetched with a cookie-less opener that never follows redirects.
    `MARKETDESK_MAX_PER_CYCLE`, default 5) and fails as `no_summary` once older
    than `MARKETDESK_SUMMARY_WAIT_HOURS` (default 6). A retry cannot change that
    outcome, so the deadline retires the row to `failed` at once (every attempt
-   spent), writes one `marketdesk-research` error row, and the oneshot exits 0.
+   spent), writes one `marketdesk-research` warn row (provider-side, not
+   actionable, so it stays out of the error digest), and the oneshot exits 0.
    The next cycle is green again. One other bad item never aborts the rest of the cycle. No new item
    starts after 150 seconds of the cycle; the rest wait for the next one.
 7. Drain the outbox again when something was just published, held or dropped and write the
@@ -271,9 +286,10 @@ A reply the caller's `accept` rejects resumes the next rung. Each later live
 rung then gets 60 seconds, so a rejected draft can run past the 120 second
 copy timeout. An accepted draft does not. The short `copy_problems` codes are
 stored on `marketdesk_articles.last_error` (truncated, no draft body) and are
-included in the `marketdesk-research` health error. An incomplete
-or invalid gateway reply raises `ModelResponseError` and stops the article
-(`CopyUnavailable`). Captions obey the same
+included in the `marketdesk-research` health error. An incomplete provider reply is a rung failure: the gateway tries the next
+live provider before the article stops. A gateway envelope that is still
+incomplete or invalid after that failover raises `ModelResponseError` and
+stops the article (`CopyUnavailable`). Captions obey the same
 numeric rule as the content (system rule 26), since chart values are not in
 the source text.
 

@@ -79,7 +79,6 @@ describe("POST /api/newsfeed/explain", () => {
     { ...input, postId: "" },
     { ...input, title: "" },
     { ...input, content: 1 },
-    { ...input, content: "x".repeat(12_001) },
   ])("rejects invalid input", async (value) => {
     expect((await POST(request(value))).status).toBe(400);
     expect(explainNewsfeedPost).not.toHaveBeenCalled();
@@ -133,15 +132,38 @@ describe("POST /api/newsfeed/explain", () => {
     expect(logText).toContain("[redacted-db-url]");
     expect(parseEvents(text).at(-1)).toEqual({
       event: "error",
-      data: { error: "Could not explain this post. Try again.", status: 502 },
+      data: { error: "Could not explain this post. Try again.", status: 502, code: "model_failed" },
     });
+  });
+
+  it("accepts a long multi-chart research post and truncates it for the model", async () => {
+    const urls = Array.from({ length: 6 }, (_, index) => `https://media.radon.run/msi-${index}.png`);
+    const response = await POST(request({
+      ...input,
+      content: "Morgan Stanley rates MSI Overweight. The series since early 2025 stays inside dashed bands. ".repeat(200),
+      imageUrls: urls,
+    }));
+    expect(response.status).toBe(200);
+    const passed = explainNewsfeedPost.mock.calls[0][0] as { content: string; imageUrls: string[]; truncated?: boolean };
+    expect(passed.imageUrls).toEqual(urls);
+    expect(passed.content.length).toBeLessThanOrEqual(12_000);
+    expect(passed.truncated).toBe(true);
   });
 
   it("reports timeouts safely", async () => {
     explainNewsfeedPost.mockRejectedValue(new DOMException("timeout", "TimeoutError"));
     expect(parseEvents(await (await POST(request())).text()).at(-1)).toEqual({
       event: "error",
-      data: { error: "Explanation timed out. Try again.", status: 504 },
+      data: { error: "Explanation timed out. Try again.", status: 504, code: "timeout" },
+    });
+  });
+
+  it("names an unreadable model result without leaking the provider body", async () => {
+    const { ExplainFailure } = await import("../lib/newsfeedExplain");
+    explainNewsfeedPost.mockRejectedValue(new ExplainFailure("model_invalid", "The explanation came back unreadable. Try again."));
+    expect(parseEvents(await (await POST(request())).text()).at(-1)).toEqual({
+      event: "error",
+      data: { error: "The explanation came back unreadable. Try again.", status: 502, code: "model_invalid" },
     });
   });
 });

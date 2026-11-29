@@ -1,12 +1,12 @@
 {
-  "generated_at": "2026-11-20T10:00:08Z",
-  "node_count": 4368,
-  "edge_count": 8923,
+  "generated_at": "2026-11-27T10:00:08Z",
+  "node_count": 4396,
+  "edge_count": 8950,
   "areas": {
-    "web": 2423,
+    "web": 2427,
     "site": 134,
-    "scripts": 1597,
-    "cloud": 171,
+    "scripts": 1616,
+    "cloud": 176,
     "lib": 25,
     "tests": 15,
     "tools": 3
@@ -60,7 +60,7 @@
     {
       "id": "web/tests",
       "area": "web",
-      "count": 1175
+      "count": 1179
     },
     {
       "id": "site/app",
@@ -125,7 +125,7 @@
     {
       "id": "scripts/ci",
       "area": "scripts",
-      "count": 12
+      "count": 13
     },
     {
       "id": "scripts/clients",
@@ -195,7 +195,7 @@
     {
       "id": "scripts/model_gateway",
       "area": "scripts",
-      "count": 22
+      "count": 23
     },
     {
       "id": "scripts/monitor_daemon",
@@ -225,7 +225,7 @@
     {
       "id": "scripts/runner",
       "area": "scripts",
-      "count": 5
+      "count": 10
     },
     {
       "id": "scripts/security",
@@ -240,7 +240,7 @@
     {
       "id": "scripts/tests",
       "area": "scripts",
-      "count": 869
+      "count": 881
     },
     {
       "id": "scripts/trade_blotter",
@@ -285,7 +285,7 @@
     {
       "id": "cloud/tests",
       "area": "cloud",
-      "count": 146
+      "count": 151
     },
     {
       "id": "lib/tools",
@@ -345,7 +345,7 @@
     {
       "id": "scripts/api/__init__.py",
       "area": "scripts",
-      "in": 113,
+      "in": 114,
       "out": 0,
       "test": false
     },
@@ -415,21 +415,21 @@
     {
       "id": "scripts/db/hrana_http.py",
       "area": "scripts",
-      "in": 67,
+      "in": 68,
       "out": 4,
       "test": false
     },
     {
       "id": "web/lib/dbFirstRead.ts",
       "area": "web",
-      "in": 65,
+      "in": 66,
       "out": 6,
       "test": false
     },
     {
       "id": "web/components/RegimePanel.tsx",
       "area": "web",
-      "in": 4,
+      "in": 5,
       "out": 66,
       "test": false
     },
@@ -441,17 +441,24 @@
       "test": false
     },
     {
-      "id": "web/lib/db.ts",
-      "area": "web",
-      "in": 65,
-      "out": 2,
-      "test": false
-    },
-    {
       "id": "web/lib/positionUtils.ts",
       "area": "web",
       "in": 64,
       "out": 2,
+      "test": false
+    },
+    {
+      "id": "web/lib/db.ts",
+      "area": "web",
+      "in": 62,
+      "out": 2,
+      "test": false
+    },
+    {
+      "id": "web/lib/dbExecute.ts",
+      "area": "web",
+      "in": 55,
+      "out": 5,
       "test": false
     },
     {
@@ -466,13 +473,6 @@
       "area": "web",
       "in": 57,
       "out": 0,
-      "test": false
-    },
-    {
-      "id": "web/lib/dbExecute.ts",
-      "area": "web",
-      "in": 52,
-      "out": 5,
       "test": false
     },
     {
