@@ -54,7 +54,24 @@ except ImportError:  # pragma: no cover - direct script execution
 
 log = logging.getLogger("subscription_tokens")
 
-SERVICE_NAME = "subscription-tokens"
+try:
+    from .subscription_vault_types import (
+        RENAMED_PROVIDERS,
+        SERVICE_NAME,
+        Vault,
+        VaultUnavailable,
+        _former_names,
+        _secret_name,
+    )
+except ImportError:  # pragma: no cover - direct script execution
+    from subscription_vault_types import (  # type: ignore
+        RENAMED_PROVIDERS,
+        SERVICE_NAME,
+        Vault,
+        VaultUnavailable,
+        _former_names,
+        _secret_name,
+    )
 SIDECAR_PATH = Path("/var/lib/radon/subscription-tokens/state.json")
 # R-127: the 30min timer and the runbook's manual --seal/--restore/--once must
 # never refresh the same credential concurrently (a rotated refresh token
@@ -149,14 +166,6 @@ HEALTHY_STATES = frozenset({LIVE, REFRESHED, RESTORED, UNBOOTSTRAPPED})
 EXIT_OK = 0
 EXIT_ATTENTION = 1
 EXIT_CONFIG = 78  # repo convention for a configuration/store failure
-
-
-class VaultUnavailable(RuntimeError):
-    """The encrypted store could not be OPENED.
-
-    R-621: distinct from an empty store. An empty store means nobody has sealed
-    a credential yet; an unopenable store means we know nothing at all.
-    """
 
 
 class DiscoveryUnavailable(RuntimeError):
@@ -463,21 +472,6 @@ class Provider:
         return fields
 
 
-def _secret_name(provider_name: str) -> str:
-    # The store validates ^[A-Z][A-Z0-9_]{0,63}$, so the registry names are
-    # the spec's identifiers upper-cased.
-    return f"SUBSCRIPTION_TOKEN_{provider_name.upper()}"
-
-
-# old name -> current name. State written under the old name (sidecar rows,
-# the sealed vault slot) stays readable; the next write lands under the new one.
-RENAMED_PROVIDERS: dict[str, str] = {"gemini": "antigravity"}
-
-
-def _former_names(provider_name: str) -> list[str]:
-    return [old for old, new in RENAMED_PROVIDERS.items() if new == provider_name]
-
-
 PROVIDERS: dict[str, Provider] = {
     "anthropic": Provider(
         name="anthropic",
@@ -572,34 +566,6 @@ PROVIDERS: dict[str, Provider] = {
         reauth_command="ssh -t radon@radon-app '~/.local/bin/agy -p ok' then open the printed URL and paste the code within 60s, see docs/subscription-tokens.md",
     ),
 }
-
-
-class Vault:
-    """Thin adapter over the existing encrypted secret store."""
-
-    def __init__(self, store) -> None:
-        self._store = store
-
-    def get(self, provider: str) -> Optional[str]:
-        secret = self._store.get_secret(PROVIDERS[provider].secret_name)
-        if secret is not None:
-            return secret
-        for former in _former_names(provider):
-            secret = self._store.get_secret(_secret_name(former))
-            if secret is not None:
-                return secret
-        return None
-
-    def model_key(self, provider: str) -> Optional[str]:
-        fields = {"nvidia": "NVIDIA_API_KEY", "cerebras": "CEREBRAS_API_KEY", "cloudflare-token": "CLOUDFLARE_API_TOKEN", "cloudflare-account": "CLOUDFLARE_ACCOUNT_ID"}
-        if provider not in fields:
-            raise ValueError("unknown model credential provider")
-        return self._store.get_secret(fields[provider])
-
-    def seal(self, provider: str, value: str) -> None:
-        self._store.set_secret(
-            PROVIDERS[provider].secret_name, value, SERVICE_NAME
-        )
 
 
 def open_vault(env: Mapping[str, str]) -> Vault:

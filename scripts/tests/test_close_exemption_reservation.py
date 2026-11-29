@@ -194,14 +194,14 @@ class TestExemptionSites:
 
     def test_second_close_is_refused_by_the_placement_cap(self, monkeypatch):
         monkeypatch.setattr(bankroll_guard, "_load_working_orders", lambda: [])
-        assert order_limits.check_placement_limits(self._strangle_close()) is None
+        assert bankroll_guard.check_placement_limits(self._strangle_close()) is None
 
         monkeypatch.setattr(
             bankroll_guard,
             "_load_working_orders",
             lambda: [self._resting_strangle_close()],
         )
-        violation = order_limits.check_placement_limits(self._strangle_close())
+        violation = bankroll_guard.check_placement_limits(self._strangle_close())
         assert violation is not None
         assert violation["code"] == "ORDER_MAX_LOSS_LIMIT"
 
@@ -213,9 +213,9 @@ class TestExemptionSites:
             "_load_working_orders",
             lambda: [self._resting_strangle_close(quantity=6)],
         )
-        assert order_limits.check_placement_limits(self._strangle_close(4)) is None
+        assert bankroll_guard.check_placement_limits(self._strangle_close(4)) is None
         # Only the ten-lot close reaches the cap; four of ten remain closeable.
-        violation = order_limits.check_placement_limits(self._strangle_close(10))
+        violation = bankroll_guard.check_placement_limits(self._strangle_close(10))
         assert violation is not None
         assert violation["code"] == "ORDER_MAX_LOSS_LIMIT"
 

@@ -152,8 +152,8 @@ class TestUniverseScanReadsTheAdmissionCounter:
             gov.reserve(TOKEN, priority="interactive", timeout=0)
         # The budget file never saw these (no wire), but admission counted them.
         assert uw_budget.used() == 0
-        assert uw_budget.should_block_universe_scan() is True
-        assert uw_budget.remaining() == 5
+        assert gov.should_block_universe_scan() is True
+        assert gov.remaining() == 5
 
     def test_budget_file_hits_count_toward_admission(self, monkeypatch):
         # Next.js mirrors its hits into the budget file after the governor
