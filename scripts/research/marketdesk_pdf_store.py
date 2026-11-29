@@ -14,15 +14,21 @@ import uuid
 
 from api.db_http import hrana_execute, hrana_execute_many, hrana_transaction
 from research import marketdesk_pdf_policy as policy
+from research.marketdesk_constants import (
+    ASSET_PREFIX as ASSET_BASE,
+    HASH,
+    ID,
+    QUOTA_ERRORS,
+    SOFT_ERRORS,
+    SUSPENSION_CODES,
+    TERMINAL_ERRORS,
+)
 from research.marketdesk_pdf_rate import (
     FLOOR_SECONDS, daily_cap, hourly_cap, jittered_delay, load_state, max_age_days, on_quota, on_soft, on_success,
     row_cooldown_seconds,
 )
 
 ARTICLE_BASE = "https://marketdesk.ai/library/browse/"
-ASSET_BASE = "/api/newsfeed/research/files/"
-ID = re.compile(r"[A-Za-z0-9]{8,16}\Z")
-HASH = re.compile(r"[a-f0-9]{64}\Z")
 LEASE_SECONDS = 600
 # Live admission interval is marketdesk_pdf_throttle.interval_seconds.
 # FLOOR_SECONDS is the fastest persistent pace, not a fixed 1800s slot.
@@ -43,12 +49,6 @@ class BacklogBreach:
 
     def __str__(self):
         return self.message
-QUOTA_ERRORS = frozenset({"preview_quota", "download_quota", "http_429"})
-# Account suspension. Each one doubles the interval and resets the batch to 1.
-SUSPENSION_CODES = frozenset({"http_401", "http_402", "http_403", "unauthenticated"})
-SOFT_ERRORS = frozenset({"http_transport"})
-# The provider has no bytes for this file. Retrying cannot help and is not an account signal.
-TERMINAL_ERRORS = frozenset({"file_missing"})
 # A report that keeps failing on its own (e.g. provider HTTP 500 for one file)
 # backs off exponentially and, after this many attempts, stops reserving
 # priority precedence, so one bad file cannot starve the rest of the backlog.

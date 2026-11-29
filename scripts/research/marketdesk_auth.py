@@ -271,6 +271,9 @@ class MarketDeskSession:
     def _send(self, method: str, url: str, body: bytes | None, headers: dict, *, limit: int,
               timeout: int) -> tuple[int, bytes, str, str]:
         """(status, body, content type, Location). HTTP errors and redirects come back as a status."""
+        self._retry_after = None
+        self._suspension = False
+        self._error_body = b""
         request = urllib.request.Request(url, data=body, method=method,
                                          headers={"User-Agent": USER_AGENT, **BROWSER_HEADERS, **headers})
         try:

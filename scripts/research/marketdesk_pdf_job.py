@@ -29,6 +29,15 @@ from types import SimpleNamespace
 
 from lib.checkpoint import CheckpointedJob
 from research.marketdesk_auth import FILE_MISSING, PREVIEW_QUOTA, MarketDeskAuthError, MarketDeskError
+from research.marketdesk_constants import (
+    ALLOWANCE_DEFERRALS,
+    ASSET_PREFIX,
+    DEFAULT_RESEARCH_DIR,
+    HASH,
+    ID,
+    PROVIDER_5XX,
+    QUIET_DEFERRALS,
+)
 from research.marketdesk_pdf_policy import SelectionUnavailable
 from research.marketdesk_pdf_rate import FLOOR_SECONDS, JITTER_MAX_BPS, interval_floor
 from utils.atomic_io import atomic_save, verified_load
@@ -37,22 +46,14 @@ SERVICE = "marketdesk-pdf"
 MAX_PDF_BYTES = 100 * 1024 * 1024
 MIN_INTERVAL_SECONDS = FLOOR_SECONDS
 BACKOFF_SECONDS = 900
-PROVIDER_BACKOFF_SECONDS = 21600
-# Allowance and a transient provider 5xx are already durable error rows.
-# Exit 1 makes every timer fire a new oneshot Result=exit-code and a P1 page.
-# not_pdf, http_404, unauthenticated, and other item deferrals still fail the oneshot.
-# http_429 and http_transport keep the error row and exit 0 while the embargo holds.
-ALLOWANCE_DEFERRALS = frozenset({PREVIEW_QUOTA, "download_quota"})
-# A persisted embargo is already the error row. Exit 1 would page on every fire.
-QUIET_DEFERRALS = ALLOWANCE_DEFERRALS | {"http_429", "http_transport"}
-PROVIDER_5XX = re.compile(r"http_5\d\d\Z")
-ID = re.compile(r"[A-Za-z0-9]{8,16}\Z")
-HASH = re.compile(r"[a-f0-9]{64}\Z")
-ASSET_PREFIX = "/api/newsfeed/research/files/"
 
 
 class DownloadDeferred(RuntimeError):
     """A durable retry exists; error health must remain visible through backoff."""
+
+    def __init__(self, message: str, *, code: str = "") -> None:
+        super().__init__(message)
+        self.code = code
 
 
 class CycleTerminated(Exception):
@@ -84,7 +85,7 @@ def default_deps():
     return SimpleNamespace(store=marketdesk_pdf_store, open_session=marketdesk_auth.open_session,
                            download=download_pdf, store_asset=assets.store_asset, read_asset=assets.read_asset,
                            service_cycle=service_cycle,
-                           root=lambda: Path(os.environ.get("RADON_RESEARCH_DIR", "/var/lib/radon/research")),
+                           root=lambda: Path(os.environ.get("RADON_RESEARCH_DIR", DEFAULT_RESEARCH_DIR)),
                            now=lambda: datetime.now(timezone.utc))
 
 
@@ -104,6 +105,9 @@ def _code(error):
 
 
 def _deferral_code(exc):
+    direct = getattr(exc, "code", "")
+    if isinstance(direct, str) and re.fullmatch(r"[a-z0-9_]{1,64}", direct):
+        return direct
     prefix = "PDF archive deferred: "
     message = str(exc)
     if not message.startswith(prefix):
@@ -234,12 +238,12 @@ def run_cycle(*, env=os.environ, deps=None):
         try:
             batch = _claim(deps, env)
         except SelectionUnavailable:
-            raise DownloadDeferred("PDF archive deferred: book_unavailable") from None
+            raise DownloadDeferred("PDF archive deferred: book_unavailable", code="book_unavailable") from None
         if not batch:
             counts["throttled"] = 1
             blocked = deps.store.blocked()
             if blocked:
-                raise DownloadDeferred("PDF archive deferred: " + blocked)
+                raise DownloadDeferred("PDF archive deferred: " + blocked, code=blocked)
             _report_backlog(deps, cycle)
             cycle.finished_at = deps.now().isoformat()
             return counts
@@ -288,11 +292,11 @@ def run_cycle(*, env=os.environ, deps=None):
         if verified and account is None and hasattr(deps.store, "note_success"):
             deps.store.note_success(now=deps.now())
         if account is not None:
-            raise DownloadDeferred("PDF archive deferred: " + account)
+            raise DownloadDeferred("PDF archive deferred: " + account, code=account)
         if fatal is not None:
-            raise DownloadDeferred("PDF archive deferred: " + fatal)
+            raise DownloadDeferred("PDF archive deferred: " + fatal, code=fatal)
         if quiet and not verified:
-            raise DownloadDeferred("PDF archive deferred: " + quiet)
+            raise DownloadDeferred("PDF archive deferred: " + quiet, code=quiet)
         _report_backlog(deps, cycle)
         cycle.finished_at = deps.now().isoformat()
     return counts
