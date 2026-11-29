@@ -59,10 +59,13 @@ class HardCloseHandler(BaseHandler):
 
 
 def recent_trading_day():
-    from utils.market_calendar import load_holidays
+    """Last full 16:00 session. The day after Thanksgiving closes at 13:00, so a 16:10 probe is already dark."""
+    from utils.market_calendar import _load_early_closes, load_holidays
 
+    early = _load_early_closes()
     day = datetime.now(ET).date() - timedelta(days=1)
-    while day.weekday() >= 5 or day.strftime("%Y-%m-%d") in load_holidays(day.year):
+    while (day.weekday() >= 5 or day.strftime("%Y-%m-%d") in load_holidays(day.year)
+           or day.strftime("%Y-%m-%d") in early):
         day -= timedelta(days=1)
     return day
 
