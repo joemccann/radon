@@ -57,7 +57,7 @@ from utils.scan_health import (
     record_scan_degraded,
 )
 from utils.ticker_args import parse_ticker_list
-from utils.uw_budget import should_block_universe_scan
+from utils.uw_governor import should_block_universe_scan
 from utils.uw_surface import fetch_daily_closes, scan_ib_session
 
 try:

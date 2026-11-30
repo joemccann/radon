@@ -649,7 +649,7 @@ class PrivateReleaseBridge:
             return 'private-validation-failed'
         base = row.get('base', {}).get('sha')
         checks = self._api(f'repos/{PUBLIC}/commits/{head}/check-runs?per_page=100')
-        from unattended_release import Check, ChecksSnapshot, PullRequest, _checks_green
+        from release_checks import Check, ChecksSnapshot, PullRequest, _checks_green
         pr = PullRequest(number, head, f'security-private-release/{head}', repository=PUBLIC, base_sha=base)
         statuses = self._api(f'repos/{PUBLIC}/commits/{head}/status?per_page=100')
         rows, count = statuses.get('statuses'), statuses.get('total_count')
@@ -983,7 +983,7 @@ class PrivateReleaseBridge:
             row = prs[0]
             if row['head']['sha'] != head or row['base']['sha'] != base: continue
             checks = self._api(f'repos/{PRIVATE}/commits/{head}/check-runs?per_page=100')
-            from unattended_release import Check, ChecksSnapshot, PullRequest, _checks_green
+            from release_checks import Check, ChecksSnapshot, PullRequest, _checks_green
             pr = PullRequest(row['number'], head, head_branch, repository=PRIVATE, base_sha=base)
             snapshot = ChecksSnapshot(head, self.policy.required_checks, [Check(c['name'], c['status'], c['conclusion'], c['head_sha']) for c in checks['check_runs']])
             if checks.get('total_count', 0) > 100:

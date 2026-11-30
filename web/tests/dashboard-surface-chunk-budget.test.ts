@@ -47,7 +47,7 @@ vi.mock("@/components/FuturesStrip", () => stub("futures-strip"));
 vi.mock("@/components/OfflineBanner", () => stub("offline-banner"));
 vi.mock("@/components/Toast", () => stub("toasts"));
 vi.mock("@/lib/OrderActionsContext", () => ({
-  useOrderActions: () => ({ drainNotifications: () => [], setOrdersUpdater: () => {} }),
+  useOrderActions: () => ({ drainNotifications: () => [], subscribeNotifications: () => () => {}, setOrdersUpdater: () => {} }),
 }));
 const tickerDetailStub = new Proxy(
   { chainContracts: [], depthSymbol: null, depthSymbols: [], depthFutureExpiry: null } as Record<string, unknown>,

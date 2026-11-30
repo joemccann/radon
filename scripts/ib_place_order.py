@@ -304,7 +304,7 @@ def _broker_close_violation(params: dict, client, contract, admitted_as_close: b
         return dict(CLOSE_ADMISSION_BUSY)
     from kelly import kelly_config
     from kelly_guard import check_kelly_ticket
-    from order_limits import check_placement_limits
+    from bankroll_guard import check_placement_limits
 
     with broker_book(read_broker_book(client, contract=contract)):
         violation = check_placement_limits(params) or check_if_enforced_on_all_paths(params)
@@ -353,7 +353,7 @@ def place_order(params: dict, _clock=time.time, what_if: bool = False) -> dict:
         # Server-side fat-finger bounds (REL-005) — authoritative for every
         # placement path. what-if previews are
         # exempt so the risk UI can still price an over-limit order.
-        from order_limits import check_placement_limits
+        from bankroll_guard import check_placement_limits
 
         violation = check_placement_limits(params)
         if violation:
@@ -576,7 +576,7 @@ def place_order(params: dict, _clock=time.time, what_if: bool = False) -> dict:
             if mismatch:
                 return {"status": "error", "message": f"future contract mismatch: {mismatch}"}
             if not what_if:
-                from order_limits import check_placement_limits as _recheck
+                from bankroll_guard import check_placement_limits as _recheck
                 violation = _recheck(params)
                 if violation:
                     return {"status": "error", "message": violation["message"]}

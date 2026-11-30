@@ -35,17 +35,17 @@ class TestUwBudgetFailsClosed:
         )
 
     def test_a_truncated_state_file_blocks_the_universe_scan(self, tmp_path):
-        from utils import uw_budget as mod
+        from utils import uw_governor as mod
 
         state = tmp_path / "uw_budget.json"
         state.write_text("{oops")
         assert mod.should_block_universe_scan(path=state, now=NOW) is True
 
     def test_an_absent_file_is_still_a_clean_zero(self, tmp_path):
-        from utils import uw_budget as mod
+        from utils import uw_budget, uw_governor
 
-        assert mod.used(path=tmp_path / "nope.json", now=NOW) == 0
-        assert mod.should_block_universe_scan(path=tmp_path / "nope.json", now=NOW) is False
+        assert uw_budget.used(path=tmp_path / "nope.json", now=NOW) == 0
+        assert uw_governor.should_block_universe_scan(path=tmp_path / "nope.json", now=NOW) is False
 
     def test_a_readable_yesterday_still_resets(self, tmp_path):
         from utils import uw_budget as mod
@@ -55,7 +55,7 @@ class TestUwBudgetFailsClosed:
         assert mod.used(path=state, now=NOW) == 0
 
     def test_the_snapshot_says_the_tally_is_unreadable(self, tmp_path):
-        from utils import uw_budget as mod
+        from utils import uw_governor as mod
 
         state = tmp_path / "uw_budget.json"
         state.write_text("{oops")

@@ -21,7 +21,7 @@ def _is_verified_close(params: dict) -> bool:
     """True only for a reducing close proven against a fresh portfolio snapshot.
 
     A client flag (isClosing, closeOut, reducing) is not proof. Same check as
-    order_limits.check_placement_limits (R-740). A failed read is not a close.
+    bankroll_guard.check_placement_limits (R-740). A failed read is not a close.
     """
     try:
         from bankroll_guard import fresh_reducing_close, _load_latest_snapshot, _utcnow

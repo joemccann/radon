@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   AdminHealthPayload,
   EdgeHealthStatus,
+  FlashTarget,
   RestartLogEntry,
   ServiceAction,
   ServicesListResponse,
@@ -14,12 +15,7 @@ import type { ReliabilityHistoryPayload } from "@/lib/adminReliability";
 import type { HostMetricsPayload } from "@/lib/adminHostMetrics";
 import type { SloPayload } from "@/lib/adminSlo";
 
-/** Latest action result; drives the row-level success/failure flash. */
-export type FlashTarget = {
-  unit: string;
-  at: number;
-  ok: boolean;
-};
+export type { FlashTarget };
 import IbGatewayCard from "./IbGatewayCard";
 import Ib2faControls from "./Ib2faControls";
 import IbOperatorHold from "./IbOperatorHold";

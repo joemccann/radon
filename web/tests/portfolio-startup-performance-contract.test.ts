@@ -81,7 +81,7 @@ vi.mock("@/components/OfflineBanner", () => stub("offline-banner"));
 vi.mock("@/components/Toast", () => stub("toasts"));
 
 vi.mock("@/lib/OrderActionsContext", () => ({
-  useOrderActions: () => ({ drainNotifications: () => [], setOrdersUpdater: () => {} }),
+  useOrderActions: () => ({ drainNotifications: () => [], subscribeNotifications: () => () => {}, setOrdersUpdater: () => {} }),
 }));
 // Every unlisted key is a no-op setter; the shell only reads these four.
 const tickerDetailStub = new Proxy(

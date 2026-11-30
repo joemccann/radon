@@ -9,20 +9,18 @@ import {
   reportOfflineServed,
 } from "./offline/offlineSignals";
 import { useRouteRefreshKey } from "./RouteRefreshContext";
-import { BROWSER_PRODUCER_SYNC_TIMEOUT_MS, SYNC_PENDING_REPOLL_MS } from "./edgeBudget";
+import {
+  BROWSER_PRODUCER_SYNC_TIMEOUT_MS,
+  EDGE_PENDING_MESSAGE,
+  GET_FETCH_TIMEOUT_MS,
+  POLL_INTERVAL_MS,
+  SYNC_PENDING_REPOLL_MS,
+  isOpaqueEdgeTimeout,
+} from "./edgeBudget";
 
 export { SYNC_PENDING_REPOLL_MS } from "./edgeBudget";
 
-const POLL_INTERVAL_MS = 30_000;
 const MAX_RATE_LIMIT_BACKOFF_MS = 15 * 60_000;
-const GET_FETCH_TIMEOUT_MS = 12_000;
-const EDGE_PENDING_MESSAGE = "IB sync still running - showing latest snapshot";
-
-/** Caddy's own 502/504 page: the edge gave up, the shielded sync did not. */
-function isOpaqueEdgeTimeout(res: Response): boolean {
-  const isJson = (res.headers.get("content-type") ?? "").includes("application/json");
-  return !isJson && (res.status === 502 || res.status === 504);
-}
 
 /**
  * The hook's error sources, one slot each, so clearing one cannot erase
@@ -109,9 +107,6 @@ export function usePortfolio(
   const syncingRef = useRef(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pollCachedRef = useRef<() => Promise<void>>(async () => {});
-  const warningSnapshotRef = useRef<string | null>(
-    initialSnapshot?.warning ? initialSnapshot.data.last_sync : null,
-  );
   const dataGenerationRef = useRef(0);
   const readingEndpointRef = useRef<string | null>(null);
   const latestReadIdRef = useRef(0);
@@ -188,10 +183,8 @@ export function usePortfolio(
       const warning = res.headers.get("X-Sync-Warning");
       dispatchError({ type: "snapshot", lastSync: json.last_sync, warning, fromSync: false });
       if (warning) {
-        warningSnapshotRef.current = json.last_sync;
         return retryDelayMs;
       }
-      warningSnapshotRef.current = null;
       rateLimitedUntilRef.current = 0;
     } catch (err) {
       const isCurrentRead = readId === latestReadIdRef.current
@@ -286,7 +279,6 @@ export function usePortfolio(
       setLastSync(json.last_sync);
       lastSyncRef.current = json.last_sync;
       const warning = res.headers.get("X-Sync-Warning");
-      warningSnapshotRef.current = warning ? json.last_sync : null;
       dispatchError({ type: "snapshot", lastSync: json.last_sync, warning, fromSync: true });
       if (res.headers.get("X-Sync-Pending") === "1") scheduleNext(SYNC_PENDING_REPOLL_MS);
     } catch (err) {
