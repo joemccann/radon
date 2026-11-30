@@ -103,6 +103,9 @@ function isResponse(value: unknown): value is LlmChatResponse {
   return true;
 }
 
+/** Exceeds FastAPI's +5s bridge allowance so the gateway returns its coded deadline before Next aborts the socket. */
+const GATEWAY_TRANSPORT_GRACE_MS = 6_000;
+
 export async function chat(request: LlmChatRequest): Promise<LlmChatResponse> {
   request.signal?.throwIfAborted();
   if (process.env.ASSISTANT_MOCK === "1" || (process.env.NODE_ENV === "test" && process.env.ASSISTANT_MOCK !== "0")) {
@@ -111,9 +114,10 @@ export async function chat(request: LlmChatRequest): Promise<LlmChatResponse> {
     return { provider: request.provider ? normalizeProvider(request.provider) : providerForModel(request.model) ?? "antigravity", model: "mock", text: `Mock ${request.provider ?? "antigravity"} response: ${prompt}`, stopReason: "end_turn", usage: { inputTokens: 0, outputTokens: 0 } };
   }
   const { signal, ...payload } = request;
+  const serviceTimeoutMs = request.timeoutMs ?? 45_000;
   const result = await radonFetch<unknown>("/model-gateway/chat", {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload), timeout: request.timeoutMs ?? 45_000, signal,
+    body: JSON.stringify(payload), timeout: serviceTimeoutMs + GATEWAY_TRANSPORT_GRACE_MS, signal,
   });
   if (!isResponse(result)) throw new Error("Model gateway response is malformed or incomplete");
   return result;
