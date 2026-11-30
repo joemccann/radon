@@ -20,7 +20,7 @@ write. A resolved off-book issuer still refuses it.
 
 ## Database transport idle expiry
 
-Both bounded Turso HTTP transports (`api.db_http` and `db.hrana_http`) retire a pooled connection before sending the next request when it has been idle for at least five seconds. Idle age uses a monotonic clock stamped after the complete successful HTTP response body is read. Closing a failed, oversized or non-200 response clears that clock; changing origins also closes the previous connection. This protects the outcome-mirror write after a long model review from reusing an expired socket. Recent requests still reuse their connection. Existing conservative read-only reconnect rules remain unchanged, and a write with an uncertain outcome is never replayed automatically.
+The two bounded Turso HTTP pools do not share one idle limit. `api.db_http` is the research outcome-mirror and MarketDesk ledger writer: it retires a pooled connection after 30 seconds idle and never reuses a socket for a write, so a publication write after a long model review is the first send on a new connection. `db.hrana_http` retires after 5 seconds and may reuse a socket for a write. Idle age uses a monotonic clock stamped after the complete successful HTTP response body is read. Closing a failed, oversized or non-200 response clears that clock; changing origins also closes the previous connection. A reused read that dies before a status line is retried once. A write with an uncertain outcome is never replayed.
 
 ## Clairic report dates (off by default)
 
