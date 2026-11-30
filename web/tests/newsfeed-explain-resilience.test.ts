@@ -106,20 +106,55 @@ describe("newsfeed explain resilience", () => {
     expect(writeExplainCache).toHaveBeenCalledOnce();
   });
 
-  it("retries one timeout and does not cache a timeout that never returns text", async () => {
-    const timed = await explainWith(() => {
-      chat
-        .mockRejectedValueOnce(new DOMException("The operation timed out", "TimeoutError"))
-        .mockResolvedValueOnce({ text: clean, provider: "anthropic", model: "claude-opus-5" });
-    });
-    expect(timed.explanation).toBe(clean);
-    writeExplainCache.mockClear();
-    chat.mockReset();
-    chat.mockRejectedValue(new DOMException("The operation timed out", "TimeoutError"));
+  it("gives the gateway a full ladder budget, does not retry timeouts, and maps 504 deadlines to timeout without caching", async () => {
+    const {
+      EXPLAIN_BUDGET_MS,
+      EXPLAIN_DRAFT_BUDGET_MS,
+      EXPLAIN_IMAGE_BUDGET_MS,
+      EXPLAIN_REVIEW_BUDGET_MS,
+      EXPLAIN_TEXT_BUDGET_MS,
+    } = await import("@/lib/newsfeedExplainProgress");
+    expect(EXPLAIN_DRAFT_BUDGET_MS).toBeGreaterThanOrEqual(45_000);
+    expect(EXPLAIN_TEXT_BUDGET_MS).toBeGreaterThanOrEqual(25_000);
+    expect(
+      EXPLAIN_IMAGE_BUDGET_MS + EXPLAIN_DRAFT_BUDGET_MS + EXPLAIN_TEXT_BUDGET_MS + EXPLAIN_REVIEW_BUDGET_MS,
+    ).toBeLessThanOrEqual(EXPLAIN_BUDGET_MS);
+
     const { ExplainFailure } = await import("@/lib/newsfeedExplain");
+    const { RadonApiError: CurrentRadonApiError } = await import("@/lib/radonApi");
+
+    chat.mockRejectedValueOnce(new DOMException("The operation timed out", "TimeoutError"));
     await expect(explain()).rejects.toMatchObject({ code: "timeout" });
+    expect(chat).toHaveBeenCalledTimes(1);
+    expect(chat.mock.calls[0][0].timeoutMs).toBeGreaterThanOrEqual(45_000);
+    expect(writeExplainCache).not.toHaveBeenCalled();
+
+    chat.mockClear();
+    chat.mockRejectedValueOnce(new CurrentRadonApiError(504, { code: "deadline_exceeded" }));
+    await expect(explain()).rejects.toMatchObject({ code: "timeout" });
+    expect(chat).toHaveBeenCalledTimes(1);
     expect(writeExplainCache).not.toHaveBeenCalled();
     expect(ExplainFailure).toBeTruthy();
+  });
+
+  it("falls back once to text-only when a vision draft times out instead of retrying vision", async () => {
+    const { RadonApiError: CurrentRadonApiError } = await import("@/lib/radonApi");
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(PNG, { headers: { "content-type": "image/png" } })));
+    const calls: Array<{ hasImage: boolean; timeoutMs: number }> = [];
+    chat.mockImplementation(async (request: { messages: Array<{ content: Array<{ type: string }> }>; timeoutMs: number }) => {
+      const hasImage = request.messages[0].content.some((block) => block.type === "image");
+      calls.push({ hasImage, timeoutMs: request.timeoutMs });
+      if (hasImage) throw new CurrentRadonApiError(504, { code: "deadline_exceeded" });
+      return { text: clean, provider: "anthropic", model: "claude-opus-5" };
+    });
+    const result = await explain(chartUrls.slice(0, 2));
+    expect(calls).toHaveLength(2);
+    expect(calls[0].hasImage).toBe(true);
+    expect(calls[0].timeoutMs).toBeGreaterThanOrEqual(45_000);
+    expect(calls[1].hasImage).toBe(false);
+    expect(calls[1].timeoutMs).toBeGreaterThanOrEqual(25_000);
+    expect(result.explanation).toBe(clean);
+    expect(result.hasImage).toBe(false);
   });
 
   it("publishes cleaned copy when the model returns fenced JSON, an em dash, a disclaimer, and a buy line", async () => {
