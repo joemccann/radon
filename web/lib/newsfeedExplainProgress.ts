@@ -12,10 +12,10 @@ export const EXPLAIN_BUDGET_MS = 90_000;
 export const EXPLAIN_CLIENT_TIMEOUT_MS = EXPLAIN_BUDGET_MS + 10_000;
 /** Image fetches stop here so a hung chart cannot consume the draft. */
 export const EXPLAIN_IMAGE_BUDGET_MS = 6_000;
-/** First model attempt. A retry and a text-only fallback must still fit in EXPLAIN_BUDGET_MS. */
-export const EXPLAIN_DRAFT_BUDGET_MS = 18_000;
-/** Text-only attempt after charts are dropped or the vision call is rejected. */
-export const EXPLAIN_TEXT_BUDGET_MS = 16_000;
+/** First model attempt. Gives the gateway multi-provider ladder room while leaving space for text fallback + review. */
+export const EXPLAIN_DRAFT_BUDGET_MS = 48_000;
+/** Text-only attempt after charts are dropped or the vision call fails/is rejected. */
+export const EXPLAIN_TEXT_BUDGET_MS = 28_000;
 /** Editorial review. A miss here publishes the locally checked draft. */
 export const EXPLAIN_REVIEW_BUDGET_MS = 8_000;
 
