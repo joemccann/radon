@@ -115,14 +115,16 @@ function isImageRejection(error: unknown, hadImages: boolean): boolean {
 }
 
 function isTransient(error: unknown): boolean {
-  if (error instanceof DOMException) return error.name === "TimeoutError";
-  if (error instanceof RadonApiError) return [408, 429, 500, 502, 503, 504].includes(error.status);
+  if (error instanceof RadonApiError) return [429, 500, 502, 503].includes(error.status);
   return error instanceof Error && /malformed or incomplete|saturated|ECONNRESET|fetch failed|network/i.test(error.message);
 }
 
 function asExplainFailure(error: unknown): ExplainFailure {
   if (error instanceof ExplainFailure) return error;
   if (error instanceof DOMException && error.name === "TimeoutError") {
+    return new ExplainFailure("timeout", EXPLAIN_COPY.timeout);
+  }
+  if (error instanceof RadonApiError && (error.status === 408 || error.status === 504)) {
     return new ExplainFailure("timeout", EXPLAIN_COPY.timeout);
   }
   if (error instanceof RadonApiError && error.status === 429) {
@@ -156,7 +158,7 @@ async function draftWithRetry(
   deadline: number,
   budgetMs: number,
 ): Promise<{ text: string; model: string; provider: string }> {
-  const budgets = [budgetMs, Math.min(budgetMs, 14_000)];
+  const budgets = [budgetMs, budgetMs];
   let last: unknown;
   for (let attempt = 0; attempt < budgets.length; attempt += 1) {
     if (signal.aborted) throw callerAbortError(signal);
