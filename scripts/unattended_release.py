@@ -483,7 +483,12 @@ class GitHubClient:
         if check_page.get("total_count", 0) > 100:
             return ChecksSnapshot(head, self.policy.required_checks, [])
         checks = check_page["check_runs"]
-        statuses = self.api(f"repos/{REPO}/commits/{head}/status")["statuses"]
+        combined = self.api(f"repos/{REPO}/commits/{head}/status?per_page=100")
+        statuses = combined.get("statuses")
+        # Same fail-closed rule as the check-runs page: an incomplete or
+        # unaccounted combined-status page yields an empty snapshot.
+        if not isinstance(statuses, list) or combined.get("total_count") != len(statuses):
+            return ChecksSnapshot(head, self.policy.required_checks, [])
         result = [Check(c["name"], c["status"], c["conclusion"] or "", c["head_sha"]) for c in checks]
         for item in statuses:
             result.append(Check(item["context"], "COMPLETED" if item["state"] in ("success", "failure", "error") else "PENDING", "SUCCESS" if item["state"] == "success" else item["state"].upper(), head))
