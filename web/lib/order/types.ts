@@ -182,17 +182,6 @@ export function isAugmentedOrderSummary(
   return (value as Record<symbol, unknown>)[ORDER_RISK_BRAND] === "augmented";
 }
 
-/**
- * Legacy alias. Kept exported so the JSDoc on `OrderPresentationSummary` has
- * something to point at and so search-and-replace migrations don't fail
- * loudly. New code should reference `OrderPresentationSummary` or — if it
- * needs the risk fields — `AugmentedOrderSummary` from the risk module.
- *
- * @deprecated Use `AugmentedOrderSummary` via `useOrderRisk`. Plain literals
- * of this shape no longer satisfy `<OrderConfirmSummary>`'s prop type.
- */
-export type OrderSummary = OrderPresentationSummary;
-
 export interface PriceDisplayProps {
   prices: OrderPrices;
   showSpread?: boolean;

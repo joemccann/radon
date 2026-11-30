@@ -166,7 +166,7 @@ vi.mock("@/lib/useWatchlist", () => ({
 }));
 
 vi.mock("@/lib/OrderActionsContext", () => ({
-  useOrderActions: () => ({ drainNotifications: () => [], setOrdersUpdater: () => {} }),
+  useOrderActions: () => ({ drainNotifications: () => [], subscribeNotifications: () => () => {}, setOrdersUpdater: () => {} }),
 }));
 
 vi.mock("@/lib/TickerDetailContext", () => ({

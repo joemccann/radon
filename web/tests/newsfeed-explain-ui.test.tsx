@@ -171,4 +171,60 @@ describe("NewsfeedExplain", () => {
       (typeof url === "string" ? url : url.url) === "/api/newsfeed/explain",
     ).length).toBe(before + 1));
   });
+
+  it("shows the server timeout copy and hides a provider leak", async () => {
+    const { encodeExplainEvent } = await import("@/lib/newsfeedExplainProgress");
+    fetchMock.mockImplementation((url: RequestInfo) => {
+      const href = typeof url === "string" ? url : url.url;
+      if (href !== "/api/newsfeed/explain") {
+        return Promise.resolve({ ok: true, json: async () => [] } as Response);
+      }
+      const body = encodeExplainEvent("error", {
+        error: "Explanation timed out. Try again.",
+        status: 504,
+        code: "timeout",
+      });
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        headers: new Headers({ "content-type": "text/event-stream" }),
+        body: new ReadableStream({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode(body));
+            controller.close();
+          },
+        }),
+      } as Response);
+    });
+    render(<NewsfeedExplain post={post} imageUrls={[]} />);
+    fireEvent.click(screen.getByRole("button", { name: "Explain" }));
+    expect(await screen.findByText("Explanation timed out. Try again.")).toBeTruthy();
+    expect(screen.queryByText(/Could not explain this post/)).toBeNull();
+  });
+
+  it("does not render a raw provider error from the stream", async () => {
+    const { encodeExplainEvent } = await import("@/lib/newsfeedExplainProgress");
+    fetchMock.mockImplementation((url: RequestInfo) => {
+      const href = typeof url === "string" ? url : url.url;
+      if (href !== "/api/newsfeed/explain") {
+        return Promise.resolve({ ok: true, json: async () => [] } as Response);
+      }
+      const body = encodeExplainEvent("error", { error: "Radon API 500: sk-ant-secret", status: 502, code: "model_failed" });
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        headers: new Headers({ "content-type": "text/event-stream" }),
+        body: new ReadableStream({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode(body));
+            controller.close();
+          },
+        }),
+      } as Response);
+    });
+    render(<NewsfeedExplain post={post} imageUrls={[]} />);
+    fireEvent.click(screen.getByRole("button", { name: "Explain" }));
+    expect(await screen.findByText("Could not explain this post. Try again.")).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/sk-ant-secret/);
+  });
 });

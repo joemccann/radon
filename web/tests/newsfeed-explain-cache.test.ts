@@ -49,6 +49,20 @@ const input = {
 };
 
 describe("newsfeed explain cache and generate", () => {
+  it("refuses to store a failure sentence", async () => {
+    const { writeExplainCache } = await import("@/lib/newsfeedExplainCache");
+    const { explainContentHash } = await import("@/lib/newsfeedExplain");
+    await writeExplainCache({
+      postId: input.postId,
+      contentHash: explainContentHash(input),
+      explanation: "Could not explain this post. Try again.",
+      model: "claude-opus-5",
+      provider: "anthropic",
+      hasImage: false,
+    });
+    expect(Number((await db.execute("SELECT COUNT(*) AS n FROM newsfeed_explanations")).rows[0].n)).toBe(0);
+  });
+
   it("returns a Turso hit without calling the model", async () => {
     const { writeExplainCache } = await import("@/lib/newsfeedExplainCache");
     const { explainContentHash } = await import("@/lib/newsfeedExplain");
@@ -196,12 +210,22 @@ describe("newsfeed explain cache and generate", () => {
     );
     vi.unstubAllGlobals();
   });
-  it("does not persist a draft when the final editorial review fails", async () => {
+  it("publishes a locally clean draft when the reviewer fails and does not cache a buy line", async () => {
     chat.mockResolvedValue({ text: "The auction paid plants to stay available.", provider: "anthropic", model: "test" });
-    editorialReview.mockRejectedValue(new Error("Humanizer review rejected the draft"));
-    const { explainNewsfeedPost } = await import("@/lib/newsfeedExplainGenerate");
-    await expect(explainNewsfeedPost(input, { signal: new AbortController().signal, onStage: () => {} })).rejects.toThrow(/Humanizer/);
-    expect(Number((await db.execute("SELECT COUNT(*) AS n FROM newsfeed_explanations")).rows[0].n)).toBe(0);
+    editorialReview.mockRejectedValue(new Error("Humanizer review is malformed"));
+    const { explainNewsfeedPost, resetExplainSingleFlight } = await import("@/lib/newsfeedExplainGenerate");
+    resetExplainSingleFlight();
+    await expect(explainNewsfeedPost(input, { signal: new AbortController().signal, onStage: () => {} })).resolves.toMatchObject({
+      explanation: "The auction paid plants to stay available.",
+    });
+    expect(Number((await db.execute("SELECT COUNT(*) AS n FROM newsfeed_explanations")).rows[0].n)).toBe(1);
+    chat.mockResolvedValue({ text: "Buy the shares.", provider: "anthropic", model: "test" });
+    resetExplainSingleFlight();
+    await expect(explainNewsfeedPost(
+      { ...input, postId: "buy-only", title: "A desk note with enough words", content: "The note describes ratings and a chart since early 2025." },
+      { signal: new AbortController().signal, onStage: () => {} },
+    )).rejects.toMatchObject({ code: "unexplainable" });
+    expect(Number((await db.execute("SELECT COUNT(*) AS n FROM newsfeed_explanations")).rows[0].n)).toBe(1);
   });
   it("regenerates a cache entry containing deterministic slop", async () => {
     const { writeExplainCache } = await import("@/lib/newsfeedExplainCache");

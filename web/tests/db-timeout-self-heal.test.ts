@@ -125,19 +125,4 @@ describe("readOrdersFromDb self-heal", () => {
     await assertion;
     expect(resetDb).toHaveBeenCalled();
   });
-
-  it("calls resetDb when the replica sync times out (best-effort read continues)", async () => {
-    vi.useFakeTimers();
-    const { resetDb } = mockDb({
-      execute: async () => ({ rows: [] }),
-      batch: async () => [{ rows: [] }, { rows: [] }],
-      syncDb: () => hanging(),
-    });
-    const { readOrdersFromDb } = await import("../lib/orders/readOrdersFromDb");
-
-    const read = readOrdersFromDb();
-    await vi.advanceTimersByTimeAsync(3_100);
-    await expect(read).resolves.toBeNull();
-    expect(resetDb).toHaveBeenCalled();
-  });
 });

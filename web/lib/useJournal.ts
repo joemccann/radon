@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useCallback } from "react";
+import { useState, useCallback } from "react";
 import { useSyncHook } from "./useSyncHook";
 import type { TradeLogData, TradeEntry } from "./types";
 
@@ -62,8 +62,7 @@ export type UseJournalReturn = {
 };
 
 export function useJournal(active = true): UseJournalReturn {
-  const stableConfig = useMemo(() => config, []);
-  const result = useSyncHook<TradeLogData>(stableConfig, active);
+  const result = useSyncHook<TradeLogData>(config, active);
   const [syncing, setSyncing] = useState(false);
   const [lastSyncResult, setLastSyncResult] = useState<{ imported: number; skipped: number } | null>(null);
 

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { ChevronLeft, ChevronRight, X, Link as LinkIcon } from "lucide-react";
-import type { MarketEarPost } from "@/components/DashboardNewsFeed";
+import type { NewsfeedLightboxFocus } from "@/lib/newsfeed/types";
 import { formatAbsolute, formatRelative, formatTime } from "@/lib/newsfeedTime";
 import { useDialogChrome } from "@/lib/useDialogChrome";
 import { useBookmarks } from "@/lib/useBookmarks";
@@ -18,10 +18,7 @@ import StarToggle from "@/components/StarToggle";
 import PublisherLogo from "./PublisherLogo";
 import { researchSourceLabel } from "@/lib/newsfeedSource";
 
-export type NewsfeedLightboxFocus = {
-  post: MarketEarPost & { href: string; isoTimestamp: string };
-  imageUrl: string;
-};
+export type { NewsfeedLightboxFocus };
 
 type NewsfeedLightboxProps = {
   focus: NewsfeedLightboxFocus | null;
