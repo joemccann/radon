@@ -46,7 +46,7 @@ vi.mock("@/lib/useSnapshotStaleness", () => ({
   useSnapshotStaleness: () => ({ isStale: false, state: "fresh", staleAgeMinutes: 0, tick: 0 }),
 }));
 vi.mock("@/lib/OrderActionsContext", () => ({
-  useOrderActions: () => ({ drainNotifications: () => [], setOrdersUpdater: () => {} }),
+  useOrderActions: () => ({ drainNotifications: () => [], subscribeNotifications: () => () => {}, setOrdersUpdater: () => {} }),
 }));
 vi.mock("@/lib/RealtimePricesContext", () => ({
   useRealtimePrices: () => ({

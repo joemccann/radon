@@ -9,19 +9,17 @@ import {
   reportOfflineServed,
 } from "./offline/offlineSignals";
 import { useRouteRefreshKey } from "./RouteRefreshContext";
-import { BROWSER_PRODUCER_SYNC_TIMEOUT_MS, SYNC_PENDING_REPOLL_MS } from "./edgeBudget";
+import {
+  BROWSER_PRODUCER_SYNC_TIMEOUT_MS,
+  EDGE_PENDING_MESSAGE,
+  GET_FETCH_TIMEOUT_MS,
+  POLL_INTERVAL_MS,
+  SYNC_PENDING_REPOLL_MS,
+  isOpaqueEdgeTimeout,
+} from "./edgeBudget";
 
-const POLL_INTERVAL_MS = 30_000;
 /** Ceiling for the failure backoff. R-263. */
 const MAX_POLL_INTERVAL_MS = 5 * 60_000;
-const GET_FETCH_TIMEOUT_MS = 12_000;
-const EDGE_PENDING_MESSAGE = "IB sync still running - showing latest snapshot";
-
-/** Caddy's own 502/504 page: the edge gave up, the shielded sync did not. */
-function isOpaqueEdgeTimeout(res: Response): boolean {
-  const isJson = (res.headers.get("content-type") ?? "").includes("application/json");
-  return !isJson && (res.status === 502 || res.status === 504);
-}
 
 /**
  * What one cached read means for the poll cadence. Only `failed` walks the
@@ -53,7 +51,6 @@ export function useOrders(
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const syncingRef = useRef(false);
   const readingRef = useRef(false);
-  const warningSnapshotRef = useRef<string | null>(null);
   const dataGenerationRef = useRef(0);
   const pollCachedRef = useRef<() => Promise<void>>(async () => {});
   const initialLoadStartedRef = useRef(false);
@@ -90,11 +87,9 @@ export function useOrders(
       setLastSync(json.last_sync || null);
       const warning = res.headers.get("X-Sync-Warning");
       if (warning) {
-        warningSnapshotRef.current = json.last_sync || null;
         setError(warning);
         return "warning";
       }
-      warningSnapshotRef.current = null;
       setError(null);
       return "ok";
     } catch (err) {
@@ -192,13 +187,7 @@ export function useOrders(
       setData(json);
       setLastSync(json.last_sync || null);
       const warning = res.headers.get("X-Sync-Warning");
-      if (warning) {
-        warningSnapshotRef.current = json.last_sync || null;
-        setError(warning);
-      } else {
-        warningSnapshotRef.current = null;
-        setError(null);
-      }
+      setError(warning ?? null);
       if (res.headers.get("X-Sync-Pending") === "1") scheduleNext(SYNC_PENDING_REPOLL_MS);
     } catch (err) {
       if (mountedRef.current) setError(err instanceof Error ? err.message : "Sync failed");
@@ -253,7 +242,6 @@ export function useOrders(
     dataGenerationRef.current += 1;
     setData(newData);
     setLastSync(newData.last_sync || null);
-    warningSnapshotRef.current = null;
     setError(null);
   }, []);
 

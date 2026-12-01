@@ -5,7 +5,7 @@ import dynamic from "next/dynamic";
 import views from "./InstrumentViews.module.css";
 import type { OpenOrder, PortfolioData, PortfolioPosition } from "@/lib/types";
 import type { PriceData, FundamentalsData } from "@/lib/pricesProtocol";
-import type { DeckKey } from "./AssetCockpit";
+import type { DeckKey } from "./cockpitTypes";
 import OrderTab from "./OrderTab";
 import InstrumentSkeleton from "@/components/ui/InstrumentSkeleton";
 

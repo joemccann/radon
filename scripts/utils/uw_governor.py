@@ -56,7 +56,7 @@ def _database_path() -> Path:
     # Follow the canonical budget path so existing test/state isolation applies
     # to this coordinator too. An override supports an explicit shared volume.
     from utils.uw_budget import BUDGET_PATH
-    return Path(os.environ.get("RADON_UW_GOVERNOR_PATH") or BUDGET_PATH.with_name("uw_governor.sqlite3"))
+    return Path(os.environ.get("RADON_UW_GOVERNOR_PATH", "") or BUDGET_PATH.with_name("uw_governor.sqlite3"))
 
 
 def _day(now: float) -> str:
@@ -85,7 +85,7 @@ def _integer(value, *, minimum: int = 0, maximum: int = 2_000_000_000):
 
 
 def _policy() -> dict:
-    verified = os.environ.get("RADON_UW_LIMITS_VERIFIED") == "1"
+    verified = os.environ.get("RADON_UW_LIMITS_VERIFIED", "") == "1"
     raw_rpm = os.environ.get("RADON_UW_REQUESTS_PER_MINUTE", str(DEFAULT_RPM))
     rpm = _integer(raw_rpm, minimum=1, maximum=6000)
     if rpm is None:
@@ -320,3 +320,65 @@ def snapshot(token: str | None = None) -> dict:
                     "credential_matches": bool(token) and state["token_fingerprint"] == _fingerprint(token)}
     except AdmissionError:
         return {"available": False, "state_unreadable": True, "scope": "account"}
+
+
+def _configured_limit() -> int | None:
+    """Effective local quota policy; verified unlimited is represented as None."""
+    try:
+        return _policy()["daily_limit"]
+    except AdmissionError:
+        return 0
+
+
+def _admission_used() -> int:
+    """The governor's reserved-or-observed count (admission's own counter)."""
+    state = snapshot()
+    if not state.get("available"):
+        return uw_budget.DAILY_LIMIT  # Admission cannot account for spend: fail closed.
+    try:
+        return max(0, int(state.get("reserved_or_observed") or 0))
+    except (TypeError, ValueError):
+        return uw_budget.DAILY_LIMIT
+
+
+def spent(path: Path | str | None = None, now: datetime | None = None) -> int:
+    """One counter for the scan brake and admission: max(budget file, governor)."""
+    return max(uw_budget.used(path=path, now=now), _admission_used())
+
+
+def remaining(path: Path | str | None = None, now: datetime | None = None) -> int | float:
+    if uw_budget._read_unlocked(uw_budget._path(path)).get("_unreadable"):
+        return 0
+    cap = _configured_limit()
+    return float("inf") if cap is None else max(0, cap - spent(path=path, now=now))
+
+
+def should_block_universe_scan(
+    path: Path | str | None = None, now: datetime | None = None
+) -> bool:
+    if uw_budget._read_unlocked(uw_budget._path(path)).get("_unreadable"):
+        return True
+    cap = _configured_limit()
+    return cap is not None and spent(path=path, now=now) >= int(cap * 0.5)
+
+
+def usage_snapshot(
+    path: Path | str | None = None, now: datetime | None = None
+) -> dict:
+    """Operator-facing GET /uw/usage payload."""
+    state = uw_budget._read_unlocked(uw_budget._path(path))
+    unreadable = bool(state.get("_unreadable"))
+    current = (not unreadable) and state.get("date") == uw_budget.quota_date(now)
+    hits = uw_budget.used(path=path, now=now)
+    cap = _configured_limit()
+    return {
+        "state_unreadable": unreadable,
+        "used": hits,
+        "limit": cap,
+        "remaining": None if cap is None and not unreadable else (0 if unreadable else max(0, cap - spent(path=path, now=now))),
+        "reset_et": f"{uw_budget.RESET_HOUR_ET:02d}:00",
+        "quota_day": uw_budget.quota_date(now),
+        "universe_scans_blocked": should_block_universe_scan(path=path, now=now),
+        "top_callers": uw_budget._ranked(uw_budget._tally(state, "by_caller")) if current else [],
+        "top_endpoints": uw_budget._ranked(uw_budget._tally(state, "by_endpoint")) if current else [],
+    }

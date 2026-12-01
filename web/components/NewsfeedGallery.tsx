@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { ChevronLeft, ChevronRight, Expand, Shrink, ZoomIn, ZoomOut } from "lucide-react";
-import type { NewsfeedLightboxFocus } from "./NewsfeedLightbox";
+import type { NewsfeedLightboxFocus } from "@/lib/newsfeed/types";
 import { getImageSource } from "@/lib/newsfeedSource";
 
 type Props = {

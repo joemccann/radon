@@ -13,8 +13,7 @@ const config = {
 };
 
 export function usePerformance(active: boolean): UseSyncReturn<PerformanceData> {
-  const stableConfig = useMemo(() => config, []);
-  const result = useSyncHook<PerformanceData>(stableConfig, active);
+  const result = useSyncHook<PerformanceData>(config, active);
   const data = useMemo(() => normalizePerformanceData(result.data), [result.data]);
   return { ...result, data };
 }

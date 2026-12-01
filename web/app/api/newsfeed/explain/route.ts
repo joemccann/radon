@@ -1,8 +1,8 @@
 import { scrubSecrets } from "@/lib/apiContracts";
 import { requireRouteAccess } from "@/lib/routeAccess";
 import { enforceDemoAiQuota } from "@/lib/demo/enforceAiQuota";
-import { explainInput, type NewsfeedExplainInput } from "@/lib/newsfeedExplain";
-import { encodeExplainEvent, EXPLAIN_BUDGET_MS, type ExplainStage } from "@/lib/newsfeedExplainProgress";
+import { EXPLAIN_REQUEST_MAX_BYTES, ExplainFailure, explainInput, type NewsfeedExplainInput } from "@/lib/newsfeedExplain";
+import { encodeExplainEvent, EXPLAIN_BUDGET_MS, EXPLAIN_COPY, explainClientMessage, type ExplainStage } from "@/lib/newsfeedExplainProgress";
 import { explainNewsfeedPost } from "@/lib/newsfeedExplainGenerate";
 
 export const runtime = "nodejs";
@@ -18,13 +18,16 @@ function json(body: unknown, status = 200): Response {
   return Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
 }
 
-function failureEvent(error: unknown, timeout: AbortSignal): { error: string; status: number } {
-  if (timeout.aborted || (error instanceof Error && error.name === "TimeoutError")) {
-    return { error: "Explanation timed out. Try again.", status: 504 };
-  }
+function failureEvent(error: unknown, timeout: AbortSignal): { error: string; status: number; code: string } {
+  const timedOut = timeout.aborted || (error instanceof Error && error.name === "TimeoutError");
+  const code = error instanceof ExplainFailure ? error.code : timedOut ? "timeout" : "model_failed";
+  const status = code === "timeout" ? 504 : code === "rate_limited" ? 429 : 502;
+  const message = error instanceof ExplainFailure
+    ? explainClientMessage(error.message)
+    : timedOut ? EXPLAIN_COPY.timeout : EXPLAIN_COPY.failed;
   const detail = error instanceof Error ? `${error.name}: ${error.message.slice(0, 300)}` : String(error);
-  console.error(scrubSecrets(`[newsfeed/explain] failed: ${detail}`));
-  return { error: "Could not explain this post. Try again.", status: 502 };
+  console.error(scrubSecrets(`[newsfeed/explain] code=${code} status=${status} ${detail}`));
+  return { error: message, status, code };
 }
 
 function streamExplain(
@@ -71,7 +74,7 @@ export async function POST(request: Request): Promise<Response> {
   let input;
   try {
     const raw = await request.text();
-    if (raw.length > 80_000) return json({ error: "News item is too long." }, 400);
+    if (raw.length > EXPLAIN_REQUEST_MAX_BYTES) return json({ error: EXPLAIN_COPY.tooLong, code: "request_too_large" }, 400);
     input = explainInput(JSON.parse(raw));
   } catch { return json({ error: "Provide a valid news title and content." }, 400); }
   if (!input) return json({ error: "Provide a news title and content within the length limits." }, 400);

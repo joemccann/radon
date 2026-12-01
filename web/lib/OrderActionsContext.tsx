@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { OpenOrder, OrdersData } from "@/lib/types";
 import type { ModifyOrderRequest } from "@/lib/orderModify";
+import { isOpaqueEdgeTimeout } from "./edgeBudget";
 import {
   INITIAL_ORDER_ACTION_STATE,
   POLL_INTERVAL_MS,
@@ -51,6 +52,7 @@ type OrderActionsContextValue = {
   /** Queue a toast notification (drained into the global toast system by WorkspaceShell). */
   pushNotification: (n: Notification) => void;
   drainNotifications: () => Notification[];
+  subscribeNotifications: (listener: (n: Notification) => void) => () => void;
   setOrdersUpdater: (fn: ((data: OrdersData) => void) | null) => void;
 };
 
@@ -59,11 +61,6 @@ const OrderActionsContext = createContext<OrderActionsContextValue | null>(null)
 /** Caddy's empty 504. The broker call may already have landed. */
 const MODIFY_STATUS_UNKNOWN =
   "Modify status unknown. The change may already be at IB. Check the order before sending it again.";
-
-function isOpaqueEdgeTimeout(res: Response): boolean {
-  const isJson = (res.headers.get("content-type") ?? "").includes("application/json");
-  return !isJson && (res.status === 502 || res.status === 504);
-}
 
 function retryAfterMs(res: Response): number | undefined {
   const seconds = Number(res.headers.get("Retry-After"));
@@ -85,6 +82,7 @@ export function OrderActionsProvider({ children }: { children: ReactNode }) {
   /** Order identity keys whose cancel POST is on the wire (double-click guard). */
   const cancelRequestsInFlightRef = useRef<Set<string>>(new Set());
   const notificationsRef = useRef<Notification[]>([]);
+  const notificationListenersRef = useRef<Set<(n: Notification) => void>>(new Set());
   const ordersUpdaterRef = useRef<((data: OrdersData) => void) | null>(null);
 
   const pendingCancels = useMemo(
@@ -100,6 +98,10 @@ export function OrderActionsProvider({ children }: { children: ReactNode }) {
   );
 
   const pushNotification = useCallback((n: Notification) => {
+    if (notificationListenersRef.current.size > 0) {
+      for (const listener of notificationListenersRef.current) listener(n);
+      return;
+    }
     notificationsRef.current.push(n);
   }, []);
 
@@ -304,6 +306,18 @@ export function OrderActionsProvider({ children }: { children: ReactNode }) {
     return batch;
   }, []);
 
+  const subscribeNotifications = useCallback((listener: (n: Notification) => void) => {
+    notificationListenersRef.current.add(listener);
+    if (notificationsRef.current.length > 0) {
+      const queued = notificationsRef.current;
+      notificationsRef.current = [];
+      for (const n of queued) listener(n);
+    }
+    return () => {
+      notificationListenersRef.current.delete(listener);
+    };
+  }, []);
+
   const setOrdersUpdater = useCallback((fn: ((data: OrdersData) => void) | null) => {
     ordersUpdaterRef.current = fn;
   }, []);
@@ -330,6 +344,7 @@ export function OrderActionsProvider({ children }: { children: ReactNode }) {
         requestModify,
         pushNotification,
         drainNotifications,
+        subscribeNotifications,
         setOrdersUpdater,
       }}
     >

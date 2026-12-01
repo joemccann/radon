@@ -51,6 +51,11 @@ export function BottomSheet({
   const [mounted, setMounted] = useState(open);
   const [exiting, setExiting] = useState(false);
   const exitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const settleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => () => {
+    if (settleTimerRef.current) clearTimeout(settleTimerRef.current);
+  }, []);
 
   const { panelRef, portalTarget } = useDialogChrome<HTMLDivElement>({ open, onClose });
 
@@ -113,6 +118,10 @@ export function BottomSheet({
 
   const handlePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     if (!sheetRef.current || exiting) return;
+    if (settleTimerRef.current) {
+      clearTimeout(settleTimerRef.current);
+      settleTimerRef.current = null;
+    }
     event.currentTarget.setPointerCapture(event.pointerId);
     // Disable CSS transition while dragging so follow is 1:1.
     sheetRef.current.style.transition = "none";
@@ -144,11 +153,13 @@ export function BottomSheet({
       onClose();
       return;
     }
+    if (settleTimerRef.current) clearTimeout(settleTimerRef.current);
     // Settle back with ease-out (not instant clear).
     sheetRef.current.style.transition = `transform ${SETTLE_MS}ms var(--ease-out)`;
     sheetRef.current.style.transform = "translateY(0)";
     const node = sheetRef.current;
-    window.setTimeout(() => {
+    settleTimerRef.current = setTimeout(() => {
+      settleTimerRef.current = null;
       if (node) {
         node.style.transition = "";
         node.style.transform = "";

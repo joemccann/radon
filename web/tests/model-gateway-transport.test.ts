@@ -26,7 +26,7 @@ describe("shared model gateway web transport", () => {
     expect(remote).toHaveBeenCalledTimes(1);
     const [url, options] = remote.mock.calls[0];
     expect(url).toBe("/model-gateway/chat");
-    expect(options).toMatchObject({ method: "POST", timeout: 90000, signal });
+    expect(options).toMatchObject({ method: "POST", timeout: 96000, signal });
     expect(JSON.parse(options.body)).toEqual({ ...request, signal: undefined });
     expect(JSON.parse(options.body)).not.toHaveProperty("provider");
   });

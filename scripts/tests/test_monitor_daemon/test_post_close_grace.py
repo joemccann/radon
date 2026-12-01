@@ -59,16 +59,15 @@ class HardCloseHandler(BaseHandler):
 
 
 def recent_trading_day():
-    """Most recent full session. Half days are not a 16:00 close."""
-    from utils.market_calendar import market_state
+    """Last full 16:00 session. The day after Thanksgiving closes at 13:00, so a 16:10 probe is already dark."""
+    from utils.market_calendar import _load_early_closes, load_holidays
 
+    early = _load_early_closes()
     day = datetime.now(ET).date() - timedelta(days=1)
-    for _ in range(14):
-        probe = datetime(day.year, day.month, day.day, 15, 30, tzinfo=ET)
-        if market_state(probe).get("is_open"):
-            return day
+    while (day.weekday() >= 5 or day.strftime("%Y-%m-%d") in load_holidays(day.year)
+           or day.strftime("%Y-%m-%d") in early):
         day -= timedelta(days=1)
-    raise AssertionError("no full trading session in the last 14 days")
+    return day
 
 
 def recent_saturday():
