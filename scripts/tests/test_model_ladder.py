@@ -558,12 +558,13 @@ class TestAnthropicHttpxStream:
                 closed.append("response")
 
         class Client:
-            def __init__(self, *, timeout):
-                assert timeout == (10.0, 120.0)
+            def __init__(self, **_kwargs):
+                pass
 
-            def build_request(self, method, url, *, headers, json):
+            def build_request(self, method, url, *, headers, json, timeout):
                 assert method == "POST"
                 assert "api.anthropic.com" in url
+                assert timeout == (10.0, 120.0)
                 return object()
 
             def send(self, request, *, stream):
@@ -578,6 +579,9 @@ class TestAnthropicHttpxStream:
         result = complete_multimodal_json("evaluate", env={"CLAUDE_CODE_OAUTH_TOKEN": "a", "ANTHROPIC_MODEL": "claude-test"}, stream_anthropic=True, read_timeout=120.0, max_response_bytes=2_000_000, require_end_turn=True)
         assert result.data == OBJ
         assert post_calls == []
+        # The request releases the response and leaves the pooled client open.
+        assert closed == ["response"]
+        model_ladder.close_http_client()
         assert closed == ["response", "client"]
 
 
