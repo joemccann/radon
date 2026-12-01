@@ -96,3 +96,17 @@ Anti-regression: `test_cboe_daily_csv_loop_has_one_home`.
 Evidence: the check failed while `fetch_msr.py` still parsed the date,
 then `290 passed` across the CSV reader, straddle, VIX term structure,
 COR, VIX correlation, MSR, and credit VIX suites.
+
+## UW payload rows
+
+Branch: `cursor/payload-rows-a8d8`. Independent of #1675.
+
+`rows_from_payload` is the only UW row-list reader. The three scanners
+and earnings, catalysts, and informed flow bind that function.
+
+Anti-regression: `test_uw_row_list_has_one_definition` and
+`test_rows_from_payload_keeps_dict_rows_only`.
+
+Evidence: the definition check failed on six copies, then `179 passed`
+across the row reader, earnings, catalysts, informed flow, and the four
+scanner suites.
