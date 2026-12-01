@@ -88,10 +88,10 @@ def test_weekly_commentary_date_code_alone_stays_unknown():
     ("Stifel <desk@stifel.com>", "Stifel"),
     ("research@seaportglobal.com", "Seaport Research Partners"),
     ("desk@kbsec.com", "KB Securities"),
-    ("yh.kim@nhqv.com", "NH Investment & Securities"),
+    ("research@nhqv.com", "NH Investment & Securities"),
     ("Vanda Research <info@vandaresearch.com>", "Vanda Research"),
     ("institute@amundi.com", "Amundi"),
-    ("john@mauldineconomics.com", "Mauldin Economics"),
+    ("editor@mauldineconomics.com", "Mauldin Economics"),
 ])
 def test_sender_domain_resolves_when_the_title_does_not(sender, expected):
     ident = resolved("Desk note.pdf", pages={1: "Desk note"}, sender=sender)
