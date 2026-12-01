@@ -1505,3 +1505,10 @@ Per-finding pre-commit focused gates passed 133 (T-538), 361 (T-540), 8 (T-541) 
 | T-613 | DONE | Listener loop dropped: 1 failed / 11 passed, `expected []` (`/tmp/t613-red.log`). Restored product source. Green in `/tmp/vitest-new-green.log` (22 passed across the four new files). Product source unchanged. Closing rounds: same as T-612. |
 | T-614 | DONE | Timeout clears removed: 2 failed / 4 passed (`/tmp/t614-red.log`). Restored product source. Green in `/tmp/vitest-new-green.log`. Product source unchanged. Closing rounds: same as T-612. |
 | T-615 | DONE | Generation clears removed: 1 failed / 1 passed, `expected true to be false` (`/tmp/t615-red.log`). Safe-error sibling stayed green. Restored product source. Green in `/tmp/vitest-new-green.log`. Product source unchanged. Closing rounds: same as T-612. |
+
+## 2026-12-01
+
+| ID | Status | Evidence |
+|---|---|---|
+| T-616 | DONE | Hook pointed at `/api/margin-debt` on a 5-minute interval: related tests 194 passed (`/tmp/t616-harm.log`). New hook test 2 failed (`/tmp/t616-red.log`). Restored product source. Green 2 passed (`/tmp/t616-green.log`). Product source unchanged. Closing rounds: r1 pytest 20,404 passed / 11 skipped; r2/r3 credentials xdist flake then serial 11 passed ×3. Vitest 11,734 passed / 21 skipped / 1,226 files each round. Cloud 58 failed / 4,327 passed / 23 skipped each round, 0 added / 0 removed against `4b4e3761c`. |
+| T-617 | DONE | `ANNUALIZATION_SESSIONS = 365`: old file 2 passed (`/tmp/t617-harm.log`). New literal 1 failed / 2 passed, `257.5139253178923 != 213.97082297976291` (`/tmp/t617-red.log`). Restored product source. Green 3 passed (`/tmp/t617-green.log`). Product source unchanged. Closing rounds: same as T-616. |
