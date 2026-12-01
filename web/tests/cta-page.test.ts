@@ -77,7 +77,7 @@ describe("components/CtaPage.tsx — structure", () => {
   });
 
   it("uses cache-only regime reads and preserves an exact first percentile", () => {
-    expect(src).toContain("useRegime(false)");
+    expect(src).toContain("useRegime(MarketState.CLOSED)");
     expect(normalizeCtaPercentile(1)).toBe(1);
     expect(normalizeCtaPercentile(0.01)).toBe(1);
   });

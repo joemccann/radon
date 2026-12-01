@@ -17,19 +17,3 @@ export const IGNORED_PREPAID_ENV = [
   "OPENAI_API_KEY",
   "RADON_LADDER_ALLOW_PREPAID",
 ] as const;
-
-const warned = new Set<string>();
-
-/** One warning per set deny-listed variable per process, naming it, never its value. */
-export function warnIgnoredPrepaidEnv(): void {
-  for (const name of IGNORED_PREPAID_ENV) {
-    if (warned.has(name) || !process.env[name]?.trim()) continue;
-    warned.add(name);
-    console.warn(`[radon] ignoring ${name}: prepaid keys are never used (subscriptions only)`);
-  }
-}
-
-/** Test seam: forget which variables were already reported. */
-export function resetPrepaidWarnings(): void {
-  warned.clear();
-}

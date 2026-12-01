@@ -27,6 +27,14 @@ each artifact's `case_id` anchors into this file. Triage them with the
 
 ---
 
+## newsfeed-explain-chart-post
+
+- **Detection:** Explain on a research card returns the red toast "Could not explain this post. Try again." The post has several chart images. Retry repeats the same toast. The SSE error event is that sentence with status 502, or the request never reaches the model (400).
+- **Mechanism:** Research posts publish up to 12 figures. Explain treated more than 4 image URLs, or a body over 12,000 characters, as an invalid request and the client replaced every server sentence with the same toast. Charts that did load could still fail the whole call: a wide PNG under the old 2MB cap is rejected by the model gateway on pixel count, two chart payloads can 413, and the draft plus the Humanizer review shared one 90s abort with no retry. The review fails closed on an em dash, a curly quote, or malformed reviewer JSON, so a usable draft was thrown away. None of those failures were cached, so the next tap repeated them. Earlier fixes (disclaimer strip, admitted-host image fetch, parallel fetches, Humanizer publication) never changed the 4-URL rejection or the fail-closed review.
+- **Discriminating check:** `POST /api/newsfeed/explain` with 6 `https://media.radon.run/...` URLs and a long Morgan Stanley-style body. 400 means this case. A 200 stream whose `result.explanation` is non-empty is the fixed path, including `hasImage: false` when the charts were dropped. The log line is `[newsfeed/explain] code=image_degraded` or `code=review_degraded`, not a bare 502.
+- **Fix:** truncate instead of rejecting, drop oversized or over-pixel charts, retry transient gateway failures, explain from text when vision fails, publish a locally checked draft when the reviewer fails, and never write a failure sentence. Regression: `web/tests/newsfeed-explain-resilience.test.ts`.
+- **Do not:** add a visible "not investment advice" line. That guard stays in the prompt. Do not cache the toast text.
+
 ## off-book-equity-research-publication
 
 - **Detection:** research feed cards contain company earnings previews, stock

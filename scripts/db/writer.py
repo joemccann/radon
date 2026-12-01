@@ -15,7 +15,7 @@ import json
 import logging
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
-from typing import Any, Optional
+from typing import Any, Optional, Sequence
 
 try:
     # When imported as `scripts.db.writer` from project root.
@@ -936,48 +936,63 @@ def upsert_performance_snapshot(taken_at: str, payload: dict[str, Any]) -> None:
 _RH_CROWDING_INSERT_CHUNK_ROWS = 400
 
 
+def _chunked_upsert(
+    table: str,
+    columns: Sequence[str],
+    conflict_cols: Sequence[str],
+    row_tuples: Sequence[tuple[Any, ...]],
+    *,
+    chunk_size: Optional[int] = None,
+    use_hrana: bool = False,
+) -> None:
+    """Bounded multi-row INSERT ... ON CONFLICT DO UPDATE (Hrana I/O cap)."""
+    if not row_tuples:
+        return
+    size = chunk_size or _PRICE_HISTORY_INSERT_CHUNK_ROWS
+    conflict_set = set(conflict_cols)
+    updates = ", ".join(f"{col} = excluded.{col}" for col in columns if col not in conflict_set)
+    col_list = ", ".join(columns)
+    conflict_list = ", ".join(conflict_cols)
+    row_placeholder = "(" + ", ".join("?" for _ in columns) + ")"
+    db = None if use_hrana else get_db()
+    for start in range(0, len(row_tuples), size):
+        chunk = row_tuples[start : start + size]
+        placeholders = ", ".join(row_placeholder for _ in chunk)
+        params = tuple(value for row in chunk for value in row)
+        sql = (
+            f"INSERT INTO {table} ({col_list}) VALUES {placeholders} "
+            f"ON CONFLICT({conflict_list}) DO UPDATE SET {updates}"
+        )
+        if use_hrana:
+            _hrana_execute(sql, params)
+        else:
+            db.execute(sql, params)
+    if db is not None:
+        db.commit()
+
+
 def upsert_rh_crowding_rows(rows: list[dict[str, Any]], recorded_at: Optional[str] = None) -> None:
-    """Robinhood retail-crowding overlay — one row per (date, symbol).
-
-    Descriptive crowding features only (popular-watchlist rank + scan hits
-    from the read-only trading MCP). This series must never feed the Four
-    Gates; see migration 0066 and test_rh_crowding.py.
-
-    Chunked multi-row INSERTs (Hrana I/O bounding): one statement per ~400
-    rows, never one per row — per-row executemany is one round-trip PER ROW
-    over Hrana (the rv-ratio 2026-07-21 502 incident class).
-    """
+    """Robinhood retail-crowding overlay — one row per (date, symbol)."""
     if not rows:
         return
     stamp = recorded_at or _now_iso()
-    db = get_db()
-    for start in range(0, len(rows), _RH_CROWDING_INSERT_CHUNK_ROWS):
-        chunk = rows[start:start + _RH_CROWDING_INSERT_CHUNK_ROWS]
-        placeholders = ", ".join("(?, ?, ?, ?, ?, ?)" for _ in chunk)
-        params: list[Any] = []
-        for row in chunk:
-            params.extend(
-                (
-                    row["date"],
-                    row["symbol"],
-                    row.get("popular_rank"),
-                    json.dumps(row.get("watchlists") or []),
-                    int(row.get("scan_hits") or 0),
-                    stamp,
-                )
+    _chunked_upsert(
+        "rh_crowding",
+        ("date", "symbol", "popular_rank", "watchlists", "scan_hits", "recorded_at"),
+        ("date", "symbol"),
+        [
+            (
+                row["date"],
+                row["symbol"],
+                row.get("popular_rank"),
+                json.dumps(row.get("watchlists") or []),
+                int(row.get("scan_hits") or 0),
+                stamp,
             )
-        db.execute(
-            "INSERT INTO rh_crowding "
-            "(date, symbol, popular_rank, watchlists, scan_hits, recorded_at) "
-            f"VALUES {placeholders} "
-            "ON CONFLICT(date, symbol) DO UPDATE SET "
-            "popular_rank = excluded.popular_rank, "
-            "watchlists   = excluded.watchlists, "
-            "scan_hits    = excluded.scan_hits, "
-            "recorded_at  = excluded.recorded_at",
-            tuple(params),
-        )
-    db.commit()
+            for row in rows
+        ],
+        chunk_size=_RH_CROWDING_INSERT_CHUNK_ROWS,
+    )
 
 
 MARGIN_DEBT_UPSERT_SQL = """
@@ -1062,330 +1077,165 @@ ON CONFLICT(date) DO UPDATE SET
 
 
 def upsert_yield_curve_rows(rows: list[dict[str, Any]], recorded_at: Optional[str] = None) -> None:
-    """Yield Curve indicator — one row per business day, idempotent on date.
-
-    Chunked multi-row INSERTs (Hrana I/O bounding): the one-time --backfill
-    passes ~9,000 rows, which per-row would be thousands of statements on one
-    stream (the rv-ratio 2026-07-21 502 incident). Daily runs pass 0-2 rows.
-    """
+    """Yield Curve indicator — one row per business day, idempotent on date."""
     if not rows:
         return
     stamp = recorded_at or _now_iso()
-    db = get_db()
-    for start in range(0, len(rows), _PRICE_HISTORY_INSERT_CHUNK_ROWS):
-        chunk = rows[start:start + _PRICE_HISTORY_INSERT_CHUNK_ROWS]
-        placeholders = ", ".join("(?, ?, ?, ?, ?, ?)" for _ in chunk)
-        params: list[Any] = []
-        for row in chunk:
-            params.extend(
-                (
-                    row["date"],
-                    row.get("y3m"),
-                    float(row["y2"]),
-                    float(row["y10"]),
-                    float(row["spread"]),
-                    stamp,
-                )
-            )
-        db.execute(
-            "INSERT INTO yield_curve_history (date, y3m, y2, y10, spread, recorded_at) "
-            f"VALUES {placeholders} "
-            "ON CONFLICT(date) DO UPDATE SET "
-            "y3m = excluded.y3m, y2 = excluded.y2, y10 = excluded.y10, "
-            "spread = excluded.spread, recorded_at = excluded.recorded_at",
-            tuple(params),
-        )
-    db.commit()
+    _chunked_upsert(
+        "yield_curve_history",
+        ("date", "y3m", "y2", "y10", "spread", "recorded_at"),
+        ("date",),
+        [
+            (row["date"], row.get("y3m"), float(row["y2"]), float(row["y10"]), float(row["spread"]), stamp)
+            for row in rows
+        ],
+    )
 
 
 def upsert_credit_spread_rows(rows: list[dict[str, Any]], recorded_at: Optional[str] = None) -> None:
-    """CREDIT indicator — one row per common HYG/SPX session, idempotent on date.
-
-    Chunked multi-row INSERTs (Hrana I/O bounding): a first-run backfill
-    writes the full ~4,800-session series, which per-row would be thousands
-    of statements on one stream (the rv-ratio 2026-07-21 502 incident).
-    Daily runs pass 0-2 rows.
-    """
+    """CREDIT indicator — one row per common HYG/SPX session, idempotent on date."""
     if not rows:
         return
     stamp = recorded_at or _now_iso()
-    db = get_db()
-    for start in range(0, len(rows), _PRICE_HISTORY_INSERT_CHUNK_ROWS):
-        chunk = rows[start:start + _PRICE_HISTORY_INSERT_CHUNK_ROWS]
-        placeholders = ", ".join("(?, ?, ?, ?)" for _ in chunk)
-        params: list[Any] = []
-        for row in chunk:
-            params.extend(
-                (
-                    row["date"],
-                    float(row["hyg_close"]),
-                    float(row["spx_close"]),
-                    stamp,
-                )
-            )
-        db.execute(
-            "INSERT INTO credit_spread_history (date, hyg_close, spx_close, recorded_at) "
-            f"VALUES {placeholders} "
-            "ON CONFLICT(date) DO UPDATE SET "
-            "hyg_close = excluded.hyg_close, spx_close = excluded.spx_close, "
-            "recorded_at = excluded.recorded_at",
-            tuple(params),
-        )
-    db.commit()
-
+    _chunked_upsert(
+        "credit_spread_history",
+        ("date", "hyg_close", "spx_close", "recorded_at"),
+        ("date",),
+        [(row["date"], float(row["hyg_close"]), float(row["spx_close"]), stamp) for row in rows],
+    )
 
 
 def upsert_divyield_rows(rows: list[dict[str, Any]], recorded_at: Optional[str] = None) -> None:
-    """DIVYIELD indicator — one row per date, idempotent on date.
-
-    Chunked multi-row INSERTs (Hrana I/O bounding): the one-time --backfill
-    passes ~440 approximate monthly rows, which per-row would be hundreds of
-    statements on one stream (the rv-ratio 2026-07-21 502 incident). Daily
-    runs pass 0-1 rows.
-    """
+    """DIVYIELD indicator — one row per date, idempotent on date."""
     if not rows:
         return
     stamp = recorded_at or _now_iso()
-    db = get_db()
-    for start in range(0, len(rows), _PRICE_HISTORY_INSERT_CHUNK_ROWS):
-        chunk = rows[start:start + _PRICE_HISTORY_INSERT_CHUNK_ROWS]
-        placeholders = ", ".join("(?, ?, ?, ?, ?, ?, ?)" for _ in chunk)
-        params: list[Any] = []
-        for row in chunk:
-            params.extend(
-                (
-                    row["date"],
-                    float(row["pct_above"]),
-                    int(row["count_above"]),
-                    int(row["total"]),
-                    float(row["y10"]),
-                    int(row.get("approximate", 0)),
-                    stamp,
-                )
+    _chunked_upsert(
+        "divyield_history",
+        ("date", "pct_above", "count_above", "total", "y10", "approximate", "recorded_at"),
+        ("date",),
+        [
+            (
+                row["date"],
+                float(row["pct_above"]),
+                int(row["count_above"]),
+                int(row["total"]),
+                float(row["y10"]),
+                int(row.get("approximate", 0)),
+                stamp,
             )
-        db.execute(
-            "INSERT INTO divyield_history "
-            "(date, pct_above, count_above, total, y10, approximate, recorded_at) "
-            f"VALUES {placeholders} "
-            "ON CONFLICT(date) DO UPDATE SET "
-            "pct_above = excluded.pct_above, count_above = excluded.count_above, "
-            "total = excluded.total, y10 = excluded.y10, "
-            "approximate = excluded.approximate, recorded_at = excluded.recorded_at",
-            tuple(params),
-        )
-    db.commit()
-
+            for row in rows
+        ],
+    )
 
 
 def upsert_ma_ratio_rows(rows: list[dict[str, Any]], recorded_at: Optional[str] = None) -> None:
-    """MA RATIO indicator — one row per session date, idempotent on date.
-
-    Chunked multi-row INSERTs (Hrana I/O bounding): the daily run upserts the
-    full computed window (~350 rows), which per-row would be hundreds of
-    statements on one stream (the rv-ratio 2026-07-21 502 incident). ``ratio``
-    and ``spx_close`` are nullable by contract (zero-denominator guard /
-    optional overlay).
-    """
+    """MA RATIO indicator — one row per session date, idempotent on date."""
     if not rows:
         return
     stamp = recorded_at or _now_iso()
-    db = get_db()
-    for start in range(0, len(rows), _PRICE_HISTORY_INSERT_CHUNK_ROWS):
-        chunk = rows[start:start + _PRICE_HISTORY_INSERT_CHUNK_ROWS]
-        placeholders = ", ".join("(?, ?, ?, ?, ?, ?)" for _ in chunk)
-        params: list[Any] = []
-        for row in chunk:
-            ratio = row.get("ratio")
-            spx_close = row.get("spx_close")
-            params.extend(
-                (
-                    row["date"],
-                    float(row["pct_above_50"]),
-                    float(row["pct_above_200"]),
-                    float(ratio) if ratio is not None else None,
-                    float(spx_close) if spx_close is not None else None,
-                    stamp,
-                )
+    _chunked_upsert(
+        "ma_ratio_history",
+        ("date", "pct_above_50", "pct_above_200", "ratio", "spx_close", "recorded_at"),
+        ("date",),
+        [
+            (
+                row["date"],
+                float(row["pct_above_50"]),
+                float(row["pct_above_200"]),
+                float(row["ratio"]) if row.get("ratio") is not None else None,
+                float(row["spx_close"]) if row.get("spx_close") is not None else None,
+                stamp,
             )
-        db.execute(
-            "INSERT INTO ma_ratio_history "
-            "(date, pct_above_50, pct_above_200, ratio, spx_close, recorded_at) "
-            f"VALUES {placeholders} "
-            "ON CONFLICT(date) DO UPDATE SET "
-            "pct_above_50 = excluded.pct_above_50, "
-            "pct_above_200 = excluded.pct_above_200, "
-            "ratio = excluded.ratio, spx_close = excluded.spx_close, "
-            "recorded_at = excluded.recorded_at",
-            tuple(params),
-        )
-    db.commit()
+            for row in rows
+        ],
+    )
 
 
 def upsert_rsi_oversold_rows(rows: list[dict[str, Any]], recorded_at: Optional[str] = None) -> None:
-    """RSI OVERSOLD indicator — one row per session date, idempotent on date.
-
-    Chunked multi-row INSERTs (Hrana I/O bounding): the daily run upserts the
-    full computed window (~500 rows). ``spx_close`` is nullable (optional
-    overlay).
-    """
+    """RSI OVERSOLD indicator — one row per session date, idempotent on date."""
     if not rows:
         return
     stamp = recorded_at or _now_iso()
-    db = get_db()
-    for start in range(0, len(rows), _PRICE_HISTORY_INSERT_CHUNK_ROWS):
-        chunk = rows[start:start + _PRICE_HISTORY_INSERT_CHUNK_ROWS]
-        placeholders = ", ".join("(?, ?, ?, ?, ?, ?)" for _ in chunk)
-        params: list[Any] = []
-        for row in chunk:
-            spx_close = row.get("spx_close")
-            params.extend(
-                (
-                    row["date"],
-                    float(row["pct_below_30"]),
-                    int(row["count_below_30"]),
-                    int(row["eligible"]),
-                    float(spx_close) if spx_close is not None else None,
-                    stamp,
-                )
+    _chunked_upsert(
+        "rsi_oversold_history",
+        ("date", "pct_below_30", "count_below_30", "eligible", "spx_close", "recorded_at"),
+        ("date",),
+        [
+            (
+                row["date"],
+                float(row["pct_below_30"]),
+                int(row["count_below_30"]),
+                int(row["eligible"]),
+                float(row["spx_close"]) if row.get("spx_close") is not None else None,
+                stamp,
             )
-        db.execute(
-            "INSERT INTO rsi_oversold_history "
-            "(date, pct_below_30, count_below_30, eligible, spx_close, recorded_at) "
-            f"VALUES {placeholders} "
-            "ON CONFLICT(date) DO UPDATE SET "
-            "pct_below_30 = excluded.pct_below_30, "
-            "count_below_30 = excluded.count_below_30, "
-            "eligible = excluded.eligible, spx_close = excluded.spx_close, "
-            "recorded_at = excluded.recorded_at",
-            tuple(params),
-        )
-    db.commit()
+            for row in rows
+        ],
+    )
 
 
 def upsert_calm_streak_rows(rows: list[dict[str, Any]], recorded_at: Optional[str] = None) -> None:
-    """CALM STREAK indicator: one row per SPX session, idempotent on date.
-
-    Chunked multi-row INSERTs (Hrana I/O bounding): a first run backfills
-    ~10.5k sessions from 1985. ``open`` is nullable (Cboe reports 0 pre-1996).
-    """
+    """CALM STREAK indicator: one row per SPX session, idempotent on date."""
     if not rows:
         return
     stamp = recorded_at or _now_iso()
-    db = get_db()
-    for start in range(0, len(rows), _PRICE_HISTORY_INSERT_CHUNK_ROWS):
-        chunk = rows[start:start + _PRICE_HISTORY_INSERT_CHUNK_ROWS]
-        placeholders = ", ".join("(?, ?, ?, ?, ?, ?, ?, ?)" for _ in chunk)
-        params: list[Any] = []
-        for row in chunk:
-            open_ = row.get("open")
-            params.extend(
-                (
-                    row["date"],
-                    float(open_) if open_ is not None else None,
-                    float(row["high"]),
-                    float(row["low"]),
-                    float(row["close"]),
-                    float(row["band_pct"]),
-                    int(row["streak"]),
-                    stamp,
-                )
+    _chunked_upsert(
+        "calm_streak_history",
+        ("date", "open", "high", "low", "close", "band_pct", "streak", "recorded_at"),
+        ("date",),
+        [
+            (
+                row["date"],
+                float(row["open"]) if row.get("open") is not None else None,
+                float(row["high"]),
+                float(row["low"]),
+                float(row["close"]),
+                float(row["band_pct"]),
+                int(row["streak"]),
+                stamp,
             )
-        db.execute(
-            "INSERT INTO calm_streak_history "
-            "(date, open, high, low, close, band_pct, streak, recorded_at) "
-            f"VALUES {placeholders} "
-            "ON CONFLICT(date) DO UPDATE SET "
-            "open = excluded.open, high = excluded.high, low = excluded.low, "
-            "close = excluded.close, band_pct = excluded.band_pct, "
-            "streak = excluded.streak, recorded_at = excluded.recorded_at",
-            tuple(params),
-        )
-    db.commit()
+            for row in rows
+        ],
+    )
 
 
 def upsert_hyad_rows(rows: list[dict[str, Any]], recorded_at: Optional[str] = None) -> None:
-    """HYAD indicator — one row per date, idempotent on date.
-
-    Chunked multi-row INSERTs (Hrana I/O bounding): the one-time --backfill
-    passes ~2,150 daily rows, which per-row would be thousands of statements
-    on one stream (the rv-ratio 2026-07-21 502 incident). Daily runs pass
-    0-10 rows.
-    """
+    """HYAD indicator — one row per date, idempotent on date."""
     if not rows:
         return
     stamp = recorded_at or _now_iso()
-    db = get_db()
-    for start in range(0, len(rows), _PRICE_HISTORY_INSERT_CHUNK_ROWS):
-        chunk = rows[start:start + _PRICE_HISTORY_INSERT_CHUNK_ROWS]
-        placeholders = ", ".join("(?, ?, ?, ?, ?, ?)" for _ in chunk)
-        params: list[Any] = []
-        for row in chunk:
-            params.extend(
-                (
-                    row["date"],
-                    int(row["advances"]),
-                    int(row["declines"]),
-                    int(row["unchanged"]),
-                    int(row["total"]),
-                    stamp,
-                )
-            )
-        db.execute(
-            "INSERT INTO hyad_history "
-            "(date, advances, declines, unchanged, total, recorded_at) "
-            f"VALUES {placeholders} "
-            "ON CONFLICT(date) DO UPDATE SET "
-            "advances = excluded.advances, declines = excluded.declines, "
-            "unchanged = excluded.unchanged, total = excluded.total, "
-            "recorded_at = excluded.recorded_at",
-            tuple(params),
-        )
-    db.commit()
-
+    _chunked_upsert(
+        "hyad_history",
+        ("date", "advances", "declines", "unchanged", "total", "recorded_at"),
+        ("date",),
+        [
+            (row["date"], int(row["advances"]), int(row["declines"]), int(row["unchanged"]), int(row["total"]), stamp)
+            for row in rows
+        ],
+    )
 
 
 def upsert_hhlev_rows(rows: list[dict[str, Any]], recorded_at: Optional[str] = None) -> None:
-    """HHLEV indicator — one row per quarter, idempotent on date.
-
-    Chunked multi-row INSERTs (Hrana I/O bounding): Z.1 revises full
-    history each release, so EVERY daily run passes all ~304 quarterly
-    rows, which per-row would be hundreds of statements on one stream
-    (the rv-ratio 2026-07-21 502 incident).
-    """
+    """HHLEV indicator — one row per quarter, idempotent on date."""
     if not rows:
         return
     stamp = recorded_at or _now_iso()
-    db = get_db()
-    for start in range(0, len(rows), _PRICE_HISTORY_INSERT_CHUNK_ROWS):
-        chunk = rows[start:start + _PRICE_HISTORY_INSERT_CHUNK_ROWS]
-        placeholders = ", ".join("(?, ?, ?, ?, ?)" for _ in chunk)
-        params: list[Any] = []
-        for row in chunk:
-            liabilities = float(row["liabilities_musd"])
-            net_worth = float(row["net_worth_musd"])
-            params.extend(
-                (
-                    row["date"],
-                    float(
-                        row.get("leverage_pct", 100.0 * liabilities / net_worth)
-                    ),
-                    liabilities,
-                    net_worth,
-                    stamp,
-                )
+    _chunked_upsert(
+        "hhlev_history",
+        ("date", "leverage_pct", "liabilities_musd", "net_worth_musd", "recorded_at"),
+        ("date",),
+        [
+            (
+                row["date"],
+                float(row.get("leverage_pct", 100.0 * float(row["liabilities_musd"]) / float(row["net_worth_musd"]))),
+                float(row["liabilities_musd"]),
+                float(row["net_worth_musd"]),
+                stamp,
             )
-        db.execute(
-            "INSERT INTO hhlev_history "
-            "(date, leverage_pct, liabilities_musd, net_worth_musd, recorded_at) "
-            f"VALUES {placeholders} "
-            "ON CONFLICT(date) DO UPDATE SET "
-            "leverage_pct = excluded.leverage_pct, "
-            "liabilities_musd = excluded.liabilities_musd, "
-            "net_worth_musd = excluded.net_worth_musd, "
-            "recorded_at = excluded.recorded_at",
-            tuple(params),
-        )
-    db.commit()
+            for row in rows
+        ],
+    )
 
 
 def upsert_llm_model_catalog_rows(
@@ -2011,66 +1861,53 @@ def upsert_ivrank_rows(rows: list[dict[str, Any]], recorded_at: Optional[str] = 
 
 def upsert_high_low_line_rows(rows: list[dict[str, Any]], *, interval: str,
                               recorded_at: Optional[str] = None) -> None:
-    """Idempotent daily/weekly breadth revisions via bounded direct-cloud HTTP.
-
-    Each chunk opens a bounded Hrana pipeline and closes it; no replica or
-    thousands-of-statements stream, including full 2003-onward revisions.
-    """
+    """Idempotent daily/weekly breadth revisions via bounded direct-cloud HTTP."""
     if interval not in {"daily", "weekly"}:
         raise ValueError("Invalid High-Low calculation interval")
     if not rows:
         return
-    fields = ["date", "period_start", "period_end", "period_complete", "highs", "lows",
+    fields = ("date", "period_start", "period_end", "period_complete", "highs", "lows",
               "net", "cumulative", "rsi14", "stoch_rsi14", "sar", "sar_direction",
-              "reset_to_zero", "source_fractional"]
-    columns = ["interval", *fields, "recorded_at"]
+              "reset_to_zero", "source_fractional")
     stamp = recorded_at or _now_iso()
-    updates = ", ".join(f"{key} = excluded.{key}" for key in columns if key not in {"interval", "period_start"})
-    for offset in range(0, len(rows), _PRICE_HISTORY_INSERT_CHUNK_ROWS):
-        chunk = rows[offset:offset + _PRICE_HISTORY_INSERT_CHUNK_ROWS]
-        placeholders = ", ".join("(" + ", ".join("?" for _ in columns) + ")" for _ in chunk)
-        args = tuple(value for row in chunk for value in [interval, *(row.get(key) for key in fields), stamp])
-        _hrana_execute(f"INSERT INTO high_low_line_history ({', '.join(columns)}) VALUES {placeholders} "
-                       f"ON CONFLICT(interval, period_start) DO UPDATE SET {updates}", args)
+    _chunked_upsert(
+        "high_low_line_history",
+        ("interval", *fields, "recorded_at"),
+        ("interval", "period_start"),
+        [(interval, *(row.get(k) for k in fields), stamp) for row in rows],
+        use_hrana=True,
+    )
 
 
 def upsert_asia_export_lead_rows(rows: list[dict[str, Any]], recorded_at: Optional[str] = None) -> None:
     """Reconcile revised official monthly exports in fixed-size row batches."""
     if not rows:
         return
-    fields = ['date', 'lead_date', 'taiwan_exports_usd_mn', 'korea_exports_usd_mn',
-              'taiwan_yoy_pct', 'korea_yoy_pct', 'mean_yoy_pct', 'ma3_yoy_pct', 'ma3_change_pp']
-    columns = fields + ['recorded_at']
+    fields = ("date", "lead_date", "taiwan_exports_usd_mn", "korea_exports_usd_mn",
+              "taiwan_yoy_pct", "korea_yoy_pct", "mean_yoy_pct", "ma3_yoy_pct", "ma3_change_pp")
     stamp = recorded_at or _now_iso()
-    db = get_db()
-    for start in range(0, len(rows), _PRICE_HISTORY_INSERT_CHUNK_ROWS):
-        chunk = rows[start:start + _PRICE_HISTORY_INSERT_CHUNK_ROWS]
-        placeholders = ', '.join('(' + ', '.join('?' for _ in columns) + ')' for _ in chunk)
-        params = [value for row in chunk for value in [*(row.get(field) for field in fields), stamp]]
-        updates = ', '.join(f'{field} = excluded.{field}' for field in columns if field != 'date')
-        db.execute(f"INSERT INTO asia_export_lead_history ({', '.join(columns)}) VALUES {placeholders} "
-                   f"ON CONFLICT(date) DO UPDATE SET {updates}", tuple(params))
-    db.commit()
+    _chunked_upsert(
+        "asia_export_lead_history",
+        (*fields, "recorded_at"),
+        ("date",),
+        [(*(row.get(f) for f in fields), stamp) for row in rows],
+    )
 
 
 def upsert_vix_model_spread_rows(rows: list[dict[str, Any]], recorded_at: Optional[str] = None) -> None:
     """Idempotent same-session correction upserts, in bounded Hrana chunks."""
     if not rows:
         return
-    fields = ['date', 'vix', 'vixeq', 'cor1m', 'model_vix', 'spread'] + [
-        f'{name}_{window}' for window in (20, 252) for name in ('mean', 'std', 'upper', 'lower', 'z')
-    ]
-    columns = fields + ['recorded_at']
+    fields = ("date", "vix", "vixeq", "cor1m", "model_vix", "spread") + tuple(
+        f"{name}_{window}" for window in (20, 252) for name in ("mean", "std", "upper", "lower", "z")
+    )
     stamp = recorded_at or _now_iso()
-    db = get_db()
-    for start in range(0, len(rows), _PRICE_HISTORY_INSERT_CHUNK_ROWS):
-        chunk = rows[start:start + _PRICE_HISTORY_INSERT_CHUNK_ROWS]
-        placeholders = ', '.join('(' + ', '.join('?' for _ in columns) + ')' for _ in chunk)
-        params = [value for row in chunk for value in [*(row.get(f) for f in fields), stamp]]
-        updates = ', '.join(f'{f} = excluded.{f}' for f in columns if f != 'date')
-        db.execute(f"INSERT INTO vix_model_spread_history ({', '.join(columns)}) VALUES {placeholders} "
-                   f"ON CONFLICT(date) DO UPDATE SET {updates}", tuple(params))
-    db.commit()
+    _chunked_upsert(
+        "vix_model_spread_history",
+        (*fields, "recorded_at"),
+        ("date",),
+        [(*(row.get(f) for f in fields), stamp) for row in rows],
+    )
 
 
 def upsert_vix_pc_rows(rows: list[dict[str, Any]], recorded_at: Optional[str] = None) -> None:

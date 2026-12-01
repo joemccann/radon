@@ -34,9 +34,9 @@ import time
 from typing import Any, Optional
 
 try:  # package import (python -m scripts.subscription_vault)
-    from .subscription_tokens import PROVIDERS, VaultUnavailable
+    from .subscription_vault_types import PROVIDER_NAMES as PROVIDERS, Vault, VaultUnavailable
 except ImportError:  # pragma: no cover - direct script execution
-    from subscription_tokens import PROVIDERS, VaultUnavailable  # type: ignore
+    from subscription_vault_types import PROVIDER_NAMES as PROVIDERS, Vault, VaultUnavailable  # type: ignore
 
 log = logging.getLogger("subscription_vault")
 
@@ -324,10 +324,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     try:
         from .secret_store import SecretStore
-        from .subscription_tokens import Vault
     except ImportError:  # pragma: no cover - direct script execution
         from secret_store import SecretStore  # type: ignore
-        from subscription_tokens import Vault  # type: ignore
     try:
         vault = Vault(SecretStore())
     except Exception as exc:  # noqa: BLE001 - systemd restarts; the daemon reports 78

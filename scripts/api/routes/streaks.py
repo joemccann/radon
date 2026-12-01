@@ -206,6 +206,13 @@ _inflight: dict[str, asyncio.Task] = {}
 # Overall deadline, comfortably under the Next route's 60s budget. Also caps
 # any UW Retry-After sleep the client performs inside the ladder.
 STREAKS_DEADLINE_S = 45.0
+# Global in-flight ladder bound. The 20/min limit lives in the Next route
+# only; this handler is also reachable through the public /api/ib/* mount and
+# the assistant, so distinct tickers must not fan out into unbounded vendor
+# ladders (mirrors routes/model_gateway._bridge_inflight). A coalesced
+# same-ticker lookup reuses the running task and takes no slot.
+MAX_INFLIGHT_LADDERS = 4
+_ladders_inflight = 0
 
 
 def _ib_gate_reason() -> Optional[str]:
@@ -216,6 +223,11 @@ def _ib_gate_reason() -> Optional[str]:
     if state is not None and state != "authenticated":
         return f"gateway auth_state={state}"
     return None
+
+
+def _release_ladder(_done: asyncio.Future) -> None:
+    global _ladders_inflight
+    _ladders_inflight = max(0, _ladders_inflight - 1)
 
 
 async def _resolve_streaks(request: Request, symbol: str, scan_time: str) -> dict:
@@ -287,8 +299,16 @@ async def daily_streaks(ticker: str, request: Request):
     symbol = _require_ticker(ticker)
     scan_time = datetime.now(timezone.utc).isoformat(timespec="seconds")
 
+    global _ladders_inflight
     task = _inflight.get(symbol)
     if task is None or task.done():
+        if _ladders_inflight >= MAX_INFLIGHT_LADDERS:
+            raise HTTPException(
+                status_code=429,
+                detail="Too many streak lookups in flight",
+                headers={"Retry-After": "5"},
+            )
+        _ladders_inflight += 1
         task = asyncio.ensure_future(
             asyncio.wait_for(
                 _resolve_streaks(request, symbol, scan_time),
@@ -296,6 +316,7 @@ async def daily_streaks(ticker: str, request: Request):
             )
         )
         _inflight[symbol] = task
+        task.add_done_callback(_release_ladder)
         task.add_done_callback(
             lambda done: _inflight.pop(symbol, None)
             if _inflight.get(symbol) is done
