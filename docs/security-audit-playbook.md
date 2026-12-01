@@ -182,7 +182,10 @@ line here whenever you ship a security fix.**
   demo user, same as the mutating admin routes.
 - **B2 archive delete-safety** — `scripts/archive_portfolio_snapshots.py` never
   deletes Turso snapshot rows before the B2 partition write is verified, never sets
-  a public bucket/object ACL, and never logs `RADON_ARCHIVE_S3_*` credentials.
+  a public bucket/object ACL, never logs `RADON_ARCHIVE_S3_*` credentials, and
+  never uploads a month partition rebuilt from an empty local directory over the
+  remote object without merging the remote rows first (the host-local archive
+  directory is ephemeral; the remote object is the only copy of pruned rows).
   (`scripts/tests/test_archive_portfolio_snapshots.py`)
 - **Public repo hygiene** — the GitHub `radon` repo is PUBLIC. No secret may be
   committed; git *history* must stay clean (2026-07-05 sweep found creds pending
