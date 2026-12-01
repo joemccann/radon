@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import type { DeckKey } from "./AssetCockpit";
+import type { DeckKey } from "./cockpitTypes";
 import styles from "./GlyphRail.module.css";
 
 type GlyphDef = { key: DeckKey; label: string };

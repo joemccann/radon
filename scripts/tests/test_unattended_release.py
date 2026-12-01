@@ -506,8 +506,8 @@ def test_github_adapter_rechecks_checks_before_merge_mutation(monkeypatch, concl
                     for name in CHECK_NAMES
                 ]
             }
-        if path.endswith("/status"):
-            return {"statuses": []}
+        if path.endswith("/status?per_page=100"):
+            return {"state": "pending", "total_count": 0, "statuses": []}
         raise AssertionError(f"unexpected GitHub API call: {path}")
 
     monkeypatch.setattr(client, "api", api)
@@ -533,8 +533,8 @@ def test_github_adapter_merge_request_uses_expected_head_compare_and_swap(monkey
                     for name in CHECK_NAMES
                 ]
             }
-        if path.endswith("/status"):
-            return {"statuses": []}
+        if path.endswith("/status?per_page=100"):
+            return {"state": "pending", "total_count": 0, "statuses": []}
         if path.endswith("/protection"):
             return _enforced_merge_protection()
         if path.endswith("/merge"):
@@ -1672,3 +1672,45 @@ class TestReleaseTransitions:
         with state.locked(), pytest.raises(ValueError):
             state.record(key, "merged", merge_sha=MERGE)
         assert state.data["releases"] == {}
+
+
+@pytest.mark.parametrize("statuses_body", [
+    {"state": "success", "total_count": 31, "statuses": [{"context": f"ctx-{i}", "state": "success"} for i in range(30)]},
+    {"state": "pending", "statuses": [{"context": "ctx-0", "state": "success"}]},
+    {"state": "success", "total_count": 1, "statuses": [{"context": "ctx-0", "state": "success"}, {"context": "ctx-1", "state": "success"}]},
+])
+def test_github_adapter_fails_closed_on_an_incomplete_combined_status_page(monkeypatch, statuses_body):
+    client = ur.GitHubClient(_policy(), reviews=object())
+
+    def api(path, *args):
+        if path.endswith("/pulls/42"):
+            return {"head": {"sha": HEAD}}
+        if path.endswith("check-runs?per_page=100"):
+            return {"total_count": len(CHECK_NAMES), "check_runs": [{"name": n, "status": "completed", "conclusion": "success", "head_sha": HEAD} for n in CHECK_NAMES]}
+        if path.endswith("/status?per_page=100"):
+            return statuses_body
+        raise AssertionError(f"unexpected GitHub API call: {path}")
+
+    monkeypatch.setattr(client, "api", api)
+
+    snapshot = client.checks(42, HEAD)
+
+    assert snapshot.checks == []
+    assert not ur._checks_green(snapshot, ur.PullRequest(42, HEAD, "security/x", "main", "joemccann", ur.REPO, False, "d", "b" * 40), _policy())
+
+
+def test_github_adapter_reads_a_complete_combined_status_page():
+    client = ur.GitHubClient(_policy(), reviews=object())
+
+    def api(path, *args):
+        if path.endswith("/pulls/42"):
+            return {"head": {"sha": HEAD}}
+        if path.endswith("check-runs?per_page=100"):
+            return {"total_count": len(CHECK_NAMES), "check_runs": [{"name": n, "status": "completed", "conclusion": "success", "head_sha": HEAD} for n in CHECK_NAMES]}
+        if path.endswith("/status?per_page=100"):
+            return {"state": "success", "total_count": 1, "statuses": [{"context": "vercel", "state": "success"}]}
+        raise AssertionError(f"unexpected GitHub API call: {path}")
+
+    client.api = api
+    snapshot = client.checks(42, HEAD)
+    assert {c.name for c in snapshot.checks} == set(CHECK_NAMES) | {"vercel"}

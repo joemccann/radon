@@ -31,6 +31,7 @@ A Next indicator route reads Turso through `dbFirstRead`, then the last good in-
 | imbalance | `/regime/imbalance` | `imbalance` | [imbalance.md](imbalance.md) (TradingView USI trade-count ASK-BID; timer 18:25 ET) |
 | hyad | `/regime/hyad` | `hy-ad` | [hyad.md](hyad.md) (SPX history uses stored Cboe closes for dates absent from credit history) |
 | hhlev | `/regime/hhlev` | `hhlev` | [hhlev.md](hhlev.md) |
+| margin-roc | `/regime/margin-roc` | reads `margin-debt` | [margin-roc.md](margin-roc.md) (no new timer; 15-month rate of change of the existing FINRA debit-balance snapshot) |
 | vixts | `/regime/vixts` | `vixts` | [vixts.md](vixts.md); provisional current-session row every 5 minutes in ET trading hours |
 | vix-pc | `/regime/vix-pc` | `vix-pc` | [vix-pc.md](vix-pc.md) (migration `0097_vix_pc.sql` is version 97); 5-minute refresh in ET trading hours |
 | high-low | `/regime/high-low` | `high-low-line` | [high-low.md](high-low.md); operator-only common-stock breadth, Daily/Weekly StochRSI and SAR. The spec is the only procedure and cites no path outside this repo. |
@@ -38,7 +39,7 @@ A Next indicator route reads Turso through `dbFirstRead`, then the last good in-
 | vix-model-spread | `/regime/vix-model-spread` | `vix-model-spread` | [Specification](vix-model-spread.md), [source research](vix-model-spread-source-research.md); personal operator use, 20/252-session bands; provisional current-session row every 5 minutes in ET trading hours |
 | panic-index | `/regime/panic-index` | `panic-index` | [panic-index.md](panic-index.md) (shipped. Radon proxy of the GS S&T Panic Index, not the GS index); provisional current-session row every 5 minutes in ET trading hours, SKEW held at its last official close until Cboe posts it |
 | dispersion | `/regime/dispersion` | `dispersion` | [dispersion.md](dispersion.md) (22:20 UTC sweep, 23:20 UTC if a deploy killed the first run) |
-| streaks | `/regime/streaks` | on-demand, no timer | [streaks.md](streaks.md) |
+| streaks | `/regime/streaks` | on-demand, no timer | [streaks.md](streaks.md) (FastAPI bounds concurrent vendor ladders with a 429, 2026-11-30) |
 | quant | `/regime/quant` | `quant-targets`, `quant-execute` | [quant-strategies.md](../quant-strategies.md) (systematic sleeve, outside the Four Gates) |
 
 `divyield` oneshot `TimeoutStartSec=2100` covers a tarpitted Yahoo constituent sweep (`SWEEP_BUDGET_S=1800` plus one in-flight fetch). 900s SIGTERM'd the 2026-08-24 run.

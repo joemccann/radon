@@ -1,11 +1,5 @@
 import type { Static } from "@sinclair/typebox";
-import { resetDb, syncDb } from "@/lib/db";
 import { dbBatch } from "@/lib/dbExecute";
-import {
-  createDbOperationIdentity,
-  runWithDbOperation,
-} from "@/lib/dbOperation";
-import { withTimeout } from "@/lib/asyncTimeout";
 import type { OrdersData } from "@tools/schemas/ib-orders";
 import { filterExecutedToEtToday } from "@/lib/orders/executedToday";
 import { absoluteTimestamp, resolveOrdersLastSync } from "@/lib/orders/ordersSyncClock";
@@ -40,27 +34,6 @@ function safeParse<T>(text: unknown): T | null {
 }
 
 export async function readOrdersFromDb(): Promise<OrdersSnapshot | null> {
-  // Pull the freshest cloud-DB state into the embedded replica before
-  // reading. Without this we lag the disk JSON by up to 60s (the
-  // background sync interval), which surfaces as transient `status`
-  // drift on every order state transition (PreSubmitted → Submitted at
-  // market open, Submitted → Filled, etc.).
-  const syncIdentity = createDbOperationIdentity();
-  syncIdentity.label = "orders replica sync";
-  try {
-    await withTimeout(
-      runWithDbOperation(syncIdentity, syncDb),
-      DB_READ_TIMEOUT_MS,
-      `orders replica sync timed out after ${DB_READ_TIMEOUT_MS}ms`,
-    );
-  } catch {
-    // Best-effort: a sync failure (network blip, auth hiccup) just means
-    // we read the slightly-older replica — same as the pre-sync world.
-    // Still drop the cached client: a hung sync is the same wedged-pool
-    // signature the reads below would hit; let them rebuild fresh.
-    resetDb(syncIdentity);
-  }
-
   const cutoff = new Date(
     Date.now() - EXECUTED_SQL_LOOKBACK_HOURS * 60 * 60 * 1000,
   ).toISOString();

@@ -10,7 +10,7 @@ import type { PortfolioPosition } from "@/lib/types";
 import { buildQuoteTelemetryModel } from "@/lib/quoteTelemetry";
 import { useWatchlist } from "@/lib/useWatchlist";
 import StarToggle from "@/components/StarToggle";
-import type { DeckKey } from "./AssetCockpit";
+import type { DeckKey } from "./cockpitTypes";
 import styles from "./ChainInstrumentSidebar.module.css";
 
 export type HeldChainQuote = { priceData: PriceData | null; label?: string; isSpreadNet?: boolean };

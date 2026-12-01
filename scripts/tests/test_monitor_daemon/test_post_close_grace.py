@@ -66,25 +66,15 @@ def _session_open_at(day, hour, minute):
 
 
 def recent_trading_day():
-    """Latest weekday still in regular hours at 15:55 ET.
+    """Last full 16:00 session. The day after Thanksgiving closes at 13:00, so a 16:10 probe is already dark."""
+    from utils.market_calendar import _load_early_closes, load_holidays
 
-    A half day is not a 16:00 session. 2026-11-27 closes at 13:00
-    (scripts/config/market_early_closes.json). Walking only weekends and
-    full holidays lands on that Friday the next morning and then demands
-    a grace cycle at 16:10, three hours after the real close.
-    """
-    from utils.market_calendar import load_holidays
-
+    early = _load_early_closes()
     day = datetime.now(ET).date() - timedelta(days=1)
-    while True:
-        iso = day.strftime("%Y-%m-%d")
-        if (
-            day.weekday() < 5
-            and iso not in load_holidays(day.year)
-            and _session_open_at(day, 15, 55)
-        ):
-            return day
+    while (day.weekday() >= 5 or day.strftime("%Y-%m-%d") in load_holidays(day.year)
+           or day.strftime("%Y-%m-%d") in early):
         day -= timedelta(days=1)
+    return day
 
 
 def recent_early_close_day():

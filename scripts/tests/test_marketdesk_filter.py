@@ -67,6 +67,16 @@ def test_unknown_publisher_is_held():
     assert decision.outcome == "held" and decision.reason_code == "PUBLISHER_UNKNOWN"
 
 
+def test_topic_folder_institution_is_not_held_as_unknown():
+    decision = mf.decide(article_id="4AJs5Adl2Yp", title="Desk note",
+                         folders=["2026", "November", "Nov 28", "Nuclear"], folder_date="2026-11-28",
+                         pages={1: "Desk note\n" + WORDS}, created=None, summary=SUMMARY, root=Path("/nonexistent"),
+                         book_tickers=lambda: None, index={}, publisher="Nuclear", institution="Stifel")
+    assert decision.identity.publisher == "Stifel"
+    assert decision.identity.publisher_source == "metadata"
+    assert decision.reason_code != "PUBLISHER_UNKNOWN"
+
+
 def test_near_duplicate_of_a_published_document_drops():
     fp = novelty.fingerprint(" ".join(PAGES[p] for p in sorted(PAGES)))
     decision = decide(index={"marketdesk:other": (fp, "Cboe")})
