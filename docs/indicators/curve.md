@@ -25,7 +25,8 @@ historically starting after the curve re-steepens.
 ## Source (confirmed 2026-08-03 by research agent)
 
 - CSV per calendar year, plain UA (`radon/2.0`), no auth, public domain (17 U.S.C. § 105):
-  `https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/{YYYY}/all?type=daily_treasury_yield_curve&field_tdr_date_value={YYYY}&_format=csv`
+  `https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rate-archives/par-yield-curve-rates-{YYYY}.csv`
+  (The Drupal path `daily-treasury-rates.csv/{YYYY}/all?...&_format=csv` 404s after the 2026-12-01 DFU cutover. Per-year archive files exist from 2024. Earlier years are a separate lowercase-header bundle, not this daily URL.)
 - Columns: `Date` (MM/DD/YYYY), quoted tenor headers `"3 Mo"`, `"2 Yr"`, `"10 Yr"`, etc.
   **Rows descending (newest first). Header varies by year — parse by header NAME, never index.**
   Missing tenors appear as an absent column (whole-year gap) or an empty cell (mid-year gap).

@@ -48,10 +48,12 @@ YIELD_CURVE_JSON = _PROJECT_DIR / "data" / "yield_curve.json"
 
 FIRST_YEAR = 1990
 
+# Treasury retired the Drupal path daily-treasury-rates.csv/{year}/all on
+# 2026-12-01. That URL 404s for every year. The DFU publisher serves one
+# CSV per year from 2024 onward under daily-treasury-rate-archives/.
 TREASURY_CSV_URL = (
     "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/"
-    "daily-treasury-rates.csv/{year}/all"
-    "?type=daily_treasury_yield_curve&field_tdr_date_value={year}&_format=csv"
+    "daily-treasury-rate-archives/par-yield-curve-rates-{year}.csv"
 )
 
 _TENOR_COLUMNS = {"3 Mo": "y3m", "2 Yr": "y2", "10 Yr": "y10"}

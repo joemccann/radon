@@ -269,3 +269,67 @@ class TestYieldCurveStorage:
             db.execute("SELECT date, y2, y10, spread FROM yield_curve_history")
         )
         assert rows == [("2026-07-31", 4.28, 4.75, 0.47)]
+
+
+# ── Treasury DFU archive URL (2026-12-01 cutover) ───────────────────
+
+
+# Public CMT row from the 2026 archive CSV (Date, 3 Mo, 2 Yr, 10 Yr).
+_ARCHIVE_2026_CSV = (
+    'Date,"1 Mo","1.5 Month","2 Mo","3 Mo","4 Mo","6 Mo","1 Yr","2 Yr",'
+    '"3 Yr","5 Yr","7 Yr","10 Yr","20 Yr","30 Yr"\n'
+    "12/01/2026,4.30,4.32,4.30,4.32,4.41,4.52,4.69,4.84,4.85,4.89,4.96,5.06,5.46,5.41\n"
+)
+_ARCHIVE_2026_URL = (
+    "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/"
+    "daily-treasury-rate-archives/par-yield-curve-rates-2026.csv"
+)
+
+
+class _TreasuryResponse:
+    def __init__(self, status: int, text: str, url: str):
+        self.status_code = status
+        self.text = text
+        self.url = url
+
+    def raise_for_status(self) -> None:
+        if self.status_code >= 400:
+            import requests
+
+            raise requests.HTTPError(
+                f"{self.status_code} Client Error: Not Found for url: {self.url}",
+                response=self,
+            )
+
+
+class _TreasurySession:
+    """Retired Drupal CSV path 404s; the DFU year archive answers 200."""
+
+    def __init__(self):
+        self.urls: list[str] = []
+        self.headers = None
+        self.timeout = None
+
+    def get(self, url, headers=None, timeout=None):
+        self.urls.append(url)
+        self.headers = headers
+        self.timeout = timeout
+        if "daily-treasury-rates.csv" in url:
+            return _TreasuryResponse(404, "<html>404 Page not found", url)
+        if url == _ARCHIVE_2026_URL:
+            return _TreasuryResponse(200, _ARCHIVE_2026_CSV, url)
+        return _TreasuryResponse(404, "unexpected url", url)
+
+
+class TestTreasuryArchiveCsv:
+    def test_current_year_fetch_uses_archive_after_drupal_path_404(self):
+        session = _TreasurySession()
+        text = fyc.fetch_year_csv(2026, session)
+        assert session.urls == [_ARCHIVE_2026_URL]
+        assert session.headers == {"User-Agent": "radon/2.0"}
+        assert session.timeout == 30
+        rows = fyc.parse_treasury_csv(text)
+        assert rows[-1]["date"] == "2026-12-01"
+        assert rows[-1]["y3m"] == pytest.approx(4.32)
+        assert rows[-1]["y2"] == pytest.approx(4.84)
+        assert rows[-1]["y10"] == pytest.approx(5.06)
