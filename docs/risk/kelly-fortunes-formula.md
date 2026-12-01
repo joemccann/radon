@@ -39,9 +39,10 @@ Order admission has two independent controls:
   snapshot must prove the combined contract deltas reduce held positions
   without increasing or flipping them. This exception is checked before
   snapshot freshness; a client closing flag alone does not establish it.
-- The fat-finger combo loss cap is separate. `check_placement_limits` in
-  `order_limits.py` is what `ib_place_order.py` and the `/orders/place` and
-  `/orders/replace` route refusal call. A SELL envelope is priced as new
+- The fat-finger combo loss cap is separate. `bankroll_guard.check_placement_limits`
+  is what `ib_place_order.py` and the `/orders/place` and
+  `/orders/replace` route refusal call. It runs `order_limits.check_order_limits`
+  and waives only `ORDER_MAX_LOSS_LIMIT`. A SELL envelope is priced as new
   short assignment. A limit order replaces that proxy with the exact
   single-expiry payoff when `_limit_combo_expiry_loss` returns one: a
   defined-risk debit is the premium paid, not the strike width, and a short put's
@@ -297,7 +298,7 @@ for sizing/eval is unchanged.
 - Applies to opening orders only. A close is exempt only when
   `bankroll_guard.fresh_reducing_close` proves every leg reduces a held leg on
   a portfolio snapshot inside the 15-minute window, the same proof
-  `order_limits.check_placement_limits` uses. A client flag (`isClosing`,
+  `bankroll_guard.check_placement_limits` uses. A client flag (`isClosing`,
   `closeOut`, `reducing`) is not proof (R-740); a stale or unreadable snapshot
   keeps the warning.
 - Bankroll source in a fresh interpreter: `net_liquidation` (or `bankroll`) on
