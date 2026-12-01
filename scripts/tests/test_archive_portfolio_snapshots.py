@@ -256,6 +256,7 @@ def test_run_archive_no_delete_keeps_rows(db, tmp_path):
 def test_run_archive_uploads_each_month(db, tmp_path, monkeypatch):
     calls = []
     monkeypatch.setattr(arch, "upload_partition", lambda path, key, cfg: calls.append(key))
+    monkeypatch.setattr(arch, "download_partition", lambda path, key, cfg: False)
     cfg = {
         "endpoint_url": "https://x",
         "bucket": "b",
@@ -468,3 +469,122 @@ def test_unsorted_partition_merge_still_dedups_and_sorts(tmp_path):
         "2026-05-09T00:00:00Z",
     ]
     assert json.loads(stored["2026-05-09T00:00:00Z"])["payload"] == {"new": 3}
+
+
+# --------------------------------------------------------------------------
+# A month partition rebuilt after the host-local archive directory is lost
+# must never shrink the remote object (the rows are already pruned from Turso)
+# --------------------------------------------------------------------------
+class _FakeS3:
+    """In-memory S3 client: ``upload_file``/``download_file`` over ``{key: bytes}``."""
+
+    def __init__(self, objects=None, *, download_error=None):
+        self.objects = dict(objects or {})
+        self.downloads: list[str] = []
+        self.download_error = download_error
+
+    def upload_file(self, filename, bucket, key):
+        self.objects[key] = Path(filename).read_bytes()
+
+    def download_file(self, bucket, key, filename):
+        from botocore.exceptions import ClientError
+
+        self.downloads.append(key)
+        if self.download_error is not None:
+            raise ClientError({"Error": {"Code": self.download_error}}, "GetObject")
+        if key not in self.objects:
+            raise ClientError({"Error": {"Code": "404", "Message": "Not Found"}}, "HeadObject")
+        Path(filename).write_bytes(self.objects[key])
+
+
+_S3_CFG = {
+    "endpoint_url": "https://x",
+    "bucket": "b",
+    "access_key": "a",
+    "secret_key": "s",
+    "region": "auto",
+    "prefix": "portfolio_snapshots/",
+}
+_MAY_KEY = "portfolio_snapshots/2026-05.jsonl.gz"
+_JUNE_KEY = "portfolio_snapshots/2026-06.jsonl.gz"
+
+
+def _remote_keys(fake: _FakeS3, key: str) -> list[str]:
+    text = gzip.decompress(fake.objects[key]).decode("utf-8")
+    return sorted(json.loads(line)["taken_at"] for line in text.splitlines() if line)
+
+
+def _run(db, tmp_path):
+    return arch.run_archive(
+        db,
+        cutoff="2026-06-26T00:00:00.000000Z",
+        archive_dir=tmp_path,
+        batch_size=500,
+        s3_cfg=_S3_CFG,
+        do_delete=True,
+        allow_delete_without_upload=False,
+        delete_fn=_delete_fn(db),
+    )
+
+
+def test_rebuilt_partition_merges_the_remote_object_before_upload(db, tmp_path, monkeypatch):
+    fake = _FakeS3()
+    monkeypatch.setattr(arch, "_s3_client", lambda cfg: fake)
+    assert _run(db, tmp_path)["deleted"] == 3
+    assert _remote_keys(fake, _MAY_KEY) == [
+        "2026-05-03T00:00:00.000000Z",
+        "2026-05-20T00:00:00.000000Z",
+    ]
+    # The host-local partition is gone (ephemeral disk across deploys) and a
+    # late row for the same month arrives; the remote object is the only copy
+    # of the two rows already pruned from Turso.
+    (tmp_path / "2026-05.jsonl.gz").unlink()
+    db.execute(
+        "INSERT INTO portfolio_snapshots VALUES (?, ?)",
+        ("2026-05-25T00:00:00.000000Z", '{"nav": 5}'),
+    )
+    db.commit()
+    seen = len(fake.downloads)
+    assert _run(db, tmp_path)["deleted"] == 1
+    assert _remote_keys(fake, _MAY_KEY) == [
+        "2026-05-03T00:00:00.000000Z",
+        "2026-05-20T00:00:00.000000Z",
+        "2026-05-25T00:00:00.000000Z",
+    ]
+    assert fake.downloads[seen:] == [_MAY_KEY]
+
+
+def test_an_absent_remote_partition_is_a_fresh_month_not_an_error(db, tmp_path, monkeypatch):
+    fake = _FakeS3()
+    monkeypatch.setattr(arch, "_s3_client", lambda cfg: fake)
+    summary = _run(db, tmp_path)
+    assert summary["uploaded"] == 2 and summary["deleted"] == 3
+    assert fake.downloads == [_MAY_KEY, _JUNE_KEY]
+    assert sorted(fake.objects) == [_MAY_KEY, _JUNE_KEY]
+
+
+def test_an_unreadable_remote_partition_stops_before_upload_and_delete(db, tmp_path, monkeypatch):
+    from botocore.exceptions import ClientError
+
+    fake = _FakeS3(download_error="403")
+    monkeypatch.setattr(arch, "_s3_client", lambda cfg: fake)
+    with pytest.raises(ClientError):
+        _run(db, tmp_path)
+    assert fake.objects == {}
+    assert db.execute("SELECT COUNT(*) FROM portfolio_snapshots").fetchone()[0] == 4
+    assert not (tmp_path / "2026-05.jsonl.gz").exists()
+
+
+def test_a_present_local_partition_is_not_refetched(db, tmp_path, monkeypatch):
+    fake = _FakeS3()
+    monkeypatch.setattr(arch, "_s3_client", lambda cfg: fake)
+    _run(db, tmp_path)
+    fake.downloads.clear()
+    db.execute(
+        "INSERT INTO portfolio_snapshots VALUES (?, ?)",
+        ("2026-05-25T00:00:00.000000Z", '{"nav": 5}'),
+    )
+    db.commit()
+    assert _run(db, tmp_path)["deleted"] == 1
+    assert fake.downloads == []
+    assert len(_remote_keys(fake, _MAY_KEY)) == 3
