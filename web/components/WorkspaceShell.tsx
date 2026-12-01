@@ -72,6 +72,17 @@ type WorkspaceShellProps = {
   initialPortfolio?: PortfolioSnapshotSeed;
 };
 
+const HIDE_METRIC_CARDS_SECTIONS = new Set([
+  "dashboard",
+  "ticker-detail",
+  "watchlist",
+  "admin",
+  "preferences",
+  "profile",
+  "alerts",
+  "research-workbench",
+]);
+
 export default function WorkspaceShell({ section, tickerParam, initialPortfolio }: WorkspaceShellProps) {
   const { theme: resolvedTheme, toggleTheme } = useTheme();
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -128,7 +139,7 @@ export default function WorkspaceShell({ section, tickerParam, initialPortfolio 
   }, [portfolio]);
 
   // Bridge order-actions context → toasts & orders updater
-  const { drainNotifications, setOrdersUpdater } = useOrderActions();
+  const { subscribeNotifications, setOrdersUpdater } = useOrderActions();
 
   // Poll cached orders on the orders page (always), and elsewhere during market hours.
   const shouldAutoSyncOrders = isOrdersPage || isMarketActive;
@@ -471,14 +482,10 @@ export default function WorkspaceShell({ section, tickerParam, initialPortfolio 
     return () => setOrdersUpdater(null);
   }, [setOrdersUpdater, updateOrdersData]);
 
-  // Drain cancel-context notifications into the toast system
+  // Forward order-action notifications into the global toast system immediately.
   useEffect(() => {
-    const id = setInterval(() => {
-      const notes = drainNotifications();
-      for (const n of notes) addToast(n.type, n.message, n.duration);
-    }, 500);
-    return () => clearInterval(id);
-  }, [drainNotifications, addToast]);
+    return subscribeNotifications((n) => addToast(n.type, n.message, n.duration));
+  }, [subscribeNotifications, addToast]);
 
   // Surface IB-disconnected state when the user attempts a ticker search.
   // Throttle so rapid typing doesn't spam toasts.
@@ -633,7 +640,7 @@ export default function WorkspaceShell({ section, tickerParam, initialPortfolio 
             />
           ) : null}
 
-          {activeSection !== "dashboard" && activeSection !== "ticker-detail" && activeSection !== "watchlist" && activeSection !== "admin" && activeSection !== "preferences" && activeSection !== "profile" && activeSection !== "alerts" && activeSection !== "research-workbench" && !isOptionsWorkspace ? <div className={isStale ? "metric-cards--stale" : undefined}><MetricCards portfolio={portfolio} prices={prices} realizedPnl={todayRealizedPnl} executedOrders={executedOrders} section={activeSection} /></div> : null}
+          {!HIDE_METRIC_CARDS_SECTIONS.has(activeSection) && !isOptionsWorkspace ? <div className={isStale ? "metric-cards--stale" : undefined}><MetricCards portfolio={portfolio} prices={prices} realizedPnl={todayRealizedPnl} executedOrders={executedOrders} section={activeSection} /></div> : null}
 
           {activeSection === "portfolio" ? (
             <PortfolioSections portfolio={portfolio} prices={pricesForSections} loadError={portfolioError} />

@@ -1,0 +1,176 @@
+{
+  "source_last_modified": "Fri, 13 Nov 2026 20:59:22 GMT",
+  "note": "Debit balances, $ millions, from FINRA margin-statistics.xlsx Last-Modified Fri, 13 Nov 2026 20:59:22 GMT. Months from 2024-01.",
+  "series": [
+    {
+      "date": "2024-01",
+      "level": 701975.0,
+      "source": "finra"
+    },
+    {
+      "date": "2024-02",
+      "level": 742963.0,
+      "source": "finra"
+    },
+    {
+      "date": "2024-03",
+      "level": 784136.0,
+      "source": "finra"
+    },
+    {
+      "date": "2024-04",
+      "level": 775464.0,
+      "source": "finra"
+    },
+    {
+      "date": "2024-05",
+      "level": 809431.0,
+      "source": "finra"
+    },
+    {
+      "date": "2024-06",
+      "level": 809322.0,
+      "source": "finra"
+    },
+    {
+      "date": "2024-07",
+      "level": 810835.0,
+      "source": "finra"
+    },
+    {
+      "date": "2024-08",
+      "level": 797162.0,
+      "source": "finra"
+    },
+    {
+      "date": "2024-09",
+      "level": 813211.0,
+      "source": "finra"
+    },
+    {
+      "date": "2024-10",
+      "level": 815369.0,
+      "source": "finra"
+    },
+    {
+      "date": "2024-11",
+      "level": 890852.0,
+      "source": "finra"
+    },
+    {
+      "date": "2024-12",
+      "level": 899168.0,
+      "source": "finra"
+    },
+    {
+      "date": "2025-01",
+      "level": 937253.0,
+      "source": "finra"
+    },
+    {
+      "date": "2025-02",
+      "level": 918144.0,
+      "source": "finra"
+    },
+    {
+      "date": "2025-03",
+      "level": 880316.0,
+      "source": "finra"
+    },
+    {
+      "date": "2025-04",
+      "level": 850558.0,
+      "source": "finra"
+    },
+    {
+      "date": "2025-05",
+      "level": 920960.0,
+      "source": "finra"
+    },
+    {
+      "date": "2025-06",
+      "level": 1007961.0,
+      "source": "finra"
+    },
+    {
+      "date": "2025-07",
+      "level": 1022548.0,
+      "source": "finra"
+    },
+    {
+      "date": "2025-08",
+      "level": 1059723.0,
+      "source": "finra"
+    },
+    {
+      "date": "2025-09",
+      "level": 1126494.0,
+      "source": "finra"
+    },
+    {
+      "date": "2025-10",
+      "level": 1183654.0,
+      "source": "finra"
+    },
+    {
+      "date": "2025-11",
+      "level": 1214321.0,
+      "source": "finra"
+    },
+    {
+      "date": "2025-12",
+      "level": 1225597.0,
+      "source": "finra"
+    },
+    {
+      "date": "2026-01",
+      "level": 1279042.0,
+      "source": "finra"
+    },
+    {
+      "date": "2026-02",
+      "level": 1253192.0,
+      "source": "finra"
+    },
+    {
+      "date": "2026-03",
+      "level": 1220922.0,
+      "source": "finra"
+    },
+    {
+      "date": "2026-04",
+      "level": 1304281.0,
+      "source": "finra"
+    },
+    {
+      "date": "2026-05",
+      "level": 1415557.0,
+      "source": "finra"
+    },
+    {
+      "date": "2026-06",
+      "level": 1502072.0,
+      "source": "finra"
+    },
+    {
+      "date": "2026-07",
+      "level": 1417225.0,
+      "source": "finra"
+    },
+    {
+      "date": "2026-08",
+      "level": 1453832.0,
+      "source": "finra"
+    },
+    {
+      "date": "2026-09",
+      "level": 1480054.0,
+      "source": "finra"
+    },
+    {
+      "date": "2026-10",
+      "level": 1448360.0,
+      "source": "finra"
+    }
+  ]
+}

@@ -17,10 +17,6 @@ export type {
   OrderLeg,
   OrderFormState,
   OrderValidation,
-  // OrderSummary is the legacy alias to OrderPresentationSummary; kept for
-  // existing consumer-code references during the migration but should not be
-  // newly authored against. Render through <OrderRiskGate> instead.
-  OrderSummary,
   OrderPresentationSummary,
   AugmentedOrderSummary,
   CoverageStatus,

@@ -100,6 +100,7 @@ const PINNED: Record<string, PinnedCapability> = {
   "asia-export-lead": "read",
   "high-low-line": "read",
   "margin-debt": "read",
+  "margin-roc": "read",
   "menthorq/cta": "read",
   "menthorq/cta/share": "internal",
   "menthorq/cta/share/content": "internal",

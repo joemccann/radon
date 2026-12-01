@@ -59,20 +59,13 @@ class HardCloseHandler(BaseHandler):
 
 
 def recent_trading_day():
-    """Most recent full (16:00 ET close) session before today.
-
-    Early-close days are skipped too: ``at_close_plus(day, 10)`` probes
-    16:10 ET, which is three hours dark on a 13:00 close (the day after
-    Thanksgiving turned this red on 2026-11-28).
-    """
+    """Last full 16:00 session. The day after Thanksgiving closes at 13:00, so a 16:10 probe is already dark."""
     from utils.market_calendar import _load_early_closes, load_holidays
 
+    early = _load_early_closes()
     day = datetime.now(ET).date() - timedelta(days=1)
-    while (
-        day.weekday() >= 5
-        or day.strftime("%Y-%m-%d") in load_holidays(day.year)
-        or day.strftime("%Y-%m-%d") in _load_early_closes()
-    ):
+    while (day.weekday() >= 5 or day.strftime("%Y-%m-%d") in load_holidays(day.year)
+           or day.strftime("%Y-%m-%d") in early):
         day -= timedelta(days=1)
     return day
 

@@ -27,35 +27,14 @@ import tempfile
 from typing import Sequence
 
 SHA = re.compile(r"[0-9a-f]{40}")
-REPO = "joemccann/radon"
-
-
-@dataclass(frozen=True)
-class PullRequest:
-    number: int
-    head_sha: str
-    head_branch: str
-    base_branch: str = "main"
-    author: str = "radon-runner-bot"
-    repository: str = REPO
-    draft: bool = False
-    diff_digest: str = ""
-    base_sha: str = ""
-
-
-@dataclass(frozen=True)
-class Check:
-    name: str
-    status: str
-    conclusion: str
-    head_sha: str
-
-
-@dataclass(frozen=True)
-class ChecksSnapshot:
-    head_sha: str
-    expected_names: Sequence[str]
-    checks: Sequence[Check]
+try:
+    from .release_checks import Check, ChecksSnapshot, PullRequest, REPO, _checks_green
+except ImportError:
+    import sys as _sys
+    _dir = str(Path(__file__).resolve().parent)
+    if _dir not in _sys.path:
+        _sys.path.insert(0, _dir)
+    from release_checks import Check, ChecksSnapshot, PullRequest, REPO, _checks_green
 
 
 @dataclass(frozen=True)
@@ -325,16 +304,6 @@ class HumanMergeRequired(ValueError):
     pass
 
 
-def _checks_green(snapshot, pr, policy):
-    if snapshot.head_sha != pr.head_sha or not snapshot.checks:
-        return False
-    names = {check.name for check in snapshot.checks}
-    if not set(policy.required_checks).issubset(names) or not set(snapshot.expected_names).issubset(names):
-        return False
-    return all(check.head_sha == pr.head_sha and check.status.upper() == "COMPLETED" and (check.conclusion or "").upper() in ("SUCCESS", "SKIPPED", "NEUTRAL") for check in snapshot.checks) and all(
-        any(check.name == name and (check.conclusion or "").upper() == "SUCCESS" for check in snapshot.checks) for name in policy.required_checks)
-
-
 def _eligible(pr, policy):
     return (pr.repository == policy.repository and not pr.draft and pr.base_branch == "main"
             and pr.author in policy.authors and ".." not in pr.head_branch and "//" not in pr.head_branch
@@ -514,7 +483,12 @@ class GitHubClient:
         if check_page.get("total_count", 0) > 100:
             return ChecksSnapshot(head, self.policy.required_checks, [])
         checks = check_page["check_runs"]
-        statuses = self.api(f"repos/{REPO}/commits/{head}/status")["statuses"]
+        combined = self.api(f"repos/{REPO}/commits/{head}/status?per_page=100")
+        statuses = combined.get("statuses")
+        # Same fail-closed rule as the check-runs page: an incomplete or
+        # unaccounted combined-status page yields an empty snapshot.
+        if not isinstance(statuses, list) or combined.get("total_count") != len(statuses):
+            return ChecksSnapshot(head, self.policy.required_checks, [])
         result = [Check(c["name"], c["status"], c["conclusion"] or "", c["head_sha"]) for c in checks]
         for item in statuses:
             result.append(Check(item["context"], "COMPLETED" if item["state"] in ("success", "failure", "error") else "PENDING", "SUCCESS" if item["state"] == "success" else item["state"].upper(), head))

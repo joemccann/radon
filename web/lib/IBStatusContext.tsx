@@ -17,8 +17,6 @@ import {
   REALTIME_OPEN_TIMEOUT_MS,
 } from "./realtimeDeadline";
 
-export type ConnectionState = "connected" | "ib_offline" | "relay_offline";
-
 /** Authoritative IB auth state from FastAPI /health.ib_gateway.auth_state.
  *  Mirrors scripts/api/ib_gateway.py auth-state machine (`_derive_auth_state`
  *  plus cloud-mode `remote`: TCP alone cannot tell authenticated from
@@ -77,9 +75,6 @@ export type IBStatusState = {
   ibConnected: boolean;
   /** Timestamp when connection was lost (null = connected) */
   disconnectedSince: number | null;
-  /** Legacy three-state projection of `displayStatus` (kept for
-   *  backward-compat). New consumers should read `displayStatus`. */
-  connectionState: ConnectionState;
   /** Authoritative IB auth state from FastAPI /health. */
   authState: IBAuthState | null;
   /** Authoritative IB service state from FastAPI /health. */
@@ -145,7 +140,6 @@ const IBStatusContext = createContext<IBStatusState>({
   wsConnected: false,
   ibConnected: false,
   disconnectedSince: null,
-  connectionState: "relay_offline",
   authState: null,
   serviceState: null,
   upstreamDead: null,
@@ -198,14 +192,6 @@ export function deriveDisplayStatus(args: {
   if (relay.broker === "connected") return "connected";
   if (relay.broker === "disconnected") return "ib_offline";
   return "unhealthy";
-}
-
-/** Legacy three-state projection, derived from the same verdict as the chip
- *  so the two can never disagree. */
-export function legacyConnectionState(display: IBDisplayStatus): ConnectionState {
-  if (display === "connected" || display === "demo") return "connected";
-  if (display === "relay_offline") return "relay_offline";
-  return "ib_offline";
 }
 
 type IbHealthFields = {
@@ -291,7 +277,6 @@ export function IBStatusProvider({
           wsConnected: false,
           ibConnected: false,
           disconnectedSince: null,
-          connectionState: "connected",
           authState: null,
           serviceState: null,
           upstreamDead: null,
@@ -577,7 +562,6 @@ function IBStatusCoreProvider({
   }, []);
 
   const displayStatus = deriveDisplayStatus({ relay, authState, serviceState, upstreamDead });
-  const connectionState = legacyConnectionState(displayStatus);
   const wsConnected = relay.phase === "open";
   const ibConnected = relay.phase === "open" && relay.broker === "connected";
   const { disconnectedSince } = relay;
@@ -588,7 +572,6 @@ function IBStatusCoreProvider({
         wsConnected,
         ibConnected,
         disconnectedSince,
-        connectionState,
         authState,
         serviceState,
         upstreamDead,

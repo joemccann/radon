@@ -64,6 +64,7 @@ describe.each([
   ["high-low", "app/regime/high-low/page.tsx"],
   ["bpi", "app/regime/bpi/page.tsx"],
   ["margin", "app/regime/margin/page.tsx"],
+  ["margin-roc", "app/regime/margin-roc/page.tsx"],
   ["quant", "app/regime/quant/page.tsx"],
   ["exports", "app/regime/exports/page.tsx"],
   ["straddle", "app/regime/straddle/page.tsx"],
@@ -144,6 +145,9 @@ vi.mock("../components/AsiaExportLeadPanel", () => ({
 }));
 vi.mock("../components/MarginDebtPanel", () => ({
   default: () => <div data-testid="margin-panel-stub" />,
+}));
+vi.mock("../components/MarginRocPanel", () => ({
+  default: () => <div data-testid="margin-roc-panel-stub" />,
 }));
 vi.mock("../components/QuantPanel", () => ({
   default: () => <div data-testid="quant-panel-stub" />,
@@ -360,6 +364,20 @@ describe("RegimePanel — tab is URL-driven", () => {
     const { container } = render(<RegimePanel prices={{}} />);
     within(container).getByRole("button", { name: /^BULLISH %$/ }).click();
     expect(pushSpy).toHaveBeenCalledWith("/regime/bpi");
+  });
+
+  it("renders the margin ROC panel when pathname is /regime/margin-roc", async () => {
+    mockedPathname = "/regime/margin-roc";
+    const { container } = render(<RegimePanel prices={{}} />);
+    expect(await within(container).findByTestId("margin-roc-panel-stub")).toBeTruthy();
+    expect(within(container).queryByTestId("margin-panel-stub")).toBeNull();
+  });
+
+  it("clicking MARGIN ROC tab pushes /regime/margin-roc", () => {
+    mockedPathname = "/regime/cri";
+    const { container } = render(<RegimePanel prices={{}} />);
+    within(container).getByRole("button", { name: /^MARGIN ROC$/ }).click();
+    expect(pushSpy).toHaveBeenCalledWith("/regime/margin-roc");
   });
 
   it("renders the Margin panel when pathname is /regime/margin", async () => {

@@ -1151,6 +1151,8 @@ export default function OptionsChainTab({
   // Fetch expirations on mount
   useEffect(() => {
     let cancelled = false;
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 15_000);
     initialFocusAppliedRef.current = false;
     appliedLegsParamRef.current = null;
     setPrefillLabel(null);
@@ -1160,6 +1162,7 @@ export default function OptionsChainTab({
 
     fetch(`/api/options/expirations?symbol=${encodeURIComponent(ticker)}`, {
       cache: "no-store",
+      signal: controller.signal,
     })
       .then((res) => res.json())
       .then((data) => {
@@ -1178,9 +1181,16 @@ export default function OptionsChainTab({
           setError("Failed to fetch expirations");
           setLoadingExpiries(false);
         }
+      })
+      .finally(() => {
+        clearTimeout(timeoutId);
       });
 
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+      clearTimeout(timeoutId);
+      controller.abort();
+    };
   }, [ticker]);
 
   useEffect(() => {
@@ -1304,10 +1314,13 @@ export default function OptionsChainTab({
     }
 
     let cancelled = false;
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 15_000);
     setLoadingStrikes(true);
 
     fetch(`/api/options/chain?symbol=${encodeURIComponent(ticker)}&expiry=${selectedExpiry}`, {
       cache: "no-store",
+      signal: controller.signal,
     })
       .then((res) => res.json())
       .then((data) => {
@@ -1327,9 +1340,16 @@ export default function OptionsChainTab({
           setError("Failed to fetch strikes");
           setLoadingStrikes(false);
         }
+      })
+      .finally(() => {
+        clearTimeout(timeoutId);
       });
 
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+      clearTimeout(timeoutId);
+      controller.abort();
+    };
     // getCachedStrikes and cacheStrikes are stable refs — omit from deps
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ticker, selectedExpiry]);
