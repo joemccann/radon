@@ -1,12 +1,12 @@
 {
-  "generated_at": "2026-11-27T10:00:08Z",
-  "node_count": 4396,
-  "edge_count": 8950,
+  "generated_at": "2026-11-30T10:00:08Z",
+  "node_count": 4424,
+  "edge_count": 8997,
   "areas": {
-    "web": 2427,
+    "web": 2435,
     "site": 134,
-    "scripts": 1616,
-    "cloud": 176,
+    "scripts": 1634,
+    "cloud": 178,
     "lib": 25,
     "tests": 15,
     "tools": 3
@@ -20,7 +20,7 @@
     {
       "id": "web/components",
       "area": "web",
-      "count": 279
+      "count": 280
     },
     {
       "id": "web/e2e",
@@ -40,7 +40,7 @@
     {
       "id": "web/lib",
       "area": "web",
-      "count": 460
+      "count": 463
     },
     {
       "id": "web/public",
@@ -60,7 +60,7 @@
     {
       "id": "web/tests",
       "area": "web",
-      "count": 1179
+      "count": 1183
     },
     {
       "id": "site/app",
@@ -100,7 +100,7 @@
     {
       "id": "scripts",
       "area": "scripts",
-      "count": 191
+      "count": 193
     },
     {
       "id": "scripts/ai_cycle",
@@ -140,7 +140,7 @@
     {
       "id": "scripts/db",
       "area": "scripts",
-      "count": 17
+      "count": 18
     },
     {
       "id": "scripts/deps",
@@ -195,7 +195,7 @@
     {
       "id": "scripts/model_gateway",
       "area": "scripts",
-      "count": 23
+      "count": 25
     },
     {
       "id": "scripts/monitor_daemon",
@@ -220,7 +220,7 @@
     {
       "id": "scripts/research",
       "area": "scripts",
-      "count": 30
+      "count": 33
     },
     {
       "id": "scripts/runner",
@@ -240,7 +240,7 @@
     {
       "id": "scripts/tests",
       "area": "scripts",
-      "count": 881
+      "count": 891
     },
     {
       "id": "scripts/trade_blotter",
@@ -285,7 +285,7 @@
     {
       "id": "cloud/tests",
       "area": "cloud",
-      "count": 151
+      "count": 153
     },
     {
       "id": "lib/tools",
@@ -317,7 +317,7 @@
     {
       "id": "web/lib/types.ts",
       "area": "web",
-      "in": 309,
+      "in": 310,
       "out": 1,
       "test": false
     },
@@ -331,15 +331,8 @@
     {
       "id": "web/lib/apiContracts.ts",
       "area": "web",
-      "in": 134,
+      "in": 135,
       "out": 0,
-      "test": false
-    },
-    {
-      "id": "web/components/WorkspaceSections.tsx",
-      "area": "web",
-      "in": 28,
-      "out": 88,
       "test": false
     },
     {
@@ -347,6 +340,13 @@
       "area": "scripts",
       "in": 114,
       "out": 0,
+      "test": false
+    },
+    {
+      "id": "web/components/WorkspaceSections.tsx",
+      "area": "web",
+      "in": 27,
+      "out": 87,
       "test": false
     },
     {
@@ -380,7 +380,7 @@
     {
       "id": "web/lib/radonApi.ts",
       "area": "web",
-      "in": 101,
+      "in": 103,
       "out": 1,
       "test": false
     },
@@ -409,14 +409,14 @@
       "id": "scripts/api/server.py",
       "area": "scripts",
       "in": 53,
-      "out": 21,
+      "out": 22,
       "test": false
     },
     {
       "id": "scripts/db/hrana_http.py",
       "area": "scripts",
       "in": 68,
-      "out": 4,
+      "out": 5,
       "test": false
     },
     {
@@ -450,7 +450,7 @@
     {
       "id": "web/lib/db.ts",
       "area": "web",
-      "in": 62,
+      "in": 61,
       "out": 2,
       "test": false
     },
@@ -581,17 +581,17 @@
       "test": false
     },
     {
-      "id": "web/components/RegimeStrip.tsx",
-      "area": "web",
-      "in": 40,
+      "id": "scripts/utils/market_calendar.py",
+      "area": "scripts",
+      "in": 41,
       "out": 0,
       "test": false
     },
     {
-      "id": "web/lib/TickerDetailContext.tsx",
+      "id": "web/lib/OrderActionsContext.tsx",
       "area": "web",
-      "in": 38,
-      "out": 2,
+      "in": 36,
+      "out": 5,
       "test": false
     }
   ],
