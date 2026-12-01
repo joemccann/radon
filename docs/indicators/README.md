@@ -31,6 +31,7 @@ A Next indicator route reads Turso through `dbFirstRead`, then the last good in-
 | imbalance | `/regime/imbalance` | `imbalance` | [imbalance.md](imbalance.md) (TradingView USI trade-count ASK-BID; timer 18:25 ET) |
 | hyad | `/regime/hyad` | `hy-ad` | [hyad.md](hyad.md) (SPX history uses stored Cboe closes for dates absent from credit history) |
 | hhlev | `/regime/hhlev` | `hhlev` | [hhlev.md](hhlev.md) |
+| margin-roc | `/regime/margin-roc` | reads `margin-debt` | [margin-roc.md](margin-roc.md) (no new timer; 15-month rate of change of the existing FINRA debit-balance snapshot) |
 | vixts | `/regime/vixts` | `vixts` | [vixts.md](vixts.md); provisional current-session row every 5 minutes in ET trading hours |
 | vix-pc | `/regime/vix-pc` | `vix-pc` | [vix-pc.md](vix-pc.md) (migration `0097_vix_pc.sql` is version 97); 5-minute refresh in ET trading hours |
 | high-low | `/regime/high-low` | `high-low-line` | [high-low.md](high-low.md); operator-only common-stock breadth, Daily/Weekly StochRSI and SAR. The spec is the only procedure and cites no path outside this repo. |
