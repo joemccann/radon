@@ -497,3 +497,6 @@ public-share-preview-limit.spec.ts
 # REVIEWED 2026-11-18 iv-spread-tab.spec.ts - Freshness-rail case moved to the intraday 5-minute ET cadence (11:02 ET -> 3m 00s, current, fill 40.00, figures from computeFreshnessRail); 4/4 passed locally against next dev with route mocks. Held-out membership unchanged.
 
 # REVIEWED 2026-11-19 ivrank-tab.spec.ts - T-595: rail at 17:00 ET now due/100.00 after the 16:55 ET tick. Pinned by computeFreshnessRail(IV_RANK_REFRESH) in freshness-rail.test.ts (red on 95.14/behind, green on due/100.00). No Playwright browser here; held out of e2e-financial-smoke, left to PR CI.
+
+# REVIEWED 2026-12-01 margin-roc-tab.spec.ts - 1/1 passed locally against next dev with the FINRA tail mocked (October +41.6%, September labeled Crossed below 48%, both zone labels, stroked path). Screenshot captured. Held out like margin-debt-tab; not preflighted on next start.
+margin-roc-tab.spec.ts
