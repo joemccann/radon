@@ -3409,3 +3409,70 @@ expected save clears 15s and not 10% of the 417s mixed p50. Status
 (3 failed: template `<no value>` still missed a JSON label) then green
 (6 passed). Related reuse, stage, and install tests 46 passed. Full
 suites, Vitest, Docker builds, and workflow lint are left to PR CI.
+
+## CIP-040 - reuse clients from a stored payload hash after donor prune (2026-11-29) - VALIDATING
+
+CIP-039 reads `radon.model-clients.payload-sha256` from default image
+inspect JSON. Four successful main deploys after that merge still printed
+`model clients staged from exact CI image`. The gap from "exact release
+image set already local" to that line is the export:
+
+| Run | Deploy job | Staging gap |
+|---|---|---|
+| [46103923321](https://github.com/joemccann/radon/actions/runs/46103923321) | 151s (job 140853166344) | 18.5s |
+| [46101745659](https://github.com/joemccann/radon/actions/runs/46101745659) | 130s | 18.5s |
+| [46101115277](https://github.com/joemccann/radon/actions/runs/46101115277) | 155s | 19.3s |
+| [46099802029](https://github.com/joemccann/radon/actions/runs/46099802029) | 159s (job 140840212416) | 19.0s |
+
+Those gateway builds used the same payload hash
+`3f3f55460fb82516a1576d0fac60859a55940646c89029bc39776904ef394567`.
+Prepull prune removes donor SHA tags while the client receipts remain.
+CIP-039 only compares labels by inspecting the donor image, so a pruned
+tag is a miss and export still runs. Receipts recorded `image_id` only.
+`_verify_linux_release` rejected any other extra key.
+
+Comparable warm mixed clocks, most recent ten successful deploys excluding
+queue-saturated [46097380725](https://github.com/joemccann/radon/actions/runs/46097380725)
+(clock 782s; first-job queue was 16s and `pytest (scripts-rs)` ended at
+447s): 312, 335, 358, 368, 385, 410, 415, 437, 506, 526. p50 398s, p95 517s.
+Run IDs: 46099243781, 46101745659, 46099802029, 46103923321, 46093432055,
+46091788653, 46101115277, 46098550012, 46090938858, 46096104017. Queue on
+these runs is 1-3s and is not part of the gain. 10% of 398s is 40s. Cutting
+the export is about 18s, which clears 15s and not 10%.
+
+**Change.** Export writes the inspected payload label onto the Linux receipt
+(`install_from_tar(..., payload_sha256=)` from `_optional_payload_label`
+only). When the donor tag is gone, reuse matches that stored hash to the
+requested image's JSON label and clones. A present donor image stays
+authoritative: a missing or different live label does not fall back to the
+receipt. A missing, malformed, or unequal hash still exports. Exact SHA
+admission, clone digest checks, the 40-second stability window, rollback,
+and health checks stay. No `needs` edge and no test inventory change.
+`model_clients.py` is control-plane, so sync installs it before
+`stage-model-clients`. The merge deploy still exports (old receipts lack
+the field) and writes it. Later same-payload deploys are the after-sample.
+
+**Safety and revert trigger.** Fail closed to export. Revert if a reused
+receipt hash does not match an export of a payload-identical image, if a
+missing or malformed label reuses, if a present donor with a different live
+label reuses from the receipt, or if five post-merge deploys that already
+have a stored payload hash and an unchanged payload still print
+`staged from exact CI image`.
+
+| Job | Before | After | % change |
+|---|---|---|---|
+| Deploy to VPS | 151s | pending | TBD until 5 samples |
+
+Before is the deploy job wall on run 46103923321 (job 140853166344).
+Acceptance remains five comparable warm mixed deploys before and five after
+the first receipt that stores the field: same-class p50 at least 10% and
+15s faster; p95 no worse than 5% or 15s; cold p50 no worse than 10%;
+runner minutes no more than 20% higher. The expected save clears 15s and
+not 10% of the 398s mixed p50. Runner minutes fall with the shorter deploy.
+Status `VALIDATING`.
+
+**Verification.** `cloud/tests/test_cip040_payload_receipt_reuse.py` was red
+(pruned donor still missed; `payload_sha256` was an unexpected keyword)
+then green. Related reuse, stage, install, recovery, and dedupe tests
+80 passed. Full suites, Vitest, Docker builds, and workflow lint are left
+to PR CI.
