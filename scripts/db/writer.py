@@ -1012,23 +1012,53 @@ ON CONFLICT(date) DO UPDATE SET
 def upsert_margin_debt_rows(rows: list[dict[str, Any]], recorded_at: Optional[str] = None) -> None:
     """Margin Debt indicator — one row per calendar month, idempotent on date.
 
+    Chunked multi-row INSERTs (Hrana I/O bounding): a changed FINRA file
+    passes the full spliced series (~809 months). One execute per month is
+    one HTTP round-trip per row. SQLite refuses to UPSERT one conflict
+    target twice inside a single INSERT, so a duplicate month keeps the
+    last row, matching the old per-row loop.
+
     Rows carry the RAW published level ($ millions) plus a source tag
     ('nyse_legacy' | 'finra'); display splice-adjustment stays out of the DB.
     """
+    if not rows:
+        return
+    # Last row wins, and the key stays in first-seen order. A later duplicate
+    # must not appear twice in one INSERT.
+    deduped: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        deduped[str(row["date"])] = row
+    ordered = list(deduped.values())
     stamp = recorded_at or _now_iso()
     db = get_db()
-    for row in rows:
+    placeholder = "(?, ?, ?, ?, ?, ?, ?)"
+    for start in range(0, len(ordered), _PRICE_HISTORY_INSERT_CHUNK_ROWS):
+        chunk = ordered[start:start + _PRICE_HISTORY_INSERT_CHUNK_ROWS]
+        params: list[Any] = []
+        for row in chunk:
+            params.extend(
+                (
+                    row["date"],
+                    float(row["level"]),
+                    row.get("level_yoy_pct"),
+                    row.get("free_credit_cash"),
+                    row.get("free_credit_margin"),
+                    row["source"],
+                    stamp,
+                )
+            )
         db.execute(
-            MARGIN_DEBT_UPSERT_SQL,
-            (
-                row["date"],
-                float(row["level"]),
-                row.get("level_yoy_pct"),
-                row.get("free_credit_cash"),
-                row.get("free_credit_margin"),
-                row["source"],
-                stamp,
-            ),
+            "INSERT INTO margin_debt_history "
+            "(date, level, level_yoy_pct, free_credit_cash, free_credit_margin, source, recorded_at) "
+            f"VALUES {', '.join(placeholder for _ in chunk)} "
+            "ON CONFLICT(date) DO UPDATE SET "
+            "level = excluded.level, "
+            "level_yoy_pct = excluded.level_yoy_pct, "
+            "free_credit_cash = excluded.free_credit_cash, "
+            "free_credit_margin = excluded.free_credit_margin, "
+            "source = excluded.source, "
+            "recorded_at = excluded.recorded_at",
+            tuple(params),
         )
     db.commit()
 
