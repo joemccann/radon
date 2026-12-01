@@ -101,15 +101,19 @@ label is reused (the hash of `docker/app/Dockerfile.python`, the vendor-clis
 and chart-runtime locks, and the exported `model_gateway` helpers). The
 label is read from default `image inspect` JSON (`Config.Labels`, else
 top-level `Labels`); a Go-template `index .Config.Labels` read is not used,
-because podman prints `<no value>` for a label that JSON carries. It
+because podman prints `<no value>` for a label that JSON carries. When prune
+has removed that donor tag, the same match uses the payload hash stored on
+the donor receipt at export. A present donor image does not fall back to
+the receipt. It
 hardlinks those bytes, rewrites only the release SHA, re-checks every hash,
 and activates the Linux selector. It does not move the Darwin selector; that
 still happens at commit. A tree that already exists for the deploying SHA is
 not proof, because the registry tag can move. A missing tag, a different
-image id without a matching payload label, a missing or malformed label, a
-corrupt donor, or an inspect failure exports from the image as before.
-A successful export records the image id on the new receipt so the next
-identical image does not need the donor tag.
+image id without a matching payload label or stored hash, a missing or
+malformed label, a corrupt donor, or an inspect failure exports from the
+image as before. A successful export records the image id and, when the
+image carries a valid payload label, that label on the new receipt so the
+next identical payload does not need the donor tag.
 
 Gateway-era recovery verifies and reuses the already-installed exact Linux
 executables/helpers and Darwin bundle using immutable receipts and hashes. It
