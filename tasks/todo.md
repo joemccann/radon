@@ -19,6 +19,16 @@ FINRA workbook Last-Modified Fri, 13 Nov 2026. Sep 2026 is 1,480,054 / 1,007,961
 
 The toast was the client hiding every failure, and the usual failure was admission: a Morgan Stanley card with more than 4 charts never reached the model. Vision and Humanizer failures on the charts that did fit took the same path.
 
+# Architecture entropy (2026-11-28)
+
+- [x] T1 depends_on: [] One catalog store. App job no longer copies frontier selection.
+- [x] T2 depends_on: [T1] One knowledge query policy. Two transports, one decision.
+- [x] T3 depends_on: [T2] One JSON-object cache reader. Checksum writers stay put.
+- [x] T4 depends_on: [T3] Half-day clocks stay in PENDING_CONFIRMATION.md. Not changed.
+
+## Review
+
+Catalog selectors and the Turso/JSON store now live in the gateway module. The app job writes that store after `refresh-catalog`. The knowledge query decision lives in `embed_rules`; each transport only binds `embed_query`. Scanner cache reads share `read_json_dict`.
 # Architecture entropy, payload rows (2026-11-28)
 
 - [x] T1 depends_on: [] One UW row list. Scanners and catalyst jobs bind it.
