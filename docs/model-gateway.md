@@ -6,7 +6,7 @@ All Radon inference goes through `scripts/model_gateway`. App processes keep the
 
 Python app callers use `clients.model_ladder` for text/vision JSON and its local acceptance callback. A rejected result resumes a single-use service continuation under the original deadline. Node pipeline callers use `scripts/model_gateway/client.js`; Next.js uses `web/lib/llm/provider.ts` through the authenticated FastAPI `/model-gateway` bridge, adding a 6s HTTP transport grace above `timeoutMs` (exceeding FastAPI's +5s allowance) so coded `504` deadlines return before Next.js aborts the socket. That bridge runs on its own two-thread pool and returns 503 `saturated` when both workers are busy, so a chat or forecast cannot occupy the default executor that order preflight and the working-order read share (R-747). New consumers use these same adapters.
 
-Fixed operations cover normalized chat with tools/images, JSON, vision extraction, explicit 384/2048-dimensional embedding spaces, OCR, X search, Chronos forecasting, and Clairic dates. Inputs cannot supply upstream URLs, headers, credentials, paths, or arbitrary commands. Existing publication, Humanizer, portfolio, source, trading and provider pacing rules remain in their owning pipelines.
+Fixed operations cover normalized chat with tools/images, JSON, vision extraction, explicit 384/2048-dimensional embedding spaces, OCR, X search, Chronos forecasting, and Clairic dates. Which knowledge vector a query uses (`embed_rules.py`) and the model-catalog store (`_catalog_backend.py`) live in this package. App jobs bind a transport or call the management socket. They do not keep a second copy of those rules. Inputs cannot supply upstream URLs, headers, credentials, paths, or arbitrary commands. Existing publication, Humanizer, portfolio, source, trading and provider pacing rules remain in their owning pipelines.
 
 The default text/JSON order starts with Antigravity. Requests needing images or native tools use compatible providers. Native Messages, Responses and Chat Completions preserve their original schemas, including custom tool grammars, and use only providers supporting that protocol. A response must reach a verified terminal state before delivery. Unsupported capability is an error; schemas and images are never silently discarded. Image inputs are opened with only the Pillow decoder for their declared media type (`scripts/model_gateway/media.py`), so a payload in any other format, including container formats that decode an embedded image inside `Image.open`, is refused before the pixel bound runs. The loopback bridge forwards only the request body, so native Claude requests get the pinned client's beta list from the gateway. Auto-mode body fields add their own betas: `thinking.display: "updates"` and `safeguards` (`native._claude_field_betas`). Without those betas, Claude Security sessions with `--permission-mode auto --verbose` get a 400.
 
@@ -101,15 +101,19 @@ label is reused (the hash of `docker/app/Dockerfile.python`, the vendor-clis
 and chart-runtime locks, and the exported `model_gateway` helpers). The
 label is read from default `image inspect` JSON (`Config.Labels`, else
 top-level `Labels`); a Go-template `index .Config.Labels` read is not used,
-because podman prints `<no value>` for a label that JSON carries. It
+because podman prints `<no value>` for a label that JSON carries. When prune
+has removed that donor tag, the same match uses the payload hash stored on
+the donor receipt at export. A present donor image does not fall back to
+the receipt. It
 hardlinks those bytes, rewrites only the release SHA, re-checks every hash,
 and activates the Linux selector. It does not move the Darwin selector; that
 still happens at commit. A tree that already exists for the deploying SHA is
 not proof, because the registry tag can move. A missing tag, a different
-image id without a matching payload label, a missing or malformed label, a
-corrupt donor, or an inspect failure exports from the image as before.
-A successful export records the image id on the new receipt so the next
-identical image does not need the donor tag.
+image id without a matching payload label or stored hash, a missing or
+malformed label, a corrupt donor, or an inspect failure exports from the
+image as before. A successful export records the image id and, when the
+image carries a valid payload label, that label on the new receipt so the
+next identical payload does not need the donor tag.
 
 Gateway-era recovery verifies and reuses the already-installed exact Linux
 executables/helpers and Darwin bundle using immutable receipts and hashes. It

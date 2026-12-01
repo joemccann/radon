@@ -7,7 +7,7 @@
  */
 import React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -89,5 +89,65 @@ describe("chain expirations loading", () => {
     const host = loader.parentElement;
     expect(host?.classList.contains("chain-expiry-loading")).toBe(true);
     expect(host?.getAttribute("style")).toBeNull();
+  });
+});
+
+function hangUntilAbort(init?: RequestInit): Promise<Response> {
+  return new Promise((_resolve, reject) => {
+    const signal = init?.signal;
+    const fail = () => reject(new DOMException("The operation was aborted.", "AbortError"));
+    if (!signal) return;
+    if (signal.aborted) fail();
+    else signal.addEventListener("abort", fail, { once: true });
+  });
+}
+
+describe("chain fetches leave loading when the response never arrives", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("clears the expiration loader 15s after a hung /api/options/expirations fetch", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("fetch", vi.fn((_url: string, init?: RequestInit) => hangUntilAbort(init)));
+    render(
+      <TickerDetailProvider>
+        <OptionsChainTab ticker="GOOGL" prices={{ GOOGL: quote() }} tickerPriceData={quote()} />
+      </TickerDetailProvider>,
+    );
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.getByRole("status", { name: "Loading expirations" })).toBeTruthy();
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+
+    expect(screen.queryByRole("status", { name: "Loading expirations" })).toBeNull();
+    expect(screen.getByRole("alert").textContent).toContain("Unable to connect");
+  });
+
+  it("clears the strike loader 15s after a hung /api/options/chain fetch", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("fetch", vi.fn((url: string, init?: RequestInit) => {
+      if (String(url).includes("/api/options/expirations")) {
+        return Promise.resolve(new Response(JSON.stringify({ expirations: ["20261218"] }), {
+          headers: { "content-type": "application/json" },
+        }));
+      }
+      return hangUntilAbort(init);
+    }));
+    render(
+      <TickerDetailProvider>
+        <OptionsChainTab ticker="GOOGL" prices={{ GOOGL: quote() }} tickerPriceData={quote()} />
+      </TickerDetailProvider>,
+    );
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(screen.getAllByRole("status", { name: "Loading chain" }).length).toBeGreaterThan(0);
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+
+    expect(screen.queryAllByRole("status", { name: "Loading chain" })).toEqual([]);
+    expect(screen.getByRole("alert").textContent).toContain("Unable to connect");
   });
 });

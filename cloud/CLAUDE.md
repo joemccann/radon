@@ -110,7 +110,10 @@ carry the same `radon.model-clients.payload-sha256` label, promotion
 hardlinks those verified bytes instead of exporting. The label is read
 from default `image inspect` JSON (`Config.Labels`, else top-level
 `Labels`). Podman's Go template `index .Config.Labels` prints `<no value>`
-for a label the JSON carries, so that template is not a donor. A miss, a missing label
+for a label the JSON carries, so that template is not a donor. When prune
+has removed the donor SHA tag, a verified receipt that stored that same
+label at export is also a donor. A present donor image stays authoritative:
+a missing or different live label does not fall back to the receipt. A miss, a missing label
 or a corrupt donor exports. It does not execute host installers, provider
 login, or image tools as root. The `current` selector retains its prior value
 on failed validation.
@@ -1086,10 +1089,14 @@ verified Linux receipt that recorded that image id, or both images carry the
 same `radon.model-clients.payload-sha256` label, promotion copies those
 immutable bytes, rewrites only the release SHA, re-checks every receipt hash,
 and does not start the export container. That label comes from default
-`image inspect` JSON, not a Go template. A missing tag, a different image id
-without a matching payload label, a missing label, or a receipt mismatch
-exports exactly as before. Export writes the image id onto the new receipt so
-the next identical image can reuse without the donor tag. The payload label
+`image inspect` JSON, not a Go template. If the donor SHA tag is gone, the
+same match uses the payload hash stored on the donor receipt at export.
+A present donor image does not fall back to that receipt. A missing tag, a
+different image id without a matching payload label or stored hash, a missing
+label, or a receipt mismatch exports exactly as before. Export writes the
+image id and, when the image carries a valid payload label, that label onto
+the new receipt so the next identical payload can reuse without the donor tag.
+The payload label
 hashes `docker/app/Dockerfile.python` too, so a base-image digest bump (the
 exported `node` comes from it) never reuses old clients. The root-owned `model_clients.py`
 installer admits bounded safe archive members, verifies pinned package metadata
