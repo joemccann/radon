@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import { createRequire } from "node:module";
+import { buildMarginRocPayload } from "../lib/marginRoc";
 import { CalmStreakFixture, CorFixture, CreditSpreadFixture, CreditVixFixture, CurveFixture, DivyieldFixture, HhlevFixture, HyadFixture, IeiHygFixture, IvSpreadFixture, IvrankFixture, MaRatioFixture, MarginDebtFixture, RsiOversoldFixture, Skew2dFixture, SkewFixture, MsrFixture, StraddleFixture, StreaksFixture, VixcorFixture, VixPcFixture, VixtsFixture } from "./clear-indicator-fixtures";
 import { AtsFixture, BreadthFixture, CotFixture, ShortFixture } from "./clear-positioning-fixtures";
 import { CtaFixture, DiscoverFixture, GarchFixture, JournalFixture, LeapFixture, PreferencesFixture, VolConeFixture } from "./clear-workspace-fixtures";
@@ -54,6 +55,16 @@ const fixtures: Record<string, unknown> = {
   "/api/straddle": StraddleFixture(),
   "/api/msr": MsrFixture(),
   "/api/margin-debt": MarginDebtFixture(),
+  "/api/margin-roc": buildMarginRocPayload({
+    scan_time: CLEAR_FIXTURE_TIME,
+    source_last_modified: "Tue, 16 Jun 2026 14:52:10 GMT",
+    series: Array.from({ length: 20 }, (_, i) => ({
+      date: `${2024 + Math.floor((i + 5) / 12)}-${String(((i + 5) % 12) + 1).padStart(2, "0")}`,
+      level: 800_000 + i * 20_000,
+      source: "finra" as const,
+      spx_close: 5000 + i * 40,
+    })),
+  }, now),
   "/api/ivrank": IvrankFixture(),
   "/api/iv-spread": IvSpreadFixture(),
   "/api/vix-pc": VixPcFixture(),
