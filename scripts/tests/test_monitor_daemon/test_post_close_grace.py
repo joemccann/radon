@@ -149,6 +149,20 @@ def at_close_plus(day, minutes):
     return close + timedelta(minutes=minutes)
 
 
+class TestWindowRelativeDates:
+    def test_recent_trading_day_is_a_full_session(self):
+        """The probe day must have closed at 16:00 — never a weekend, holiday
+        or early-close day — or the close+10 assertions rot on the calendar."""
+        from utils.market_calendar import _load_early_closes, load_holidays, market_state
+
+        day = recent_trading_day()
+        iso = day.strftime("%Y-%m-%d")
+        assert day.weekday() < 5
+        assert iso not in load_holidays(day.year)
+        assert iso not in _load_early_closes()
+        assert market_state(at_close_plus(day, -1))["state"] == "open"
+
+
 class TestPostCloseGraceGate:
     def test_grace_handler_runs_at_close_plus_10_on_trading_day(self):
         """(a) journal_sync-style handler still cycles 10 min after the close."""
