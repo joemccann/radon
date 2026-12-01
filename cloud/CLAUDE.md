@@ -1091,9 +1091,11 @@ immutable bytes, rewrites only the release SHA, re-checks every receipt hash,
 and does not start the export container. That label comes from default
 `image inspect` JSON, not a Go template. If the donor SHA tag is gone, the
 same match uses the payload hash stored on the donor receipt at export.
-A present donor image does not fall back to that receipt. A missing tag, a
-different image id without a matching payload label or stored hash, a missing
-label, or a receipt mismatch exports exactly as before. Export writes the
+A present donor image does not fall back to that receipt. A different image
+id without a matching payload label or stored hash, a missing or malformed
+label on a donor image that is still present, or a receipt mismatch exports
+exactly as before. A donor tag that inspect cannot see is the prune case
+above, not this miss. Export writes the
 image id and, when the image carries a valid payload label, that label onto
 the new receipt so the next identical payload can reuse without the donor tag.
 The payload label

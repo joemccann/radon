@@ -245,18 +245,44 @@ def write_partition_atomic(path: Path, data: bytes) -> None:
     os.replace(tmp, path)
 
 
-def upload_partition(path: Path, key: str, cfg: dict[str, str]) -> None:
-    """Upload one partition file to S3-compatible storage (lazy boto3)."""
+def _s3_client(cfg: dict[str, str]):
     import boto3  # lazy: unit tests and disk-only runs never import it
 
-    client = boto3.client(
+    return boto3.client(
         "s3",
         endpoint_url=cfg["endpoint_url"],
         aws_access_key_id=cfg["access_key"],
         aws_secret_access_key=cfg["secret_key"],
         region_name=cfg["region"],
     )
-    client.upload_file(str(path), cfg["bucket"], key)
+
+
+def upload_partition(path: Path, key: str, cfg: dict[str, str]) -> None:
+    """Upload one partition file to S3-compatible storage (lazy boto3)."""
+    _s3_client(cfg).upload_file(str(path), cfg["bucket"], key)
+
+
+def download_partition(path: Path, key: str, cfg: dict[str, str]) -> bool:
+    """Fetch the remote partition object into ``path``.
+
+    Returns ``False`` when the key does not exist (a fresh month). Any other
+    failure raises: the remote object may be the only copy of rows already
+    pruned from Turso, so a partition that cannot be read is never overwritten.
+    """
+    from botocore.exceptions import ClientError
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".remote")
+    try:
+        _s3_client(cfg).download_file(cfg["bucket"], key, str(tmp))
+    except ClientError as exc:
+        tmp.unlink(missing_ok=True)
+        code = str(exc.response.get("Error", {}).get("Code", ""))
+        if code in {"404", "NoSuchKey", "NotFound"}:
+            return False
+        raise
+    os.replace(tmp, path)
+    return True
 
 
 # service_health heartbeat — bounded stdlib libSQL HTTP pipeline (no libsql)
@@ -465,18 +491,30 @@ def _missing_partition_keys(path: Path, wanted: set[str]) -> set[str]:
     return missing
 
 
+def _partition_key(month: str, s3_cfg: dict[str, str]) -> str:
+    return s3_cfg["prefix"].lstrip("/") + f"{month}.jsonl.gz"
+
+
 def _write_and_verify_chunk(
     archive_dir: Path,
     month: str,
     chunk: list[tuple[str, str]],
+    s3_cfg: dict[str, str] | None = None,
 ) -> Path:
     """Merge ``chunk`` into the month partition and verify keys on disk.
 
     Returns the partition path. Upload is deferred until the month is fully
     flushed so B2 receives the complete merge (not a partial mid-month chunk).
     The merge streams the existing gzip partition; it does not load it.
+
+    A month whose local partition is absent is seeded from the remote object
+    first: the host-local archive directory is ephemeral across deploys, and
+    the earlier rows of that month are already deleted from Turso, so a merge
+    into an empty file would upload a partial month over the only full copy.
     """
     path = archive_dir / f"{month}.jsonl.gz"
+    if s3_cfg is not None and not path.exists():
+        download_partition(path, _partition_key(month, s3_cfg), s3_cfg)
     merge_chunk_into_partition(path, chunk)
     missing = _missing_partition_keys(path, {ta for ta, _ in chunk})
     if missing:
@@ -492,8 +530,7 @@ def _upload_month(
     s3_cfg: dict[str, str],
 ) -> None:
     path = archive_dir / f"{month}.jsonl.gz"
-    key = s3_cfg["prefix"].lstrip("/") + f"{month}.jsonl.gz"
-    upload_partition(path, key, s3_cfg)
+    upload_partition(path, _partition_key(month, s3_cfg), s3_cfg)
 
 
 def run_archive(
@@ -549,7 +586,7 @@ def run_archive(
             if s3_cfg is not None:
                 _upload_month(archive_dir, prev_month, s3_cfg)
                 uploaded += 1
-        _write_and_verify_chunk(archive_dir, month, chunk)
+        _write_and_verify_chunk(archive_dir, month, chunk, s3_cfg)
         archived += len(chunk)
         if month not in months_seen:
             months_seen.add(month)
