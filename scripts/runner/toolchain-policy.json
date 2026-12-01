@@ -1,5 +1,5 @@
 {
-  "deepsec": "2.3.8",
+  "deepsec": "2.3.16",
   "codex": "0.162.1",
   "smoke_model": "gpt-6.1-sol",
   "desktop_casks": {
