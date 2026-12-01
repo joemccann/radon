@@ -1,12 +1,12 @@
 {
-  "generated_at": "2026-11-30T10:00:08Z",
-  "node_count": 4424,
-  "edge_count": 8997,
+  "generated_at": "2026-12-01T10:00:09Z",
+  "node_count": 4452,
+  "edge_count": 9052,
   "areas": {
-    "web": 2435,
+    "web": 2444,
     "site": 134,
-    "scripts": 1634,
-    "cloud": 178,
+    "scripts": 1652,
+    "cloud": 179,
     "lib": 25,
     "tests": 15,
     "tools": 3
@@ -15,17 +15,17 @@
     {
       "id": "web/app",
       "area": "web",
-      "count": 243
+      "count": 245
     },
     {
       "id": "web/components",
       "area": "web",
-      "count": 280
+      "count": 281
     },
     {
       "id": "web/e2e",
       "area": "web",
-      "count": 244
+      "count": 245
     },
     {
       "id": "web/e2e-setup-gate",
@@ -40,7 +40,7 @@
     {
       "id": "web/lib",
       "area": "web",
-      "count": 463
+      "count": 465
     },
     {
       "id": "web/public",
@@ -60,7 +60,7 @@
     {
       "id": "web/tests",
       "area": "web",
-      "count": 1183
+      "count": 1186
     },
     {
       "id": "site/app",
@@ -100,7 +100,7 @@
     {
       "id": "scripts",
       "area": "scripts",
-      "count": 193
+      "count": 194
     },
     {
       "id": "scripts/ai_cycle",
@@ -115,7 +115,7 @@
     {
       "id": "scripts/api",
       "area": "scripts",
-      "count": 158
+      "count": 159
     },
     {
       "id": "scripts/backtest",
@@ -195,7 +195,7 @@
     {
       "id": "scripts/model_gateway",
       "area": "scripts",
-      "count": 25
+      "count": 26
     },
     {
       "id": "scripts/monitor_daemon",
@@ -240,7 +240,7 @@
     {
       "id": "scripts/tests",
       "area": "scripts",
-      "count": 891
+      "count": 902
     },
     {
       "id": "scripts/trade_blotter",
@@ -250,7 +250,7 @@
     {
       "id": "scripts/utils",
       "area": "scripts",
-      "count": 45
+      "count": 49
     },
     {
       "id": "scripts/uw_stream",
@@ -285,7 +285,7 @@
     {
       "id": "cloud/tests",
       "area": "cloud",
-      "count": 153
+      "count": 154
     },
     {
       "id": "lib/tools",
@@ -331,7 +331,7 @@
     {
       "id": "web/lib/apiContracts.ts",
       "area": "web",
-      "in": 135,
+      "in": 136,
       "out": 0,
       "test": false
     },
@@ -352,8 +352,15 @@
     {
       "id": "scripts/db/__init__.py",
       "area": "scripts",
-      "in": 110,
+      "in": 111,
       "out": 1,
+      "test": false
+    },
+    {
+      "id": "web/components/WorkspaceShell.tsx",
+      "area": "web",
+      "in": 67,
+      "out": 44,
       "test": false
     },
     {
@@ -361,13 +368,6 @@
       "area": "web",
       "in": 105,
       "out": 5,
-      "test": false
-    },
-    {
-      "id": "web/components/WorkspaceShell.tsx",
-      "area": "web",
-      "in": 66,
-      "out": 44,
       "test": false
     },
     {
@@ -388,7 +388,14 @@
       "id": "web/lib/assistant/nextLoaders.ts",
       "area": "web",
       "in": 2,
-      "out": 86,
+      "out": 87,
+      "test": false
+    },
+    {
+      "id": "web/lib/pageTitle.ts",
+      "area": "web",
+      "in": 79,
+      "out": 2,
       "test": false
     },
     {
@@ -396,13 +403,6 @@
       "area": "scripts",
       "in": 79,
       "out": 1,
-      "test": false
-    },
-    {
-      "id": "web/lib/pageTitle.ts",
-      "area": "web",
-      "in": 78,
-      "out": 2,
       "test": false
     },
     {
@@ -422,7 +422,7 @@
     {
       "id": "web/lib/dbFirstRead.ts",
       "area": "web",
-      "in": 66,
+      "in": 67,
       "out": 6,
       "test": false
     },
@@ -430,13 +430,13 @@
       "id": "web/components/RegimePanel.tsx",
       "area": "web",
       "in": 5,
-      "out": 66,
+      "out": 67,
       "test": false
     },
     {
       "id": "web/lib/useSyncHook.ts",
       "area": "web",
-      "in": 63,
+      "in": 65,
       "out": 6,
       "test": false
     },
@@ -450,8 +450,15 @@
     {
       "id": "web/lib/db.ts",
       "area": "web",
-      "in": 61,
+      "in": 62,
       "out": 2,
+      "test": false
+    },
+    {
+      "id": "web/components/SectionEmptyState.tsx",
+      "area": "web",
+      "in": 60,
+      "out": 0,
       "test": false
     },
     {
@@ -462,23 +469,16 @@
       "test": false
     },
     {
-      "id": "web/components/SectionEmptyState.tsx",
-      "area": "web",
-      "in": 59,
-      "out": 0,
-      "test": false
-    },
-    {
       "id": "web/components/InfoTooltip.tsx",
       "area": "web",
-      "in": 57,
+      "in": 58,
       "out": 0,
       "test": false
     },
     {
       "id": "web/components/SpectralLoader.tsx",
       "area": "web",
-      "in": 54,
+      "in": 55,
       "out": 0,
       "test": false
     },
@@ -514,13 +514,13 @@
       "id": "web/e2e/clear-fixtures.ts",
       "area": "web",
       "in": 39,
-      "out": 10,
+      "out": 11,
       "test": true
     },
     {
       "id": "web/lib/useViewport.ts",
       "area": "web",
-      "in": 47,
+      "in": 48,
       "out": 1,
       "test": false
     },
@@ -534,6 +534,20 @@
     {
       "id": "web/lib/refreshSchedule.ts",
       "area": "web",
+      "in": 45,
+      "out": 0,
+      "test": false
+    },
+    {
+      "id": "web/lib/chartSystem.ts",
+      "area": "web",
+      "in": 44,
+      "out": 0,
+      "test": false
+    },
+    {
+      "id": "scripts/utils/market_calendar.py",
+      "area": "scripts",
       "in": 44,
       "out": 0,
       "test": false
@@ -543,13 +557,6 @@
       "area": "scripts",
       "in": 42,
       "out": 2,
-      "test": false
-    },
-    {
-      "id": "web/lib/chartSystem.ts",
-      "area": "web",
-      "in": 43,
-      "out": 0,
       "test": false
     },
     {
@@ -581,17 +588,10 @@
       "test": false
     },
     {
-      "id": "scripts/utils/market_calendar.py",
-      "area": "scripts",
+      "id": "web/components/RegimeStrip.tsx",
+      "area": "web",
       "in": 41,
       "out": 0,
-      "test": false
-    },
-    {
-      "id": "web/lib/OrderActionsContext.tsx",
-      "area": "web",
-      "in": 36,
-      "out": 5,
       "test": false
     }
   ],
