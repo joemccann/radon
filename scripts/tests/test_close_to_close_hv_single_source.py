@@ -30,3 +30,16 @@ def test_close_to_close_hv_needs_two_returns():
     value = close_to_close_hv([100.0, 101.0, 99.0, 102.0], 2)
     assert value is not None and value > 0
     assert close_to_close_hv([100.0, 0.0, -1.0, 1.0], 2) is None
+
+
+def test_close_to_close_hv_annualizes_the_sample_stdev_at_252_sessions():
+    """100 -> 110 -> 100. Equal-and-opposite logs, mean 0.
+
+    Sample variance is 2 * log(1.1)**2. Annualized percent is
+    sqrt(variance) * sqrt(252) * 100 = 213.97082297976291.
+    The figure is a literal so a 365-session year cannot stay green.
+    """
+    from utils.close_to_close_hv import close_to_close_hv
+
+    value = close_to_close_hv([100.0, 110.0, 100.0], 2)
+    assert value == 213.97082297976291
