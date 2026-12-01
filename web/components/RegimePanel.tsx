@@ -46,6 +46,7 @@ const BreadthPanel = dynamic(() => import("./BreadthPanel"), { loading: RegimeTa
 const BpiPanel = dynamic(() => import("./BpiPanel"), { loading: RegimeTabSkeleton });
 const HighLowLinePanel = dynamic(() => import("./HighLowLinePanel"), { loading: RegimeTabSkeleton });
 const MarginDebtPanel = dynamic(() => import("./MarginDebtPanel"), { loading: RegimeTabSkeleton });
+const MarginRocPanel = dynamic(() => import("./MarginRocPanel"), { loading: RegimeTabSkeleton });
 const AsiaExportLeadPanel = dynamic(() => import("./AsiaExportLeadPanel"), { loading: RegimeTabSkeleton });
 const StraddlePanel = dynamic(() => import("./StraddlePanel"), { loading: RegimeTabSkeleton });
 const MsrPanel = dynamic(() => import("./MsrPanel"), { loading: RegimeTabSkeleton });
@@ -103,13 +104,14 @@ const MOBILE_TAB_LABEL: Partial<Record<RegimeTab, string>> = {
   "calm-streak": "CALM",
   hyad: "HY AD",
   hhlev: "HH LEV",
+  "margin-roc": "MD ROC",
 };
 
 /** Extract the tab segment from /regime/<tab>; defaults to "cri". */
 function tabFromPathname(pathname: string | null): RegimeTab {
   if (!pathname) return "cri";
   // Longest prefix first within each family: skew2d before skew, vixcor before cor.
-  const match = pathname.match(/^\/regime\/(cri|vcg|gex|grg|record-high-breadth|imbalance|high-low|breadth|bpi|ma-ratio|rsi-oversold|calm-streak|margin|straddle|msr|streaks|vixcor|vixts|vix-pc|vix-model-spread|panic-index|dispersion|iv-spread|ivrank|cor|skew2d|skew|curve|credit-vix|credit|iei-hyg|trin|divyield|hyad|hhlev|cot|ats|short|llm|exports|backtest|quant)(?:\/|$)/);
+  const match = pathname.match(/^\/regime\/(cri|vcg|gex|grg|record-high-breadth|imbalance|high-low|breadth|bpi|ma-ratio|rsi-oversold|calm-streak|margin-roc|margin|straddle|msr|streaks|vixcor|vixts|vix-pc|vix-model-spread|panic-index|dispersion|iv-spread|ivrank|cor|skew2d|skew|curve|credit-vix|credit|iei-hyg|trin|divyield|hyad|hhlev|cot|ats|short|llm|exports|backtest|quant)(?:\/|$)/);
   if (match && (REGIME_TABS as readonly string[]).includes(match[1])) {
     return match[1] as RegimeTab;
   }
@@ -425,7 +427,7 @@ export default function RegimePanel({
 
   const tabBar = compact ? (
     <div className="m-regime-tabs" ref={mobileTabsRef} role="tablist" aria-label="Regime tabs">
-      {(["cri", "vcg", "gex", "grg", "breadth", "high-low", "record-high-breadth", "imbalance", "ma-ratio", "rsi-oversold", "trin", "divyield", "hyad", "bpi", "margin", "hhlev", "credit", "iei-hyg", "credit-vix", "straddle", "msr", "cor", "streaks", "vixcor", "vixts", "vix-pc", "vix-model-spread", "panic-index", "dispersion", "ivrank", "iv-spread", "skew", "skew2d", "curve", "calm-streak", "cot", "ats", "short", "exports", "backtest", "quant"] as RegimeTab[]).map((t) => (
+      {(["cri", "vcg", "gex", "grg", "breadth", "high-low", "record-high-breadth", "imbalance", "ma-ratio", "rsi-oversold", "trin", "divyield", "hyad", "bpi", "margin", "margin-roc", "hhlev", "credit", "iei-hyg", "credit-vix", "straddle", "msr", "cor", "streaks", "vixcor", "vixts", "vix-pc", "vix-model-spread", "panic-index", "dispersion", "ivrank", "iv-spread", "skew", "skew2d", "curve", "calm-streak", "cot", "ats", "short", "exports", "backtest", "quant"] as RegimeTab[]).map((t) => (
         <button
           key={t}
           type="button"
@@ -494,6 +496,10 @@ export default function RegimePanel({
 
   if (activeTab === "margin") {
     return renderShell(<MarginDebtPanel />);
+  }
+
+  if (activeTab === "margin-roc") {
+    return renderShell(<MarginRocPanel />);
   }
 
   if (activeTab === "quant") {
