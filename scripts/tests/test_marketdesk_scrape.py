@@ -189,6 +189,13 @@ def test_fetch_article_publisher_is_the_bank_folder_not_the_desk():
     assert article.publisher == "Goldman Sachs"
 
 
+def test_topic_bucket_keeps_the_provision_institution():
+    assert scrape.publisher_from_chain(["2026", "November", "Nov 28", "Nuclear"], "Citi") == "Citi"
+    assert scrape.publisher_from_chain(["2026", "November", "Nov 28", "HSBC"], "Nuclear") == "HSBC"
+    assert scrape.publisher_from_chain(["2026", "November", "Nov 28", "Nuclear"], None) == "Nuclear"
+    assert scrape.publisher_from_chain(["2026", "November", "Nov 28"], "UBS") == "UBS"
+
+
 def test_unprocessed_item_has_no_summary_and_no_images():
     article = scrape.fetch_article(FakeSession(), ref("Pd4eYWnz5FH", institution="UBS"))
     assert article.summary == [] and article.image_urls == []

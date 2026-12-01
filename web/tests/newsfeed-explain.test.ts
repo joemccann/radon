@@ -44,15 +44,25 @@ describe("newsfeed explain contract", () => {
     expect(explainInput({ postId: "p", title: "", content: "enough body text here" })).toBeNull();
     expect(explainInput({
       postId: "p",
-      title: "x",
-      content: "y".repeat(12_001),
-    })).toBeNull();
-    expect(explainInput({
-      postId: "p",
       title: "Capacity auction",
       content: "Cleared at the cap.",
-      imageUrls: [1],
-    })).toBeNull();
+      imageUrls: [1, "https://media.radon.run/ok.png"],
+    })?.imageUrls).toEqual(["https://media.radon.run/ok.png"]);
+  });
+
+  it("keeps a chart-heavy research post by truncating copy and extra figures", () => {
+    const urls = Array.from({ length: 12 }, (_, index) => `https://media.radon.run/msi-${index}.png`);
+    const input = explainInput({
+      postId: "research-msi",
+      title: "Morgan Stanley on MSI",
+      content: `${"The MSI series since early 2025 is shaded around dashed bands. ".repeat(400)}`,
+      imageUrls: [...urls, "https://media.radon.run/msi-extra.png"],
+    });
+    expect(input).not.toBeNull();
+    expect(input?.content.length).toBeLessThanOrEqual(12_000);
+    expect(input?.content.length).toBeGreaterThan(40);
+    expect(input?.imageUrls).toEqual(urls);
+    expect(input?.truncated).toBe(true);
   });
 
   it("flags thin posts and keeps the canned sentence free of advice and em dashes", () => {

@@ -45,14 +45,11 @@ USER_AGENT = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36
 BROWSER_HEADERS = {"Referer": BASE_URL + "/", "Origin": BASE_URL}
 _CODE_RE = re.compile(r"[A-Z][A-Z0-9_]{2,63}")
 _PASSWORD_DISABLED = {"INVALID_PASSWORD", "INVALID_LOGIN_CREDENTIALS", "PASSWORD_LOGIN_DISABLED"}
-# The account's PDF preview allowance is spent; marketdesk.ai resets it on its own schedule.
-PREVIEW_QUOTA = "preview_quota"
+from research.marketdesk_constants import DEFAULT_RESEARCH_DIR, FILE_MISSING, PREVIEW_QUOTA
+
 TRANSIENT_CODES = frozenset({"unauthenticated", "http_transport", "http_429", PREVIEW_QUOTA})
 FILE_SERVER_RE = re.compile(r"ts\d{1,2}\.marketdesk\.ai")
 REDIRECTS = (301, 302, 303, 307, 308)
-# marketdesk.ai answers GET /files/<id>/blob with this 500 when the file record has no stored
-# bytes. It repeats on every retry (IQSa8ONnKqF: 101 attempts), so it is terminal for the item.
-FILE_MISSING = "file_missing"
 _MISSING_FILE_MESSAGE = "Cannot read properties of null (reading 'path')"
 ERROR_BODY_LIMIT = 2048
 
@@ -88,7 +85,7 @@ class MarketDeskError(RuntimeError):
 
 
 def _research_dir(env) -> Path:
-    return Path(env.get("RADON_RESEARCH_DIR") or "/var/lib/radon/research")
+    return Path(env.get("RADON_RESEARCH_DIR") or DEFAULT_RESEARCH_DIR)
 
 
 def session_dir(env=os.environ) -> Path:
@@ -271,6 +268,9 @@ class MarketDeskSession:
     def _send(self, method: str, url: str, body: bytes | None, headers: dict, *, limit: int,
               timeout: int) -> tuple[int, bytes, str, str]:
         """(status, body, content type, Location). HTTP errors and redirects come back as a status."""
+        self._retry_after = None
+        self._suspension = False
+        self._error_body = b""
         request = urllib.request.Request(url, data=body, method=method,
                                          headers={"User-Agent": USER_AGENT, **BROWSER_HEADERS, **headers})
         try:

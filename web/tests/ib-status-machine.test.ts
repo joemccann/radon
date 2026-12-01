@@ -18,7 +18,6 @@ import {
   useIBStatusContext,
   deriveDisplayStatus,
   ibRelayTransition,
-  legacyConnectionState,
   type IBRelayState,
 } from "../lib/IBStatusContext";
 
@@ -144,23 +143,14 @@ describe("deriveDisplayStatus vocabulary", () => {
   });
 });
 
-describe("legacy connectionState derives from displayStatus", () => {
-  it("never says connected while the chip says otherwise", () => {
-    expect(legacyConnectionState("connected")).toBe("connected");
-    expect(legacyConnectionState("relay_offline")).toBe("relay_offline");
-    for (const s of ["awaiting_2fa", "unhealthy", "unreachable", "ib_offline"] as const) {
-      expect(legacyConnectionState(s)).toBe("ib_offline");
-    }
-  });
-
-  it("provider: awaiting_2fa with a relay that still says connected is not legacy-connected", async () => {
+describe("IBStatusProvider awaiting_2fa overrides relay connected", () => {
+  it("provider: awaiting_2fa with a relay that still says connected reports awaiting_2fa", async () => {
     vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => healthResponse("awaiting_2fa", "healthy")));
     const { result } = renderHook(() => useIBStatusContext(), { wrapper });
     await flush();
     act(() => latestWs().simulateOpen());
     act(() => latestWs().simulateMessage({ type: "status", ib_connected: true }));
     expect(result.current.displayStatus).toBe("awaiting_2fa");
-    expect(result.current.connectionState).toBe("ib_offline");
   });
 });
 

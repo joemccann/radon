@@ -48,6 +48,13 @@ on demand from upstream vendors and carries no state a deploy could lose.
 Licensing: all four sources are already integrated repo clients used under
 their existing terms; nothing new is stored beyond the existing price cache.
 
+FastAPI also bounds concurrent ladder runs itself (`MAX_INFLIGHT_LADDERS` in
+`scripts/api/routes/streaks.py`): a lookup that would open one more vendor
+ladder than the bound gets 429 with `Retry-After`, while a same-ticker lookup
+joins the running task and takes no slot. The Next route's 20/min limit is the
+browser-side budget; this is the server-side one, since the handler is also
+reachable through the public `/api/ib/*` mount and the assistant.
+
 ## Update cadence / freshness
 
 On demand only. There is **no systemd timer, no service_health writer, no

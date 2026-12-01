@@ -46,9 +46,17 @@ research; off-book stock ratings, price targets, valuation theses and separate
 issuer-research sections cannot be admitted under a broad desk-note title.
 
 1. Identity: `research.identify` on the original article title and source facts.
-   The institution folder identifies the publisher; publication does not read a PDF.
+   Publisher evidence stops at the first confident layer: an explicit institution
+   that names a known firm, the email sender, a title alias, the filename or
+   library folder, then letterhead and disclaimer text. The institution folder
+   is that path layer when it names a firm. A topic bucket (`nuclear`, `other`)
+   is not a publisher. Publication does not download a PDF when an earlier layer
+   already names the firm. The alias table is `research.publishers`.
 2. Source facts must be present (`SOURCE_MATERIAL_MISSING` otherwise), and an
-   unknown publisher remains held (`PUBLISHER_UNKNOWN`).
+   unknown publisher remains held (`PUBLISHER_UNKNOWN`). Held rows are not
+   released by a later subject match; they age out. Re-resolve them with
+   `python3 scripts/research/backfill_publisher_unknown.py` (dry-run). `--apply`
+   requeues matches and is operator-approved only.
 3. Shared `research.equity_admission` runs before copy/image models. Primary
    issuer subjects must all pass `research.book.current_tickers`; incidental
    references to watched peers do not qualify an off-book issuer. The complete
