@@ -1,3 +1,14 @@
+# Margin debt 15-month rate of change (2026-12-01)
+
+- [x] T1 depends_on: [] Confirm FINRA debit balances already live on the margin-debt snapshot. No second ingest.
+- [x] T2 depends_on: [T1] Failing-then-passing tests: calendar 15-month ROC, exact 48 and -21 crossings, gaps, revisions, Sep 2026 = 46.8%.
+- [x] T3 depends_on: [T2] Regime tab reads that snapshot. No new timer, table, or production write.
+- [ ] T4 depends_on: [T3] PR, CI green. Do not merge. Do not deploy.
+
+## Review
+
+FINRA workbook Last-Modified Fri, 13 Nov 2026. Sep 2026 is 1,480,054 / 1,007,961 - 1 = 46.836%, which rounds to 46.8%. NYSE member-firm history from 1959 is already linked. Pre-1997 FINRA months are not published.
+
 # Explain chart-post toast (2026-11-29)
 
 - [x] T1 depends_on: [] Failing tests: 6+ figures and a long body are rejected; wide charts, gateway 413, malformed JSON, and timeouts become the generic toast.
