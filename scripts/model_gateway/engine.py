@@ -34,6 +34,7 @@ from __future__ import annotations
 import base64
 from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar
+import threading
 import time
 import shutil
 import subprocess
@@ -51,6 +52,47 @@ from clients import prepaid_denylist, provider_cooldown
 from .contracts import (MODEL_LADDER_ORDER, MODEL_LADDER_TIERS, MIN_FALLBACK_SLICE_S, ModelLadderExhausted, ModelResponseError, LadderResult, VisionResult, parse_json_object, parse_json_rows, safe_error_message, accept_tags_payload, accept_distill_payload)
 
 logger = logging.getLogger(__name__)
+
+# One HTTP/1.1 pool for every provider POST. httpx.post and a fresh Client
+# opened a TCP handshake per call. Idle expiry stays above the newsfeed tag
+# gap and embedding-batch spacing; the library default is 5s.
+_HTTP_KEEPALIVE_EXPIRY_S = 30.0
+_http_client = None
+_http_client_lock = threading.Lock()
+
+
+def close_http_client() -> None:
+    """Drop the pooled provider socket. Tests call this before stopping a fake server."""
+    global _http_client
+    with _http_client_lock:
+        client = _http_client
+        _http_client = None
+    if client is not None:
+        client.close()
+
+
+def _pooled_http_client():
+    import httpx
+
+    global _http_client
+    with _http_client_lock:
+        client = _http_client
+        if client is not None and type(client) is not httpx.Client:
+            _http_client = None
+            closer = getattr(client, "close", None)
+            if callable(closer):
+                closer()
+            client = None
+        if client is None or getattr(client, "is_closed", False):
+            client = httpx.Client(
+                limits=httpx.Limits(
+                    max_keepalive_connections=8,
+                    max_connections=16,
+                    keepalive_expiry=_HTTP_KEEPALIVE_EXPIRY_S,
+                ),
+            )
+            _http_client = client
+        return client
 
 @dataclass
 class AttemptState:
@@ -736,16 +778,12 @@ def _default_post(
     if url == "https://api.anthropic.com/v1/messages" and not json.get("model"):
         raise ValueError("model_unavailable")
 
-    import httpx
-
+    client = _pooled_http_client()
     if stream:
-        client = httpx.Client(timeout=timeout)
-        try:
-            request = client.build_request("POST", url, headers=headers, json=json)
-            response = client.send(request, stream=True)
-        except Exception:
-            client.close()
-            raise
+        request = client.build_request(
+            "POST", url, headers=headers, json=json, timeout=timeout,
+        )
+        response = client.send(request, stream=True)
 
         class StreamingResponse:
             def __getattr__(self, name: str) -> Any:
@@ -758,13 +796,12 @@ def _default_post(
                 return response.iter_bytes(chunk_size)
 
             def close(self) -> None:
-                try:
-                    response.close()
-                finally:
-                    client.close()
+                # Release the socket back to the pool. Closing the client
+                # would drop the keep-alive connection this call just paid for.
+                response.close()
 
         return StreamingResponse()
-    return httpx.post(url, headers=headers, json=json, timeout=timeout)
+    return client.post(url, headers=headers, json=json, timeout=timeout)
 
 
 def _request(
@@ -824,10 +861,11 @@ def _request(
             payload = None
         return int(getattr(resp, "status_code", 0) or 0), text, payload
     finally:
-        if stream:
-            close = getattr(resp, "close", None)
-            if callable(close):
-                close()
+        # Non-stream bodies are already read. Closing returns the socket to
+        # the pool; a dedicated httpx.post client used to die with the call.
+        close = getattr(resp, "close", None)
+        if callable(close):
+            close()
 
 
 def _request_raw(
