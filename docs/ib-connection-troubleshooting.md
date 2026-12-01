@@ -105,7 +105,7 @@ the failed recovery to the operator.
 ### Scenario C: Gateway connected but scripts fail
 
 **Symptoms:**
-- Port 4001 accepts connections (connect test says CONNECTED)
+- Broker `radon ib status` shows the Gateway running, and `/health` reports `port_listening` true
 - But `ib_sync.py` or `ib_orders.py` still fails
 - Error: `clientId already in use` or `Peer closed connection`
 
@@ -154,7 +154,7 @@ killing processes by name.
 1. Open IBKR Mobile app
 2. Approve the 2FA push notification
 3. Wait 10-15s for Gateway to complete login
-4. Verify with connect test
+4. Verify with `curl -s http://radon-app:8321/health`. `ib_gateway.auth_state` is `authenticated` and `upstream_dead` is false. A refused `127.0.0.1:4001` on the app host is not a failed login.
 
 **If you missed the notification:** do not force another login while the lease
 is active. IBC exits and does not retry, because another login would invalidate
