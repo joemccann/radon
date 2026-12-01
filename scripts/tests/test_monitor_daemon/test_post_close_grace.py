@@ -59,22 +59,15 @@ class HardCloseHandler(BaseHandler):
 
 
 def recent_trading_day():
-    """Most recent weekday that was open through 16:00 ET.
+    """Last full 16:00 session. The day after Thanksgiving closes at 13:00, so a 16:10 probe is already dark."""
+    from utils.market_calendar import _load_early_closes, load_holidays
 
-    Holiday skip alone is not enough. The day after Thanksgiving is a
-    weekday early close (2026-11-27 at 13:00). A 16:10 probe on that day
-    is three hours after the real close, so the grace window is already
-    shut and the assertion sees an empty cycle.
-    """
-    from utils.market_calendar import market_state
-
+    early = _load_early_closes()
     day = datetime.now(ET).date() - timedelta(days=1)
-    for _ in range(21):
-        probe = datetime(day.year, day.month, day.day, 15, 0, tzinfo=ET)
-        if market_state(probe).get("state") == "open":
-            return day
+    while (day.weekday() >= 5 or day.strftime("%Y-%m-%d") in load_holidays(day.year)
+           or day.strftime("%Y-%m-%d") in early):
         day -= timedelta(days=1)
-    raise AssertionError("no recent 16:00 session in the last three weeks")
+    return day
 
 
 def recent_saturday():

@@ -50,6 +50,15 @@ describe("provider-neutral model gateway client", () => {
     expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toMatchObject({ system: "System", maxTokens: 40 });
   });
 
+  it("gives the HTTP bridge transport grace beyond payload timeoutMs so coded deadlines return cleanly", async () => {
+    const timeoutSpy = vi.spyOn(AbortSignal, "timeout");
+    const fetch = gatewayResponse({ provider: "antigravity", model: "default", text: "ok" });
+    await chat({ messages: [{ role: "user", content: "hi" }], timeoutMs: 48_000 });
+    expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toMatchObject({ timeoutMs: 48_000 });
+    expect(timeoutSpy).toHaveBeenCalledWith(54_000);
+    timeoutSpy.mockRestore();
+  });
+
   it("keeps aliases and model ownership pure", () => {
     expect(normalizeProvider("grok")).toBe("xai");
     expect(providerForModel("grok-4.6")).toBe("xai");

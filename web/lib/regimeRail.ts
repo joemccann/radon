@@ -12,7 +12,7 @@ import type { DispersionData } from "./dispersion";
 
 export type RegimeTab =
   | "cri" | "vcg" | "gex" | "grg"
-  | "breadth" | "bpi" | "margin" | "straddle" | "msr"
+  | "breadth" | "bpi" | "margin" | "margin-roc" | "straddle" | "msr"
   | "cor" | "vixcor" | "vixts" | "vix-pc" | "vix-model-spread" | "panic-index" | "dispersion" | "ivrank" | "iv-spread" | "skew" | "skew2d" | "curve"
   | "cot" | "ats" | "short" | "llm" | "backtest" | "credit" | "iei-hyg" | "credit-vix" | "trin" | "divyield" | "hyad" | "hhlev"
   | "ma-ratio"
@@ -29,7 +29,7 @@ export type RegimeRailGroup = { label: string; tabs: readonly RegimeTab[] };
 export const REGIME_RAIL_GROUPS: readonly RegimeRailGroup[] = [
   { label: "Composite", tabs: ["cri", "grg", "vcg"] },
   { label: "Volatility", tabs: ["vixcor", "vixts", "vix-pc", "vix-model-spread", "panic-index", "dispersion", "ivrank", "iv-spread", "skew", "skew2d", "curve", "straddle", "msr", "calm-streak"] },
-  { label: "Positioning", tabs: ["gex", "margin", "hhlev", "credit", "iei-hyg", "credit-vix", "cot", "short", "ats"] },
+  { label: "Positioning", tabs: ["gex", "margin", "margin-roc", "hhlev", "credit", "iei-hyg", "credit-vix", "cot", "short", "ats"] },
   { label: "Breadth & sentiment", tabs: ["breadth", "high-low", "record-high-breadth", "imbalance", "ma-ratio", "rsi-oversold", "trin", "divyield", "hyad", "bpi", "cor", "streaks"] },
   { label: "Models", tabs: ["exports", "backtest", "quant"] },
 ];
@@ -56,6 +56,7 @@ export const REGIME_TAB_LABEL: Record<RegimeTab, string> = {
   "calm-streak": "CALM STREAK",
   gex: "GEX",
   margin: "MARGIN",
+  "margin-roc": "MARGIN ROC",
   hhlev: "HH LEV",
   credit: "CREDIT",
   "iei-hyg": "TSY/HY",

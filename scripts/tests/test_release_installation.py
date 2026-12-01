@@ -63,6 +63,7 @@ def test_operator_installer_writes_scoped_plist_policy_and_notification_credenti
     assert {path.name for path in installed_release.iterdir()} == {
         "unattended_release.py",
         "private_security_release.py",
+        "release_checks.py",
         "operator_runtime_refresh.py",
         "codex_capability_probe.py",
         "credential_redaction.py",
@@ -114,6 +115,7 @@ def test_operator_installer_refuses_root_execution_before_creating_authority(mon
     source = tmp_path / "unattended_release.py"
     source.write_text("# fixture\n", encoding="utf-8")
     (tmp_path / "private_security_release.py").write_text("# fixture\n", encoding="utf-8")
+    (tmp_path / "release_checks.py").write_text("# fixture\n", encoding="utf-8")
     (tmp_path / "operator_runtime_refresh.py").write_text("# fixture\n", encoding="utf-8")
     (tmp_path / "codex_capability_probe.py").write_text("# fixture\n", encoding="utf-8")
     (tmp_path / "ci").mkdir()
@@ -139,6 +141,7 @@ def test_operator_installer_rejects_symlinked_notification_source(monkeypatch, t
     source = tmp_path / "unattended_release.py"
     source.write_text("# fixture\n", encoding="utf-8")
     (tmp_path / "private_security_release.py").write_text("# fixture\n", encoding="utf-8")
+    (tmp_path / "release_checks.py").write_text("# fixture\n", encoding="utf-8")
     (tmp_path / "operator_runtime_refresh.py").write_text("# fixture\n", encoding="utf-8")
     (tmp_path / "codex_capability_probe.py").write_text("# fixture\n", encoding="utf-8")
     (tmp_path / "ci").mkdir()
