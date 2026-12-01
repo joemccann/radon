@@ -108,10 +108,11 @@ the receipt. It
 hardlinks those bytes, rewrites only the release SHA, re-checks every hash,
 and activates the Linux selector. It does not move the Darwin selector; that
 still happens at commit. A tree that already exists for the deploying SHA is
-not proof, because the registry tag can move. A missing tag, a different
-image id without a matching payload label or stored hash, a missing or
-malformed label, a corrupt donor, or an inspect failure exports from the
-image as before. A successful export records the image id and, when the
+not proof, because the registry tag can move. A different image id
+without a matching payload label or stored hash, a missing or malformed
+label on a donor image that is still present, a corrupt donor, or no
+matching donor exports from the image as before. A donor tag that inspect
+cannot see is the prune case above, not this miss. A successful export records the image id and, when the
 image carries a valid payload label, that label on the new receipt so the
 next identical payload does not need the donor tag.
 
