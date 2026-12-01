@@ -12919,3 +12919,44 @@ Serial from the repo root, Python 3.13.18, `/bin/bash` 3.2.57, caddy on PATH, no
 | 1 | 20,329 passed / 11 skipped / 40 subtests (178.32s) | 11,717 passed / 21 skipped / 1,223 files (102.64s) | 58 failed / 4,319 passed / 23 skipped (980.85s) | 0 added / 0 removed |
 | 2 | credentials clock flake then serial 11 passed; 20,328 passed / 1 failed / 11 skipped / 40 subtests (190.61s) | 11,717 passed / 21 skipped / 1,223 files (102.33s) | 58 failed / 4,319 passed / 23 skipped (979.04s) | 0 added / 0 removed |
 | 3 | credentials clock flake then serial 11 passed; 20,328 passed / 1 failed / 11 skipped / 40 subtests (185.34s) | 11,717 passed / 21 skipped / 1,223 files (101.04s) | 58 failed / 4,319 passed / 23 skipped (976.02s) | 0 added / 0 removed |
+
+## Delta audit 2026-12-01
+
+Range `66d50d6039218933d88c1c5b1f5ee1aa7f8d227d..4b4e3761cd39ca8948f6225920fe81ead7dc205b`: 154 commits / 42 non-merge / 131 paths. Checkpoint on issue #83 is `audited-through: 66d50d6039218933d88c1c5b1f5ee1aa7f8d227d`. That comment carried no open verified finding. No open `testing/` PR. Highest id before tonight T-615. Next id T-616.
+
+Coverage thresholds (`vitest.config.ts:121-123`, lines 75 / functions 71 / branches 65) are unchanged. `.github/workflows/ci.yml` is unchanged. No new `skip` / `xfail` / `it.skip` in the range. Re-triaged `TEST_LOG.md`: T-488, T-490, T-492, T-493, T-495, T-598, T-599 and T-612 have later DONE rows. The checkpoint carried none of them.
+
+Delta Python files: 510 passed ×3 (`/tmp/delta-py-1.log` through `-3`). Delta cloud file `cloud/tests/test_cip040_payload_receipt_reuse.py`: 8 passed ×3. Delta Vitest files: 236 passed / 11 files ×3. The delta does not touch most of the suite.
+
+### T-616 — P2 — the margin ROC hook can poll the wrong route, and the panel tests stay green
+
+`web/lib/useMarginRoc.ts:9-11` polls `GET /api/margin-roc` hourly with `hasPost: false`. `web/tests/margin-roc-panel.test.tsx:29-30` replaces `useMarginRoc` with a mock, so the panel never calls the hook. Pointing the hook at `/api/margin-debt` with a 5-minute interval left the panel, API, regime-tab and regime-rail tests green (`/tmp/t616-harm.log`, 194 passed). The new hook test failed both cases (`/tmp/t616-red.log`, 2 failed: called with `/api/margin-debt`; expected 7 to be 1 at 30 minutes).
+
+Acceptance: a GET to exactly `/api/margin-roc` with cache `no-store` and no POST; nothing extra at 30 minutes; one more GET at 60 minutes. A wrong endpoint or a 5-minute interval fails.
+
+### T-617 — P2 — scanner historical vol can switch the year length, and the only numeric check still passes
+
+`scripts/utils/close_to_close_hv.py:14` annualizes at 252 sessions. `scripts/tests/test_close_to_close_hv_single_source.py:31` only required `value > 0`. Setting `ANNUALIZATION_SESSIONS = 365` left that file green (`/tmp/t617-harm.log`, 2 passed). The new literal failed (`/tmp/t617-red.log`, `assert 257.5139253178923 == 213.97082297976291`).
+
+Acceptance: prices `[100, 110, 100]` and period 2 equal `213.97082297976291`. A 365-session year fails that case.
+
+Audited through: 4b4e3761cd39ca8948f6225920fe81ead7dc205b on 2026-12-01 — 2 new findings
+
+## Remediation 2026-12-01
+
+| Finding | Status | Red / green evidence |
+|---|---|---|
+| T-616 | DONE | Wrong endpoint and 5-minute interval: related tests 194 passed (`/tmp/t616-harm.log`); new hook test 2 failed (`/tmp/t616-red.log`). Restored product source. Green: 2 passed (`/tmp/t616-green.log`). |
+| T-617 | DONE | 365-session year: old file 2 passed (`/tmp/t617-harm.log`); new literal 1 failed / 2 passed, `257.5139253178923 != 213.97082297976291` (`/tmp/t617-red.log`). Restored product source. Green: 3 passed (`/tmp/t617-green.log`). |
+
+Product source unchanged.
+
+### Closing gates 2026-12-01
+
+Serial from the repo root, Python 3.13.18, `/bin/bash` 3.2.57, caddy on PATH, node v26.12.1. Rounds 2 and 3 each failed `test_real_stalled_vault_stops_at_request_deadline_or_disconnect[True]` under xdist (elapsed about 1.003s against a 1.0s bound). The same file passed alone, 11 passed ×3 (`/tmp/credentials-serial-1.log` through `-3`). Vitest EXIT 0 each round. Cloud EXIT 1 each round on the same 58 nodes as a worktree of `4b4e3761c` (0 added / 0 removed). Linux CI is the authority for that suite. The Darwin failures are `pin[@]` unbound under bash 3.2, in `test_ib_gateway_control.py` (35), `test_sync_control_plane.py` (9), `test_control_service_wiring.py` (6), `test_operator_topology_lifecycle.py` (5), and one each in `test_app_runtime.py`, `test_media_publication.py` and `test_monorepo_cutover.py`.
+
+| Round | Root pytest | Vitest | cloud/tests | FAILED vs `4b4e3761c` |
+|---|---|---|---|---|
+| 1 | 20,404 passed / 11 skipped / 40 subtests (112.57s) | 11,734 passed / 21 skipped / 1,226 files (51.24s) | 58 failed / 4,327 passed / 23 skipped (1055.04s) | 0 added / 0 removed |
+| 2 | credentials clock flake then serial 11 passed; 20,403 passed / 1 failed / 11 skipped / 40 subtests (190.14s) | 11,734 passed / 21 skipped / 1,226 files (183.60s) | 58 failed / 4,327 passed / 23 skipped (1085.94s) | 0 added / 0 removed |
+| 3 | credentials clock flake then serial 11 passed; 20,403 passed / 1 failed / 11 skipped / 40 subtests (172.53s) | 11,734 passed / 21 skipped / 1,226 files (102.52s) | 58 failed / 4,327 passed / 23 skipped (994.08s) | 0 added / 0 removed |
