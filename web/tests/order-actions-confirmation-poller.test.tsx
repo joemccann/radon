@@ -317,3 +317,24 @@ describe("modify confirmation", () => {
     expect(result.current.pendingModifies.size).toBe(0);
   });
 });
+
+describe("order-action toasts reach a subscriber without a poll", () => {
+  it("delivers a confirmed cancel to the subscriber and does not leave it queued", async () => {
+    const heard: { type: string; message: string }[] = [];
+    const { result } = renderHook(() => useOrderActions(), { wrapper });
+    act(() => {
+      result.current.subscribeNotifications((note) => {
+        heard.push({ type: note.type, message: note.message });
+      });
+    });
+
+    await act(async () => {
+      await result.current.requestCancel(order());
+    });
+    serve(snapshot([]));
+    await advance(5_000);
+
+    expect(heard).toEqual([{ type: "success", message: "AAPL order cancelled" }]);
+    expect(result.current.drainNotifications()).toEqual([]);
+  });
+});
