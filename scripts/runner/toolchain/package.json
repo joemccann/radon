@@ -3,7 +3,7 @@
   "name": "radon-deepsec-reviewed-toolchain",
   "version": "1.0.0",
   "dependencies": {
-    "deepsec": "2.3.8"
+    "deepsec": "2.3.16"
   },
   "overrides": {
     "@openai/codex": "0.162.1",

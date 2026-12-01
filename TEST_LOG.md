@@ -1496,3 +1496,12 @@ Per-finding pre-commit focused gates passed 133 (T-538), 361 (T-540), 8 (T-541) 
 |---|---|---|
 | T-610 | DONE | Standing node: `assert 'grace_handler' in {}` (`/tmp/pytest-standing.log`). 16:00 clock window: 4 failed / 7 passed (`/tmp/t610-red.log`). Restored daemon. Walker requires a 15:55 session. Green 11 passed ×3. Product source unchanged. Closing rounds: r1 20,229 passed / 11 skipped; r2 credentials flake then serial 2 passed; r3 20,229 passed / 11 skipped. Vitest 11,701 passed / 21 skipped / 1,221 files each round. Cloud 58 failed / 4,319 passed / 23 skipped each round, 0 added / 0 removed vs `2a4616f12`. |
 | T-611 | DONE | Prior-tag clause removed: 83 passed (`/tmp/t611-mutation.log`). New case 1 failed / 1 passed, `assert [] == ['TSLA']` (`/tmp/t611-red.log`). Restored clause. Green 84 passed ×3. Product source unchanged. Closing rounds: same as T-610. |
+
+## 2026-11-30
+
+| ID | Status | Evidence |
+|---|---|---|
+| T-612 | DONE | No-op abort left both loaders up: 2 failed / 1 passed (`/tmp/t612-red.log`). Restored product source. Green 3 passed (`/tmp/t612-green.log`). Product source unchanged. Closing rounds: r1 pytest 20,329 passed; r2/r3 credentials xdist flake then serial 11 passed. Vitest 11,717 passed / 21 skipped / 1,223 files each round. Cloud 58 failed / 4,319 passed / 23 skipped each round, 0 added / 0 removed against `66d50d603`. |
+| T-613 | DONE | Listener loop dropped: 1 failed / 11 passed, `expected []` (`/tmp/t613-red.log`). Restored product source. Green in `/tmp/vitest-new-green.log` (22 passed across the four new files). Product source unchanged. Closing rounds: same as T-612. |
+| T-614 | DONE | Timeout clears removed: 2 failed / 4 passed (`/tmp/t614-red.log`). Restored product source. Green in `/tmp/vitest-new-green.log`. Product source unchanged. Closing rounds: same as T-612. |
+| T-615 | DONE | Generation clears removed: 1 failed / 1 passed, `expected true to be false` (`/tmp/t615-red.log`). Safe-error sibling stayed green. Restored product source. Green in `/tmp/vitest-new-green.log`. Product source unchanged. Closing rounds: same as T-612. |
