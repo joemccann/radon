@@ -310,7 +310,7 @@ def _link_identical_release(root: Path, stage: Path, release: str, owner_uid: in
     return True
 
 
-def install_from_tar(stream, root: Path, release: str, *, owner_uid: int = 0, image_id: str | None = None, activate: bool = True) -> Path:
+def install_from_tar(stream, root: Path, release: str, *, owner_uid: int = 0, image_id: str | None = None, payload_sha256: str | None = None, activate: bool = True) -> Path:
     """Validate a bounded payload completely before selecting the new release."""
     if not isinstance(release, str) or not re.fullmatch(r"[0-9a-f]{40}", release):
         raise ValueError("exact release SHA required")
@@ -368,6 +368,9 @@ def install_from_tar(stream, root: Path, release: str, *, owner_uid: int = 0, im
         proof = {"version": 1, "release_sha": release, "cli_versions": versions, "sha256": hashes, "helper_sha256": helper_hashes}
         if image_id is not None:
             proof["image_id"] = _normalize_image_id(image_id)
+        # Only the image's inspected label belongs here. Callers must not pass an argv hash.
+        if payload_sha256 is not None:
+            proof["payload_sha256"] = _normalize_payload_sha256(payload_sha256)
         manifest = stage / "manifest.json"
         with manifest.open("w") as output:
             json.dump(proof, output, sort_keys=True)
@@ -393,8 +396,10 @@ def install_from_tar(stream, root: Path, release: str, *, owner_uid: int = 0, im
             _immutable_tree(target, owner_uid)
             existing_proof = json.loads((target / "manifest.json").read_text())
             existing_proof.pop("image_id", None)
+            existing_proof.pop("payload_sha256", None)
             compare = dict(proof)
             compare.pop("image_id", None)
+            compare.pop("payload_sha256", None)
             if existing_proof != compare:
                 raise ValueError("existing release differs from CI payload")
             for name, digest in hashes.items():
@@ -603,10 +608,13 @@ def _verify_linux_release(root: Path, release: str, owner_uid: int) -> None:
     if receipt.is_symlink():raise ValueError("unsafe recovery receipt")
     proof=json.loads(receipt.read_text())
     required={"version","release_sha","cli_versions","sha256","helper_sha256"}
-    if not isinstance(proof,dict) or not required<=set(proof) or set(proof)-required-{"image_id"} or type(proof["version"]) is not int or proof["version"]!=1 or proof["release_sha"]!=release:
+    optional={"image_id","payload_sha256"}
+    if not isinstance(proof,dict) or not required<=set(proof) or set(proof)-required-optional or type(proof["version"]) is not int or proof["version"]!=1 or proof["release_sha"]!=release:
         raise ValueError("recovery client receipt mismatch")
     if "image_id" in proof:
         _normalize_image_id(proof["image_id"])
+    if "payload_sha256" in proof:
+        _normalize_payload_sha256(proof["payload_sha256"])
     versions=proof["cli_versions"]
     if not isinstance(versions,dict) or set(versions)!={*PACKAGES,"agy"} or any(not isinstance(value,str) or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+",value) for value in versions.values()):
         raise ValueError("recovery client versions are not pinned")
@@ -620,6 +628,15 @@ def _verify_linux_release(root: Path, release: str, owner_uid: int) -> None:
 
 
 PAYLOAD_LABEL = "radon.model-clients.payload-sha256"
+
+
+def _normalize_payload_sha256(value: str) -> str:
+    if not isinstance(value, str):
+        raise ValueError("client payload hash is not a sha256 digest")
+    value = value.strip().lower()
+    if not re.fullmatch(r"[0-9a-f]{64}", value):
+        raise ValueError("client payload hash is not a sha256 digest")
+    return value
 
 
 def _normalize_image_id(image_id: str) -> str:
@@ -679,6 +696,16 @@ def _local_gateway_shas_with_id(engine: str, image_id: str) -> set[str]:
     return donors
 
 
+def _receipt_payload_sha256(folder: Path) -> str | None:
+    try:
+        proof=json.loads((folder/"manifest.json").read_text())
+        if not isinstance(proof,dict) or "payload_sha256" not in proof:
+            return None
+        return _normalize_payload_sha256(proof["payload_sha256"])
+    except (OSError,ValueError,TypeError,json.JSONDecodeError):
+        return None
+
+
 def _receipt_image_id(folder: Path) -> str | None:
     try:
         proof=json.loads((folder/"manifest.json").read_text())
@@ -722,6 +749,34 @@ def _label_from_inspect_json(raw: str) -> str:
     if not re.fullmatch(r"[0-9a-f]{64}",value):
         raise ValueError("gateway payload label is not a sha256 digest")
     return value
+
+
+def _optional_payload_label(engine: str, image: str) -> str | None:
+    """Inspected label, or None. Never a caller-supplied hash."""
+    try:
+        return _payload_label(engine, image)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+def _donor_payload_for_reuse(engine: str, image: str, folder: Path) -> str | None:
+    """Live label when the donor tag exists. Receipt hash only when the tag is gone.
+
+    A present image with a missing or malformed label is not a donor. The
+    receipt is not a substitute for that live label, so a rebuilt tag cannot
+    reuse clients recorded for an older payload.
+    """
+    if engine not in ("/usr/bin/podman","/usr/bin/docker"):
+        return None
+    if not re.fullmatch(r"ghcr\.io/joemccann/radon-model-gateway:[0-9a-f]{40}",image):
+        return None
+    result=subprocess.run([engine,"image","inspect",image],capture_output=True,text=True,timeout=20,check=False)
+    if result.returncode==0:
+        try:
+            return _label_from_inspect_json(result.stdout)
+        except ValueError:
+            return None
+    return _receipt_payload_sha256(folder)
 
 
 def _payload_label(engine: str, image: str) -> str:
@@ -890,7 +945,7 @@ def reuse_identical_image_clients(engine: str, image: str, release: str, *, root
                         continue
                     donor_image="ghcr.io/joemccann/radon-model-gateway:"+entry.name
                     try:
-                        if _payload_label(engine,donor_image)==requested_payload:
+                        if _donor_payload_for_reuse(engine,donor_image,entry)==requested_payload:
                             consider(entry.name)
                     except (OSError,ValueError,subprocess.SubprocessError):
                         continue
@@ -943,9 +998,10 @@ def stage_clients(engine: str, image: str, release: str) -> str:
     if reuse_identical_image_clients(engine, image, release, activate=False):
         return "model clients staged from verified identical image"
     image_id=_image_id(engine,image)
+    payload_sha256=_optional_payload_label(engine,image)
     with tempfile.TemporaryFile(dir=ROOT) as stream:
         export_from_image(engine, image, stream)
-        install_from_tar(stream, ROOT, release, image_id=image_id, activate=False)
+        install_from_tar(stream, ROOT, release, image_id=image_id, payload_sha256=payload_sha256, activate=False)
     with tempfile.TemporaryFile(dir=EXPORT_ROOT) as stream:
         export_from_image(engine,image,stream,darwin=True)
         publish_darwin_bundle(stream,EXPORT_ROOT/"releases",release)
@@ -1029,9 +1085,10 @@ def main(args: list[str]) -> int:
             image_id=_image_id(engine,image)
         except (OSError,ValueError,subprocess.SubprocessError):
             image_id=None
+        payload_sha256=_optional_payload_label(engine,image)
         with tempfile.TemporaryFile(dir=ROOT) as stream:
             export_from_image(engine, image, stream)
-            install_from_tar(stream, ROOT, release, image_id=image_id)
+            install_from_tar(stream, ROOT, release, image_id=image_id, payload_sha256=payload_sha256)
         with tempfile.TemporaryFile(dir=EXPORT_ROOT) as stream:
             export_from_image(engine,image,stream,darwin=True)
             publish_darwin_bundle(stream,EXPORT_ROOT/"releases",release)
