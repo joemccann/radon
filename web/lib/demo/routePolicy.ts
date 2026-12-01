@@ -242,6 +242,7 @@ export const DEMO_ROUTE_POLICY: Readonly<Record<string, DemoRoutePolicy>> = {
   "/api/leap": { GET: SCAN_SNAPSHOTS },
   "/api/ma-ratio": { GET: SCAN_SNAPSHOTS },
   "/api/margin-debt": { GET: SCAN_SNAPSHOTS },
+  "/api/margin-roc": { GET: SCAN_SNAPSHOTS },
   "/api/menthorq/cta": { GET: { mode: "demo-db", tables: ["menthorq_cta"] } },
   "/api/newsfeed/posts": {
     GET: { mode: "demo-db", tables: ["posts", "research_post_sources", "research_feedback"] },
