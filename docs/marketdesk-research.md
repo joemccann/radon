@@ -45,13 +45,11 @@ Company names used as market context do not by themselves make a report issuer
 research; off-book stock ratings, price targets, valuation theses and separate
 issuer-research sections cannot be admitted under a broad desk-note title.
 
-1. Identity: `research.identify` on the original article title and source facts.
-   Publisher evidence stops at the first confident layer: an explicit institution
-   that names a known firm, the email sender, a title alias, the filename or
-   library folder, then letterhead and disclaimer text. The institution folder
-   is that path layer when it names a firm. A topic bucket (`nuclear`, `other`)
-   is not a publisher. Publication does not download a PDF when an earlier layer
-   already names the firm. The alias table is `research.publishers`.
+1. Identity: `research.identify` on the article title, summary, folders, and any
+   publisher, institution, or sender already on the article. Layer order is the
+   [shared resolver](dropbox-research.md). A topic bucket (`nuclear`, `other`)
+   is not a publisher. Publication does not download a PDF to name the firm.
+   The alias table is `research.publishers`.
 2. Source facts must be present (`SOURCE_MATERIAL_MISSING` otherwise), and an
    unknown publisher remains held (`PUBLISHER_UNKNOWN`). Held rows are not
    released by a later subject match; they age out. Re-resolve them with
