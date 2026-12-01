@@ -110,3 +110,14 @@ Anti-regression: `test_uw_row_list_has_one_definition` and
 Evidence: the definition check failed on six copies, then `179 passed`
 across the row reader, earnings, catalysts, informed flow, and the four
 scanner suites.
+
+## Scanner historical vol
+
+Branch: `cursor/scanner-hv-a8d8`. Independent of the other entropy PRs.
+
+Strength and theta call `utils.close_to_close_hv.close_to_close_hv`.
+The leap scanner and `utils.realized_vol` stay separate. Their filters differ.
+
+Anti-regression: `test_scanner_hv_formula_has_one_home`.
+
+Evidence: `52 passed` on the HV reader and the strength and theta suites.
