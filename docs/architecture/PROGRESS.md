@@ -82,6 +82,46 @@ Anti-regression: `test_scanner_cache_reader_is_not_redefined` and
 Evidence: the redefinition check failed on the five scanners, then
 `164 passed` across the reader, the scan-cache gate, and the five scanner
 suites.
+## Cboe daily CSV
+
+Branch: `cursor/cboe-csv-a8d8`. Independent of #1675 and the payload-rows PR.
+
+`utils.cboe_csv.parse_daily_prices` is the MM/DD/YYYY walker. Straddle and
+VIX term structure pass the value column. COR and VIX correlation pass CLOSE.
+The VIX model spread parser stays separate. MSR uses the shared date
+and float parse, then drops non-positive closes.
+
+Anti-regression: `test_cboe_daily_csv_loop_has_one_home`.
+
+Evidence: the check failed while `fetch_msr.py` still parsed the date,
+then `290 passed` across the CSV reader, straddle, VIX term structure,
+COR, VIX correlation, MSR, and credit VIX suites.
+
+## UW payload rows
+
+Branch: `cursor/payload-rows-a8d8`. Independent of #1675.
+
+`rows_from_payload` is the only UW row-list reader. The three scanners
+and earnings, catalysts, and informed flow bind that function.
+
+Anti-regression: `test_uw_row_list_has_one_definition` and
+`test_rows_from_payload_keeps_dict_rows_only`.
+
+Evidence: the definition check failed on six copies, then `179 passed`
+across the row reader, earnings, catalysts, informed flow, and the four
+scanner suites.
+
+## Scanner historical vol
+
+Branch: `cursor/scanner-hv-a8d8`. Independent of the other entropy PRs.
+
+Strength and theta call `utils.close_to_close_hv.close_to_close_hv`.
+The leap scanner and `utils.realized_vol` stay separate. Their filters differ.
+
+Anti-regression: `test_scanner_hv_formula_has_one_home`.
+
+Evidence: `52 passed` on the HV reader and the strength and theta suites.
+
 ## ET calendar day
 
 Branch: `cursor/et-calendar-date-a8d8`. Independent of the other entropy PRs.

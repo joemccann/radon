@@ -29,6 +29,14 @@ The toast was the client hiding every failure, and the usual failure was admissi
 ## Review
 
 Catalog selectors and the Turso/JSON store now live in the gateway module. The app job writes that store after `refresh-catalog`. The knowledge query decision lives in `embed_rules`; each transport only binds `embed_query`. Scanner cache reads share `read_json_dict`.
+# Architecture entropy, payload rows (2026-11-28)
+
+- [x] T1 depends_on: [] One UW row list. Scanners and catalyst jobs bind it.
+- [ ] T2 depends_on: [] Cboe daily CSV parser, then scanner HV, then ET calendar day. Separate PRs from main.
+
+## Review
+
+`rows_from_payload` replaced six copies. Half-day clocks stay pending.
 
 # Repair gateway model resolution on both hosts
 

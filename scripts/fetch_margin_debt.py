@@ -327,10 +327,11 @@ def _write_db_cache(
     """Best-effort Turso mirror; data/margin_debt.json is the disk fallback.
 
     Two writes: the durable per-month margin_debt_history rows (skipped when
-    the FINRA file is unchanged — 809 upserts over HTTP are the expensive
-    part) and the full payload snapshot the Next.js route dbFirstReads. The
-    snapshot + heartbeat run EVERY cycle so the staleness banner notices a
-    silent writer (cf. feedback_service_health_heartbeat).
+    the FINRA file is unchanged) and the full payload snapshot the Next.js
+    route dbFirstReads. The history write is chunked multi-row INSERTs, not
+    one HTTP round-trip per month. The snapshot + heartbeat run EVERY cycle
+    so the staleness banner notices a silent writer
+    (cf. feedback_service_health_heartbeat).
     """
     try:
         from db import writer

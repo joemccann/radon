@@ -12823,3 +12823,99 @@ Serial from the repo root, Python 3.13.18, `/bin/bash` 3.2.57, caddy on PATH, no
 | 1 | credentials clock flake and hundred-commit git 128, then serial 2 passed and 1 passed; 20,257 passed / 2 failed / 11 skipped / 40 subtests (175.83s) | 11,692 passed / 21 skipped / 1,218 files (101.18s) | 58 failed / 4,307 passed / 23 skipped (974.17s) | 0 added / 0 removed |
 | 2 | credentials clock flake then serial 11 passed; 20,258 passed / 1 failed / 11 skipped / 40 subtests (181.99s) | 11,692 passed / 21 skipped / 1,218 files (113.09s) | 58 failed / 4,307 passed / 23 skipped (1,141.10s) | 0 added / 0 removed |
 | 3 | CTA missing-key string flake then serial 33 passed; 20,258 passed / 1 failed / 11 skipped / 40 subtests (193.26s) | 11,692 passed / 21 skipped / 1,218 files (109.68s) | 58 failed / 4,307 passed / 23 skipped (973.64s) | 0 added / 0 removed |
+
+## Delta audit 2026-11-28
+
+Range `2a4616f1277f2eabfcd77e7e35103775fd7101c0..2bb298ee2a65bc24d9ea438b10757e994245e69a`: 135 commits, 50 non-merge, 109 paths. Checkpoint on issue #83 is `audited-through: 2a4616f1277f2eabfcd77e7e35103775fd7101c0`. It carried no open verified finding. No open `testing/` PR. Highest id before tonight T-609. Next ids T-610 and T-611.
+
+`vitest.config.ts` lines 75 / functions 71 / branches 65 (`vitest.config.ts:121-123`) and `.github/workflows/ci.yml` are unchanged in the range. The range adds no `pytest.mark.skip`, `xfail`, `it.skip`, or `test.skip`. Re-triaged `TEST_LOG.md`: historical OPEN/BLOCKED rows T-488 / T-490 / T-492 / T-493 / T-495 have later DONE evidence. No open finding to carry.
+
+Standing root pytest before the fix: 1 failed / 20,225 passed / 11 skipped / 40 subtests (`/tmp/pytest-standing.log`). The failure is `test_grace_handler_runs_at_close_plus_10_on_trading_day`. Serial re-run of that file failed the same way (`/tmp/pytest-grace-serial.log`). Delta Python files, three runs: 581 passed each. Delta Vitest, eight files, three runs: 122 passed each.
+
+### T-610 — P1 — the post-close grace walker treats a half day as a 16:00 close
+
+`scripts/config/market_early_closes.json:3` closes 2026-11-27 at 13:00. The morning of 2026-11-28, `recent_trading_day()` in `scripts/tests/test_monitor_daemon/test_post_close_grace.py` (pre-fix) walked only weekends and full holidays, so it stopped on that Friday. `at_close_plus` then demanded a cycle at 16:10. `MonitorDaemon._market_was_open_within_grace` (`scripts/monitor_daemon/daemon.py:236`) probes `market_state(now - grace_minutes)` and correctly stayed dark (`assert 'grace_handler' in {}`). A temporary 16:00 clock window in that method ran the handler at 16:10 on the half day, skipped the real close-plus-10, and also opened the weekend and the holiday (`/tmp/t610-red.log`, 4 failed / 7 passed). The product gate was restored unchanged.
+
+Acceptance: the walker returns a weekday still open at 15:55 ET. 16:10 on the latest early close does not run the grace handler. Ten minutes after that session's real close does. Putting the grace probe back on a 16:00 clock window fails both new cases.
+
+### T-611 — P1 — a carried name in a public tier drops its prior private tag, and the elimination test stays green
+
+`scripts/fetch_equibles_ats_venue_share.py:1131-1134` tags a carried name when `name in prior_private or name not in public_names`. `test_a_carried_name_outside_every_public_tier_is_tagged_even_when_the_prior_cache_did_not` (`scripts/tests/test_equibles_ats_venue_share.py:684`) covers only the elimination arm: a prior cache with no private tag, YOFF tagged, TSLA left public. Removing `name in prior_private or` left that file 83 passed (`/tmp/t611-mutation.log`) and published carried TSLA with an empty private tag. The demo strip depends on that tag.
+
+Acceptance: a carried name that a public tier holds stays in `private_tickers` when the prior cache tagged it private. Removing the prior-tag clause fails that case and leaves the elimination case green.
+
+Audited through: 2bb298ee2a65bc24d9ea438b10757e994245e69a on 2026-11-28 — 2 new findings
+
+## Remediation 2026-11-28
+
+| Finding | Status | Red / green evidence |
+|---|---|---|
+| T-610 | DONE | Standing node failed with an empty result map. A 16:00 clock window: 4 failed / 7 passed (`/tmp/t610-red.log`). Restored `daemon.py`. Walker now requires `market_state` open at 15:55 (`test_post_close_grace.py:68`). Green: 11 passed ×3 (`/tmp/t610-green-1.log`). Product source unchanged. |
+| T-611 | DONE | Prior-tag clause removed: existing file 83 passed (`/tmp/t611-mutation.log`). New case: 1 failed / 1 passed, `assert [] == ['TSLA']` (`/tmp/t611-red.log`). Restored the clause. Green: 84 passed ×3 (`/tmp/t611-green-1.log`). Product source unchanged. |
+
+Delta files, three serial runs: Python 581 passed each (`/tmp/delta-pytest-1.log` through `-3`); Vitest 122 passed each, 8 files. Product source unchanged.
+
+### Closing gates 2026-11-28
+
+Serial from the repo root, Python 3.13.18, `/bin/bash` 3.2.57, caddy on PATH, node v26.12.1. Round 2 root pytest hit the known credentials deadline flake under load; the same node passed alone (2 passed in 0.65s, `/tmp/pytest-2-serial.log`). Vitest EXIT 0 each round. Cloud EXIT 1 each round on the same 58 nodes as a worktree of `2a4616f12` (0 added / 0 removed; sorted FAILED lists match). Those nodes are `test_app_runtime.py`, `test_control_service_wiring.py`, `test_ib_gateway_control.py`, `test_media_publication.py`, `test_monorepo_cutover.py`, `test_operator_topology_lifecycle.py`, and `test_sync_control_plane.py` (`pin[@]: unbound variable` under bash 3.2). Linux CI is the authority for that suite.
+
+| Round | Root pytest | Vitest | cloud/tests | FAILED vs `2a4616f12` |
+|---|---|---|---|---|
+| 1 | 20,229 passed / 11 skipped / 40 subtests (102.08s) | 11,701 passed / 21 skipped / 1,221 files (49.20s) | 58 failed / 4,319 passed / 23 skipped (949.49s) | 0 added / 0 removed |
+| 2 | credentials clock flake then serial 2 passed; 20,228 passed / 1 failed / 11 skipped / 40 subtests (163.46s) | 11,701 passed / 21 skipped / 1,221 files (101.31s) | 58 failed / 4,319 passed / 23 skipped (1,081.20s) | 0 added / 0 removed |
+| 3 | 20,229 passed / 11 skipped / 40 subtests (200.03s) | 11,701 passed / 21 skipped / 1,221 files (186.96s) | 58 failed / 4,319 passed / 23 skipped (1,169.45s) | 0 added / 0 removed |
+
+## Delta audit 2026-11-30
+
+Range `2bb298ee2a65bc24d9ea438b10757e994245e69a..66d50d6039218933d88c1c5b1f5ee1aa7f8d227d`: 20 commits / 16 non-merge / 138 paths. Checkpoint on issue #83 is `audited-through: 2bb298ee2a65bc24d9ea438b10757e994245e69a`. That comment carried no open verified finding. Open `testing/` PR #1681 (T-610, T-611) is CI-green; tonight skipped those. Highest id before tonight T-611. Next id T-612.
+
+Coverage thresholds (`vitest.config.ts:121-123`, lines 75 / functions 71 / branches 65) are unchanged. `.github/workflows/ci.yml` is unchanged. No new `skip` / `xfail` / `it.skip` in the range. Re-triaged `TEST_LOG.md`: T-488, T-490, T-492, T-493 and T-495 have later DONE rows. T-598 and T-599 remain DONE.
+
+Standing root pytest: 20,329 passed / 11 skipped / 40 subtests (`/tmp/pytest-standing.log`). Standing Vitest: 11,717 passed / 21 skipped / 1,223 files. Standing cloud: 58 failed / 4,319 passed / 23 skipped, same sorted FAILED nodes as a worktree of `66d50d603` (0 added / 0 removed). Linux CI is the authority for that suite. Delta Python files: 345 passed ×3. Delta Vitest files: 216 passed / 24 files ×3.
+
+### T-612 — P1 — a hung options-chain fetch can leave the loader up, and no test fails if the abort is a no-op
+
+`web/components/ticker-detail/OptionsChainTab.tsx:1155` and `:1318` abort `/api/options/expirations` and `/api/options/chain` after 15 seconds. Replacing both `controller.abort()` calls with `undefined` left the expiration loader and both "Loading chain" statuses up (`/tmp/t612-red.log`, 2 failed / 1 passed). The CSS centering case stayed green.
+
+Acceptance: a fetch that never resolves clears "Loading expirations" and "Loading chain" after 15 seconds and shows an alert containing "Unable to connect". A no-op timeout fails both cases.
+
+### T-613 — P1 — order toasts reach a subscriber, and the drain tests stay green if that path is dropped
+
+`web/lib/OrderActionsContext.tsx:101` delivers a notification to every listener and returns. `web/components/WorkspaceShell.tsx:487` is that subscriber. Dropping the listener loop left `heard` empty (`/tmp/t613-red.log`, 1 failed / 11 passed). The drain cases stayed green.
+
+Acceptance: a subscriber hears `{ type: "success", message: "AAPL order cancelled" }` and `drainNotifications()` is empty. Dropping the listener loop fails that case.
+
+### T-614 — P2 — a silent ticker search can stay on Searching, and no test fails if the timeouts stop clearing it
+
+`web/components/TickerSearch.tsx:156` clears loading after 8 seconds when an open socket never answers. `TickerSearch.tsx:191` clears loading and calls `onSearchUnavailable` after 10 seconds when the socket never opens. Removing those clears left "Searching..." up and the callback at 0 calls (`/tmp/t614-red.log`, 2 failed / 4 passed).
+
+Acceptance: an open socket that never answers clears "Searching..." at 8 seconds without calling `onSearchUnavailable`, and a socket that never opens calls it once at 10 seconds and clears "Searching...". Removing those clears fails both cases.
+
+### T-615 — P2 — the first sync can keep spinning after the reader identity changes
+
+`web/lib/useSyncHook.ts:299`, `:308`, `:312` and `:334` clear loading when `init()` sees a return-cache generation change. Removing those four clears left `loading` true (`/tmp/t615-red.log`, 1 failed / 1 passed). The sibling safe-error case stayed green.
+
+Acceptance: a generation change during the first read leaves `loading` false, `data` null and `error` null. Removing the generation clears fails that case.
+
+Audited through: 66d50d6039218933d88c1c5b1f5ee1aa7f8d227d on 2026-11-30 — 4 new findings
+
+## Remediation 2026-11-30
+
+| Finding | Status | Red / green evidence |
+|---|---|---|
+| T-612 | DONE | No-op abort: 2 failed / 1 passed (`/tmp/t612-red.log`). Restored product source. Green: 3 passed (`/tmp/t612-green.log`). |
+| T-613 | DONE | Listener loop dropped: 1 failed / 11 passed, `expected []` (`/tmp/t613-red.log`). Restored product source. Green in `/tmp/vitest-new-green.log`. |
+| T-614 | DONE | Timeout clears removed: 2 failed / 4 passed (`/tmp/t614-red.log`). Restored product source. Green in `/tmp/vitest-new-green.log`. |
+| T-615 | DONE | Generation clears removed: 1 failed / 1 passed, `expected true to be false` (`/tmp/t615-red.log`). Restored product source. Green in `/tmp/vitest-new-green.log`. |
+
+The four new files together: 22 passed (`/tmp/vitest-new-green.log`). Product source unchanged.
+
+### Closing gates 2026-11-30
+
+Serial from the repo root, Python 3.13.18, `/bin/bash` 3.2.57, caddy on PATH, node v26.12.1. Rounds 2 and 3 each failed `test_real_stalled_vault_stops_at_request_deadline_or_disconnect[True]` under xdist (elapsed 1.005s and 1.008s against a 1.0s bound). The same file passed alone, 11 passed ×3 (`/tmp/credentials-serial-1.log` through `-3`). Vitest EXIT 0 each round. Cloud EXIT 1 each round on the same 58 nodes as the worktree of `66d50d603` (0 added / 0 removed). Linux CI is the authority for that suite.
+
+| Round | Root pytest | Vitest | cloud/tests | FAILED vs `66d50d603` |
+|---|---|---|---|---|
+| 1 | 20,329 passed / 11 skipped / 40 subtests (178.32s) | 11,717 passed / 21 skipped / 1,223 files (102.64s) | 58 failed / 4,319 passed / 23 skipped (980.85s) | 0 added / 0 removed |
+| 2 | credentials clock flake then serial 11 passed; 20,328 passed / 1 failed / 11 skipped / 40 subtests (190.61s) | 11,717 passed / 21 skipped / 1,223 files (102.33s) | 58 failed / 4,319 passed / 23 skipped (979.04s) | 0 added / 0 removed |
+| 3 | credentials clock flake then serial 11 passed; 20,328 passed / 1 failed / 11 skipped / 40 subtests (185.34s) | 11,717 passed / 21 skipped / 1,223 files (101.04s) | 58 failed / 4,319 passed / 23 skipped (976.02s) | 0 added / 0 removed |

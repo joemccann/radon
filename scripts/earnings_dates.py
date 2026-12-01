@@ -41,6 +41,7 @@ if str(_SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(_SCRIPT_DIR))
 
 from utils.market_calendar import et_calendar_date as _et_today  # noqa: E402
+from utils.payload_rows import rows_from_payload as _rows_from_payload  # noqa: E402
 
 try:
     from dotenv import load_dotenv  # type: ignore[import-untyped]
@@ -96,16 +97,6 @@ def _parse_day(value: Any) -> Optional[date]:
 
 def _days_until(event_day: date, today: date) -> int:
     return (event_day - today).days
-
-
-def _rows_from_payload(payload: Any) -> list[dict[str, Any]]:
-    if isinstance(payload, dict):
-        data = payload.get("data")
-        if isinstance(data, list):
-            return [r for r in data if isinstance(r, dict)]
-    if isinstance(payload, list):
-        return [r for r in payload if isinstance(r, dict)]
-    return []
 
 
 def _to_float(value: Any) -> Optional[float]:
