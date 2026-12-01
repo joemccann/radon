@@ -463,7 +463,7 @@ Steps 6 to 8 write into the bot's home only as the bot: your account reads your 
 
    ```bash
    for l in security security-deepsec; do git init -q --bare ~/radon-runner/state/$l/held.git && git --git-dir=$HOME/radon-runner/state/$l/held.git fetch -q ~/radon-runner/state/$l/held.bundle 'refs/heads/*:refs/heads/*' && rm ~/radon-runner/state/$l/held.bundle; done
-   cd ~/radon-runner/state/security-deepsec/keep/.deepsec && npm ci && ./node_modules/.bin/deepsec --version   # expect 2.3.8
+   cd ~/radon-runner/state/security-deepsec/keep/.deepsec && npm ci && ./node_modules/.bin/deepsec --version   # expect 2.3.16
    ```
 
 10. Operator tab, after the PR that moved the loops merges, install all seven loops (step 2), then smoke one:
