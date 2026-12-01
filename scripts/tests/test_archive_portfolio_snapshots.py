@@ -5,6 +5,7 @@ import gzip
 import json
 import sqlite3
 import sys
+import tracemalloc
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -405,3 +406,65 @@ def test_run_archive_delete_only_with_allow_flag(db, tmp_path):
     )
     assert summary["deleted"] == 3
     assert summary["archived"] == 0
+
+
+# Same harness, 600-line partition (678_600 uncompressed bytes):
+# before 2_804_300 resident bytes, after 413_608. Peak does not grow with the
+# partition (415_362 at 1_200 lines).
+CHUNK_MERGE_PEAK_BYTES = 1_000_000
+
+
+def test_chunk_merge_does_not_resident_the_month_partition(tmp_path):
+    """A one-day merge must not hold the existing month partition in memory."""
+    payload = json.dumps({"positions": [{"s": "SPY", "q": 10, "note": "x" * 1024}]})
+    n = 600
+    rows = []
+    for i in range(n):
+        hh, rem = divmod(i, 3600)
+        mm, ss = divmod(rem, 60)
+        taken_at = f"2026-05-01T{hh:02d}:{mm:02d}:{ss:02d}.000000Z"
+        rows.append((taken_at, payload))
+    partition = arch.rows_to_jsonl_bytes(rows)
+    arch.write_partition_atomic(tmp_path / "2026-05.jsonl.gz", partition)
+
+    replaced = rows[0][0]
+    fresh = "2026-05-02T00:00:00.000000Z"
+    replacement = json.dumps({"positions": [{"s": "QQQ", "q": 1}]})
+    tracemalloc.start()
+    arch._write_and_verify_chunk(
+        tmp_path,
+        "2026-05",
+        [(fresh, replacement), (replaced, replacement)],
+    )
+    _current, peak = tracemalloc.get_traced_memory()
+    tracemalloc.stop()
+    assert peak <= CHUNK_MERGE_PEAK_BYTES
+
+    stored = arch.read_partition_rows(tmp_path / "2026-05.jsonl.gz")
+    assert list(stored) == sorted(stored)
+    assert len(stored) == n + 1
+    assert fresh in stored
+    assert json.loads(stored[replaced])["payload"] == {"positions": [{"s": "QQQ", "q": 1}]}
+    assert json.loads(stored[rows[1][0]])["payload"]["positions"][0]["s"] == "SPY"
+
+
+def test_unsorted_partition_merge_still_dedups_and_sorts(tmp_path):
+    """A hand-edited partition still merges; the hot path stays the sorted stream."""
+    path = tmp_path / "2026-05.jsonl.gz"
+    lines = [
+        json.dumps({"taken_at": "2026-05-09T00:00:00Z", "payload": {"old": 1}}),
+        json.dumps({"taken_at": "2026-05-03T00:00:00Z", "payload": {"old": 2}}),
+    ]
+    arch.write_partition_atomic(path, ("\n".join(lines) + "\n").encode())
+    arch._write_and_verify_chunk(
+        tmp_path,
+        "2026-05",
+        [("2026-05-09T00:00:00Z", '{"new": 3}'), ("2026-05-01T00:00:00Z", '{"new": 4}')],
+    )
+    stored = arch.read_partition_rows(path)
+    assert list(stored) == [
+        "2026-05-01T00:00:00Z",
+        "2026-05-03T00:00:00Z",
+        "2026-05-09T00:00:00Z",
+    ]
+    assert json.loads(stored["2026-05-09T00:00:00Z"])["payload"] == {"new": 3}

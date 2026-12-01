@@ -145,4 +145,39 @@ describe("TickerSearch IB-disconnected handling", () => {
 
     expect(onSearchUnavailable).toHaveBeenCalledTimes(1);
   });
+
+  it("clears Searching when an open socket never answers", async () => {
+    const onSearchUnavailable = vi.fn();
+    render(React.createElement(TickerSearch, { onSelect: vi.fn(), onSearchUnavailable }));
+    await focusToConnect();
+    act(() => latestWs().simulateOpen());
+
+    act(() => { fireEvent.change(screen.getByRole("combobox"), { target: { value: "AAPL" } }); });
+    act(() => vi.advanceTimersByTime(200));
+    expect(screen.getByText("Searching...")).toBeTruthy();
+    expect(latestWs().sent).toEqual([JSON.stringify({ action: "search", pattern: "AAPL" })]);
+
+    act(() => vi.advanceTimersByTime(8_000));
+
+    expect(screen.queryByText("Searching...")).toBeNull();
+    expect(onSearchUnavailable).not.toHaveBeenCalled();
+    expect(latestWs().readyState).toBe(MockWebSocket.OPEN);
+  });
+
+  it("reports search unavailable when the socket never opens", async () => {
+    const onSearchUnavailable = vi.fn();
+    render(React.createElement(TickerSearch, { onSelect: vi.fn(), onSearchUnavailable }));
+    await focusToConnect();
+    expect(latestWs().readyState).toBe(MockWebSocket.CONNECTING);
+
+    act(() => { fireEvent.change(screen.getByRole("combobox"), { target: { value: "AAPL" } }); });
+    act(() => vi.advanceTimersByTime(200));
+    expect(screen.getByText("Searching...")).toBeTruthy();
+    expect(onSearchUnavailable).not.toHaveBeenCalled();
+
+    act(() => vi.advanceTimersByTime(10_000));
+
+    expect(onSearchUnavailable).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText("Searching...")).toBeNull();
+  });
 });
