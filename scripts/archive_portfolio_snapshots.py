@@ -335,6 +335,136 @@ def _require_delete_safety(
         )
 
 
+_TAKEN_AT_PREFIX = '{"taken_at": "'
+
+
+class _UnsortedPartition(Exception):
+    """Existing partition is not taken_at-sorted; caller falls back to a full load."""
+
+
+def _taken_at_from_line(line: str) -> str | None:
+    """Read ``taken_at`` without parsing the fat payload object."""
+    if line.startswith(_TAKEN_AT_PREFIX):
+        end = line.find('"', len(_TAKEN_AT_PREFIX))
+        if end > len(_TAKEN_AT_PREFIX):
+            return line[len(_TAKEN_AT_PREFIX):end]
+    try:
+        taken_at = json.loads(line)["taken_at"]
+    except (ValueError, KeyError, TypeError):
+        return None
+    return taken_at if isinstance(taken_at, str) else None
+
+
+def _iter_partition_lines(path: Path) -> Iterator[tuple[str, str]]:
+    """Yield ``(taken_at, line)`` from a gzip JSONL partition, one line at a time."""
+    if not path.exists():
+        return
+    with gzip.open(path, "rt", encoding="utf-8") as fh:
+        for raw in fh:
+            line = raw.strip()
+            if not line:
+                continue
+            taken_at = _taken_at_from_line(line)
+            if taken_at is None:
+                continue
+            yield taken_at, line
+
+
+def _encode_row_line(taken_at: str, payload: str) -> bytes:
+    line = json.dumps(
+        {"taken_at": taken_at, "payload": _payload_to_jsonable(payload)}
+    )
+    return (line + "\n").encode("utf-8")
+
+
+def _collapsed_existing(path: Path) -> Iterator[tuple[str, str]]:
+    """Yield existing lines in order, keeping the last line of a duplicate key.
+
+    Matches ``read_partition_rows`` (later line overwrites). Raises
+    ``_UnsortedPartition`` when a key goes backwards.
+    """
+    prev: tuple[str, str] | None = None
+    for item in _iter_partition_lines(path):
+        if prev is not None and item[0] < prev[0]:
+            raise _UnsortedPartition
+        if prev is not None and prev[0] != item[0]:
+            yield prev
+        prev = item
+    if prev is not None:
+        yield prev
+
+
+def _stream_merge_partition(
+    path: Path,
+    tmp: Path,
+    new_by_key: dict[str, str],
+) -> None:
+    """Write a taken_at-sorted merge of ``path`` and ``new_by_key`` to ``tmp``.
+
+    Holds one existing line plus the bounded new chunk. New rows win on
+    conflict. Raises ``_UnsortedPartition`` if ``path`` is not sorted.
+    """
+    new_keys = sorted(new_by_key)
+    existing = _collapsed_existing(path)
+    try:
+        cur = next(existing, None)
+        index = 0
+        with gzip.open(tmp, "wb") as out:
+            while cur is not None or index < len(new_keys):
+                if cur is None or (index < len(new_keys) and new_keys[index] <= cur[0]):
+                    key = new_keys[index]
+                    out.write(_encode_row_line(key, new_by_key[key]))
+                    if cur is not None and cur[0] == key:
+                        cur = next(existing, None)
+                    index += 1
+                else:
+                    out.write((cur[1] + "\n").encode("utf-8"))
+                    cur = next(existing, None)
+    finally:
+        existing.close()
+
+
+def merge_chunk_into_partition(path: Path, chunk: list[tuple[str, str]]) -> None:
+    """Merge ``chunk`` into ``path`` without residenting the existing partition.
+
+    A partition this writer produced is taken_at-sorted, so the hot path is a
+    streaming merge. An unsorted file falls back to the in-memory merge so a
+    hand-edited partition still dedups.
+    """
+    new_by_key: dict[str, str] = {}
+    for taken_at, payload in chunk:
+        new_by_key[taken_at] = payload
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    try:
+        try:
+            _stream_merge_partition(path, tmp, new_by_key)
+        except _UnsortedPartition:
+            tmp.unlink(missing_ok=True)
+            write_partition_atomic(path, merge_partition_bytes(read_partition_rows(path), chunk))
+            return
+        os.replace(tmp, path)
+    except Exception:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
+def _missing_partition_keys(path: Path, wanted: set[str]) -> set[str]:
+    """Return wanted keys absent from ``path``, scanning one line at a time."""
+    missing = set(wanted)
+    if not missing or not path.exists():
+        return missing
+    lines = _iter_partition_lines(path)
+    try:
+        for taken_at, _line in lines:
+            missing.discard(taken_at)
+            if not missing:
+                break
+    finally:
+        lines.close()
+    return missing
+
+
 def _write_and_verify_chunk(
     archive_dir: Path,
     month: str,
@@ -344,15 +474,11 @@ def _write_and_verify_chunk(
 
     Returns the partition path. Upload is deferred until the month is fully
     flushed so B2 receives the complete merge (not a partial mid-month chunk).
+    The merge streams the existing gzip partition; it does not load it.
     """
     path = archive_dir / f"{month}.jsonl.gz"
-    existing = read_partition_rows(path)
-    merged = merge_partition_bytes(existing, chunk)
-    write_partition_atomic(path, merged)
-
-    on_disk = set(read_partition_rows(path))
-    fetched = {ta for ta, _ in chunk}
-    missing = fetched - on_disk
+    merge_chunk_into_partition(path, chunk)
+    missing = _missing_partition_keys(path, {ta for ta, _ in chunk})
     if missing:
         raise RuntimeError(
             f"archive verify failed for {month}: {len(missing)} rows missing on disk"
