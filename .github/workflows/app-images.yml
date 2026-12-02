@@ -410,6 +410,10 @@ jobs:
             ghcr.io/joemccann/radon-model-gateway:latest
           build-args: |
             MODEL_CLIENTS_PAYLOAD_SHA256=${{ steps.pyimage.outputs.payload }}
+          # CIP-041: podman inspect can leave Config.Labels empty while the
+          # manifest annotation is still visible. Same hash, fail-closed reader.
+          annotations: |
+            manifest:radon.model-clients.payload-sha256=${{ steps.pyimage.outputs.payload }}
           cache-from: ${{ steps.gateway-cache.outputs.cache_from }}
           cache-to: ${{ github.ref == 'refs/heads/main' && github.event_name == 'push' && 'type=registry,ref=ghcr.io/joemccann/radon-model-gateway:buildcache,mode=max' || '' }}
           provenance: false

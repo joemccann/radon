@@ -3476,3 +3476,90 @@ Status `VALIDATING`.
 then green. Related reuse, stage, install, recovery, and dedupe tests
 80 passed. Full suites, Vitest, Docker builds, and workflow lint are left
 to PR CI.
+
+## CIP-041 - read the payload hash when Config.Labels is empty (2026-12-02) - VALIDATING
+
+CIP-039 and CIP-040 are on main. Seven successful deploys after the CIP-040
+merge still printed `model clients staged from exact CI image`. The gap
+from `exact release image set already local` to that line is the export:
+
+| Run | Deploy job | Staging gap |
+|---|---|---|
+| [46799456884](https://github.com/joemccann/radon/actions/runs/46799456884) | 196s (job 143183368622) | 28.6s |
+| [46791929864](https://github.com/joemccann/radon/actions/runs/46791929864) | 169s | 26.8s |
+| [46752867466](https://github.com/joemccann/radon/actions/runs/46752867466) | 167s | 23.3s |
+| [46751418713](https://github.com/joemccann/radon/actions/runs/46751418713) | 193s | 26.3s |
+| [46747020475](https://github.com/joemccann/radon/actions/runs/46747020475) | 138s | 20.8s |
+| [46682260470](https://github.com/joemccann/radon/actions/runs/46682260470) | 204s | 44.3s |
+| [46574736921](https://github.com/joemccann/radon/actions/runs/46574736921) | 170s | 28.8s |
+
+Staging-gap median 26.8s. Those gateway builds passed
+`MODEL_CLIENTS_PAYLOAD_SHA256=3f3f55460fb82516a1576d0fac60859a55940646c89029bc39776904ef394567`
+(run 46799456884, build-arg line). Podman v5 inspect JSON keeps
+`Config.Labels`, top-level `Labels`, and manifest `Annotations` as separate
+maps. CIP-039 uses `Config.Labels` whenever that value is a dict, so an
+empty map hides a hash the other maps hold. A present donor with no live
+hash still refuses the receipt, so the miss repeats on every deploy.
+Prepull keeps the green-line tag, so the donor image is usually still local.
+
+Comparable warm mixed clocks, most recent ten successful deploys, excluding
+failed and cancelled runs and queue-degraded
+[46555391443](https://github.com/joemccann/radon/actions/runs/46555391443)
+(clock 1366s; deploy started about 15 minutes after prepull),
+[46558417241](https://github.com/joemccann/radon/actions/runs/46558417241)
+(clock 536s; shard start spread about 2 minutes), and
+[46568202485](https://github.com/joemccann/radon/actions/runs/46568202485)
+(clock 487s; prepull started about 2 minutes after the last gate):
+369, 376, 383, 393, 403, 411, 417, 423, 425, 444. p50 407s, p95 444s.
+Run IDs: 46799456884, 46791929864, 46752867466, 46751418713, 46747020475,
+46682260470, 46574736921, 46573820067, 46573001024, 46572114812. Queue on
+these runs is 2-3s and is not part of the gain. Deploy job walls on the
+same runs: 196, 169, 167, 193, 138, 204, 170, 175, 170, 169; p50 170s.
+Runner-seconds p50 3293. Gateway job walls 89-123s with layers `CACHED`
+on 46799456884 (one 25s reuse). Node image walls 97-141s, warm versus the
+250-340s cold proxy. 10% of 407s is 41s. Cutting the export is about 27s,
+which clears 15s and not 10%.
+
+**Change.** `_label_from_inspect_json` reads a valid
+`radon.model-clients.payload-sha256` from `Config.Labels`, top-level
+`Labels`, or `Annotations`. An empty `Config.Labels` map no longer hides
+the other two. A missing hash, a present non-digest, or two sources that
+disagree still export. A present donor with no live hash still does not
+fall back to the receipt. A successful reuse stamps the live hash onto the
+cloned receipt so a later pruned tag can match. The gateway build also sets
+that hash as an OCI manifest annotation
+(`manifest:radon.model-clients.payload-sha256`), the same value as the
+existing build-arg. The python image is not stamped. Exact SHA admission,
+clone digest checks, the 40-second stability window, rollback, and health
+checks stay. No `needs` edge and no test inventory change.
+`model_clients.py` is control-plane, so sync installs the reader before
+`stage-model-clients`. Images built before this annotation still reuse when
+top-level `Labels` or `Config.Labels` already holds the hash. The first
+deploy of an annotation-only image still exports and writes the receipt.
+Later same-payload deploys are the after-sample.
+
+**Safety and revert trigger.** Fail closed to export. Revert if a reused
+receipt hash does not match an export of a payload-identical image, if a
+missing or malformed label reuses, if disagreeing sources reuse, if a
+present donor with no live hash reuses from the receipt, or if five
+post-merge deploys with an unchanged payload and a readable live hash still
+print `staged from exact CI image`.
+
+| Job | Before | After | % change |
+|---|---|---|---|
+| Deploy to VPS | 170s | pending | TBD until 5 samples |
+
+Before is the deploy-job p50 on the ten warm mixed runs above.
+Acceptance remains five comparable warm mixed deploys before and five after
+the reader is on the host: same-class p50 at least 10% and 15s faster; p95
+no worse than 5% or 15s; cold p50 no worse than 10%; runner minutes no more
+than 20% higher. The expected save clears 15s and not 10% of the 407s mixed
+p50. Runner minutes fall with the shorter deploy. Status `VALIDATING`.
+
+**Verification.** `cloud/tests/test_cip041_payload_annotation_reuse.py` was
+red (empty `Config.Labels` hid a top-level hash; an annotation-only hash
+missed; a disagreeing annotation still reused) then green.
+`scripts/tests/test_cip041_payload_annotation.py` was red (gateway build
+had no manifest annotation) then green. Related reuse, stage, install,
+recovery, and dedupe tests passed. Full suites, Vitest, Docker builds, and
+workflow lint are left to PR CI.
