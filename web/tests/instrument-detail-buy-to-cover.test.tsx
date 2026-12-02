@@ -9,6 +9,7 @@ import InstrumentDetailModal from "../components/InstrumentDetailModal";
 import PositionTable from "../components/PositionTable";
 import type { PortfolioData, PortfolioLeg, PortfolioPosition } from "@/lib/types";
 import type { PriceData } from "@/lib/pricesProtocol";
+import { isEquityOvernightEt } from "@/lib/marketCalendar";
 
 // T-462: the ticket now reads live-feed connectivity from
 // RealtimePricesContext at the owner surface; these specs exercise
@@ -243,6 +244,7 @@ describe("InstrumentDetailModal buy-to-cover", () => {
       quantity: 2_500,
       limitPrice: 170,
       tif: "DAY",
+      overnight: isEquityOvernightEt(new Date()),
     });
   });
 
