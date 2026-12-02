@@ -329,7 +329,8 @@ _BLOCK_BEGIN = re.compile(r"-----BEGIN [A-Z0-9 ]+-----")
 _BLOCK_END = re.compile(r"-----END [A-Z0-9 ]+-----")
 
 
-_ASSIGNED_QUOTE = re.compile(r"""[=:]\s*[A-Za-z]{0,2}(["'])""")
+# The delimiters the canonical tokenizer accepts around a value.
+_ASSIGNED_QUOTE = re.compile(r"""[=:]\s*[A-Za-z]{0,2}(["'`])""")
 
 
 def _quote_index(line: str, quote: str, start: int = 0) -> int:

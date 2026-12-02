@@ -616,7 +616,7 @@ def test_ingest_keeps_an_embedded_line_break_from_forging_a_second_line(logd, tm
     assert "first" in lines[0] and "forged" in lines[0] and "more" in lines[0]
 
 
-@pytest.mark.parametrize("quote", ['"', "'"])
+@pytest.mark.parametrize("quote", ['"', "'", "`"])
 def test_follow_hides_a_quoted_value_continued_on_unindented_lines(logd, quote):
     # The whole-text scrubber hides a quoted value that closes on a later
     # line. The follower sees the lines one at a time: the opener is
