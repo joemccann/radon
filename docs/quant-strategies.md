@@ -120,7 +120,9 @@ summary and all progress go to stderr.
 `--persist` writes `data/quant/<strategy>_<mode>.json` (atomic, fallback
 only), then the Turso rows. Manual persist does not write a heartbeat; the
 scheduled run writes the one `quant-targets` heartbeat. A failed Turso write
-re-raises; the disk copy is never treated as success.
+of the targets re-raises; the disk copy is never treated as success. An ok
+heartbeat transport failure after a completed or empty run is logged and
+does not fail the oneshot.
 
 ## 7. Storage
 
