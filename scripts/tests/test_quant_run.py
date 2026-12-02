@@ -210,6 +210,58 @@ class TestScheduled:
         assert quant_run.main(["--scheduled"], load_prices=_fake_prices) == 0
         assert [h[:2] for h in calls["health"]] == [("quant-targets", "ok")]
 
+    def test_empty_strategies_ok_heartbeat_timeout_does_not_fail_the_oneshot(self, monkeypatch, capsys):
+        """Page f7eb24087604af4db6d4c64f22341740 (2026-12-02 21:25Z):
+        RADON_QUANT_STRATEGIES was empty, the ok heartbeat raised
+        HranaHttpError TimeoutError, and the uncaught exception exited 1.
+        systemd recorded Result=exit-code / NRestarts=0 and the unit
+        watchdog paged P1. A heartbeat blip on the clean no-op must not
+        fail the oneshot or load prices."""
+        from db.hrana_http import HranaHttpError
+
+        def boom(state, **kwargs):
+            raise HranaHttpError("TimeoutError: The read operation timed out")
+
+        def prices(*_args, **_kwargs):
+            raise AssertionError("empty strategies must not load prices")
+
+        monkeypatch.setattr(quant_run, "_heartbeat", boom)
+        monkeypatch.delenv("RADON_QUANT_STRATEGIES", raising=False)
+        code = quant_run.main(["--scheduled"], load_prices=prices)
+        err = capsys.readouterr().err
+
+        assert code == 0
+        assert "RADON_QUANT_STRATEGIES is empty" in err
+        assert "service_health heartbeat failed" in err
+        assert "TimeoutError: The read operation timed out" in err
+
+    def test_successful_scheduled_ok_heartbeat_timeout_still_exits_zero(self, tmp_path, monkeypatch, capsys):
+        """The same uncaught ok heartbeat sits after a successful persist.
+        A Turso read timeout there must not fail the oneshot once targets
+        are already written."""
+        from db.hrana_http import HranaHttpError
+
+        calls = {}
+        self._writers(monkeypatch, calls)
+        monkeypatch.setattr(quant_run, "_DATA_DIR", tmp_path)
+
+        def boom(state, **kwargs):
+            calls.setdefault("health", []).append(("quant-targets", state, kwargs))
+            if state == "ok":
+                raise HranaHttpError("TimeoutError: The read operation timed out")
+
+        code = quant_run.run_scheduled(
+            heartbeat=boom,
+            load_prices=_fake_prices,
+            env={"RADON_QUANT_STRATEGIES": "inverse_vol", "RADON_QUANT_SLEEVE_PCT": "0.2"},
+            net_liq=1_000_000.0,
+        )
+        err = capsys.readouterr().err
+
+        assert code == 0
+        assert [t[0] for t in calls["targets"]] == ["inverse_vol"]
+        assert "service_health heartbeat failed" in err
+
 
 # --------------------------------------------------------------------------- #
 # Turso contract (sqlite3 stand-in for libsql)                                 #
