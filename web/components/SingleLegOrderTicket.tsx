@@ -185,7 +185,8 @@ export default function SingleLegOrderTicket({
 }: SingleLegOrderTicketProps) {
   const [action, setAction] = useState<SingleLegOrderAction>(defaultAction);
   const [tif, setTif] = useState<SingleLegOrderTif>(defaultTif);
-  const [overnight, setOvernight] = useState(() => isEquityOvernightEt(new Date()));
+  const [overnightDefault] = useState(() => isEquityOvernightEt(new Date()));
+  const [overnight, setOvernight] = useState(overnightDefault);
   const [innerOrderType, setInnerOrderType] = useState<IbOrderType>("LMT");
   const [innerStopPrice, setInnerStopPrice] = useState("");
   const orderType = orderTypeProp ?? innerOrderType;
@@ -303,7 +304,7 @@ export default function SingleLegOrderTicket({
             tif,
             orderType,
             stopPrice: parsedStop,
-            ...(showOvernight && orderType === "LMT" ? { overnight } : {}),
+            ...(showOvernight && orderType === "LMT" && overnight !== overnightDefault ? { overnight } : {}),
           }),
         ),
       });
@@ -341,6 +342,7 @@ export default function SingleLegOrderTicket({
     tif,
     orderType,
     overnight,
+    overnightDefault,
     showOvernight,
     placeUrl,
     buildPayload,

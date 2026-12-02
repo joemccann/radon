@@ -324,7 +324,8 @@ function NewOrderForm({
   const [orderType, setOrderType] = useState<IbOrderType>("LMT");
   const [stopPrice, setStopPrice] = useState("");
   const [tif, setTif] = useState<"DAY" | "GTC">("DAY");
-  const [overnight, setOvernight] = useState(() => isEquityOvernightEt(new Date()));
+  const [overnightDefault] = useState(() => isEquityOvernightEt(new Date()));
+  const [overnight, setOvernight] = useState(overnightDefault);
   const [loading, setLoading] = useState(false);
   // R-281: `loading` is render state, so two clicks in one tick both see
   // false. The ref is the synchronous double-submit guard.
@@ -537,15 +538,17 @@ function NewOrderForm({
       ? buildSingleLegOrderPayload({
           ticker, action, quantity: parsedQty, limitPrice: parsedPrice, tif, position, orderType,
           stopPrice: parsedStop,
-          ...(orderType === "LMT" && !(
-            position != null
-            && position.structure_type !== "Stock"
-            && position.legs.length === 1
-            && position.legs[0].strike != null
-          ) ? { overnight } : {}),
+          ...(orderType === "LMT"
+            && overnight !== overnightDefault
+            && !(
+              position != null
+              && position.structure_type !== "Stock"
+              && position.legs.length === 1
+              && position.legs[0].strike != null
+            ) ? { overnight } : {}),
         })
       : null,
-    [isValid, ticker, action, parsedQty, parsedPrice, tif, position, orderType, parsedStop, overnight],
+    [isValid, ticker, action, parsedQty, parsedPrice, tif, position, orderType, parsedStop, overnight, overnightDefault],
   );
   const payloadKey = placePayload ? canonicalPayloadKey({ url: "/api/orders/place", body: placePayload }) : null;
   const { armed: confirmStep, arm, disarm } = useArmedConfirm(payloadKey);
