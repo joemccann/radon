@@ -212,6 +212,7 @@ order.smartComboRoutingParams = [
 | `transmit` | `bool` | `True` | Transmit to IB (False = hold) |
 | `parentId` | `int` | `0` | Parent order ID (bracket orders) |
 | `outsideRth` | `bool` | `False` | Allow outside regular trading hours |
+| `includeOvernight` | `bool` | `False` | Also work the order in the 20:00-03:50 ET overnight session. ib_insync 0.9.86 does not encode this field. Radon routes the stock contract to exchange `OVERNIGHT` instead, and a live SMART order is cancel-and-replaced. LMT with TIF DAY or GTC only. |
 | `hidden` | `bool` | `False` | Hidden (iceberg) |
 | `goodAfterTime` | `str` | `''` | Format: `YYYYMMDD HH:MM:SS` |
 | `goodTillDate` | `str` | `''` | Format: `YYYYMMDD HH:MM:SS` |

@@ -26,6 +26,7 @@ export type ModifyOrderRequest = {
   newPrice?: number;
   newQuantity?: number;
   outsideRth?: boolean;
+  overnight?: boolean;
   cancelOrders?: ModifyCancelTarget[];
   replaceOrder?: ReplaceComboOrder;
 };

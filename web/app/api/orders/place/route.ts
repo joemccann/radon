@@ -16,6 +16,7 @@ import {
   normalizeOptionRight,
 } from "@/lib/placeOrderBodySchema";
 import { getMarketStateFromDate } from "@/lib/serviceHealthWindows";
+import { isEquityOvernightEt } from "@/lib/marketCalendar";
 import {
   AUTH_UNAVAILABLE_MESSAGE,
   resolveDemoOrderDecision,
@@ -95,6 +96,10 @@ type PlaceBody = {
   /** Allow the order to fill OUTSIDE regular trading hours. Omitted → the route
    *  auto-enables it when the market is not in RTH so after-hours orders work. */
   outsideRth?: boolean;
+  /** Stock limit orders only. Omitted on STK LMT → true during 20:00-03:50 ET.
+   *  `includeOvernight` is the same flag. An explicit value wins. */
+  overnight?: boolean;
+  includeOvernight?: boolean;
   expiry?: string;
   strike?: number;
   right?: "C" | "P";
@@ -406,6 +411,22 @@ export async function POST(request: Request): Promise<Response> {
       }
     }
 
+    const explicitOvernight = body.overnight ?? body.includeOvernight;
+    const tif = body.tif || "DAY";
+    const stockLimit = (body.type || "stock") === "stock" && orderType === "LMT";
+    const overnight = explicitOvernight ?? (stockLimit && isEquityOvernightEt(new Date()));
+    if (overnight && (!stockLimit || (tif !== "DAY" && tif !== "GTC"))) {
+      return setNoStoreResponseHeaders(
+        jsonApiError({
+          message: "Overnight session supports limit (LMT) stock orders with TIF DAY or GTC only",
+          status: 400,
+          code: "VALIDATION_ERROR",
+          requestId,
+        }),
+        requestId,
+      );
+    }
+
     const orderPayload = {
       type: body.type || "stock",
       symbol: body.symbol.toUpperCase(),
@@ -414,7 +435,9 @@ export async function POST(request: Request): Promise<Response> {
       ...(orderType !== "LMT" ? { orderType } : {}),
       ...(body.stopPrice != null ? { stopPrice: body.stopPrice } : {}),
       ...(body.limitPrice != null ? { limitPrice: body.limitPrice } : {}),
-      tif: body.tif || "DAY",
+      tif,
+      // Stock LMT only. Explicit caller value wins over the overnight-window default.
+      overnight,
       // Auto-enable extended-hours (outsideRth) when the market is NOT in RTH so
       // after-hours orders actually work instead of IB holding them to the next
       // open. An explicit caller value wins. Applies the same to extended/closed

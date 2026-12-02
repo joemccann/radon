@@ -16,6 +16,8 @@ import {
   remainingQuantity,
   toIbTotalQuantity,
 } from "@/lib/orders/modifyQuantity";
+import { orderRoutesOvernight } from "@/lib/orders/sessionWindow";
+import OvernightToggle from "@/components/orders/OvernightToggle";
 import { fmtPrice, legPriceKey, resolveClosingBasis } from "@/lib/positionUtils";
 import {
   findHeldComboForClose,
@@ -361,6 +363,7 @@ export default function ModifyOrderModal({ order, loading, prices, portfolio, op
   const [newPrice, setNewPrice] = useState("");
   const [newQuantity, setNewQuantity] = useState("");
   const [outsideRth, setOutsideRth] = useState(() => Boolean(order?.outsideRth));
+  const [overnight, setOvernight] = useState(() => (order ? orderRoutesOvernight(order) : false));
   const [editableLegs, setEditableLegs] = useState<EditableComboLeg[]>([]);
   // R-633: fills can land WHILE the dialog is open. The quantity field is
   // seeded once per order identity, so `quantityChanged` and the transmitted total
@@ -388,6 +391,7 @@ export default function ModifyOrderModal({ order, loading, prices, portfolio, op
     setFillSnapshot(order ? { filled: filledQuantity(order), total: order.totalQuantity } : null);
     setFillRaceNotice(null);
     setOutsideRth(Boolean(order?.outsideRth));
+    setOvernight(order ? orderRoutesOvernight(order) : false);
     setEditableLegs(buildEditableComboLegs(order));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [orderSeedKey]);
@@ -596,6 +600,8 @@ export default function ModifyOrderModal({ order, loading, prices, portfolio, op
   const quantityChanged = isValidQuantity && parsedQuantity !== currentQuantity;
   const legsChanged = isComboOrder && currentLegsSnapshot !== originalLegsSnapshot;
   const outsideRthChanged = outsideRth !== Boolean(order.outsideRth);
+  const stockLimit = !isComboOrder && order.contract.secType === "STK" && order.orderType === "LMT";
+  const overnightChanged = stockLimit && overnight !== orderRoutesOvernight(order);
   // R-641: a half-open socket keeps painting last-tick marks into this modal.
   // Stale marks (or a known-disconnected feed) disarm Modify at the wire.
   const quoteGate = quoteSubmitGate({
@@ -605,7 +611,7 @@ export default function ModifyOrderModal({ order, loading, prices, portfolio, op
   const canSubmit = !loading && quoteGate.open && riskState?.okToSubmit === true && (
     isComboOrder
       ? Boolean(isValidPrice && isValidQuantity && normalizedLegs && (priceChanged || quantityChanged || legsChanged))
-      : Boolean((priceChanged || quantityChanged || outsideRthChanged) && isValidPrice && isValidQuantity)
+      : Boolean((priceChanged || quantityChanged || outsideRthChanged || overnightChanged) && isValidPrice && isValidQuantity)
   );
 
   const delta = isValidPrice ? parsedNew - currentPrice : 0;
@@ -713,6 +719,7 @@ export default function ModifyOrderModal({ order, loading, prices, portfolio, op
         : toIbTotalQuantity(order, parsedQuantity!);
     }
     if (outsideRthChanged) request.outsideRth = outsideRth;
+    if (overnightChanged) request.overnight = overnight;
     onConfirm(request);
   };
 
@@ -837,6 +844,14 @@ export default function ModifyOrderModal({ order, loading, prices, portfolio, op
                   </button>
                 </div>
               </div>
+
+              {stockLimit && (
+                <OvernightToggle
+                  checked={overnight}
+                  onChange={setOvernight}
+                  detail="Changing this cancels the working order and places a new one with the same quantity, limit, and TIF."
+                />
+              )}
 
               {!isComboOrder && (
                 <label className="modify-rth-toggle">

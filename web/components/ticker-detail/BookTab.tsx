@@ -428,7 +428,8 @@ function StockOrderForm({
       riskSurface="book-tab-stock"
       riskPaperMode={paperMode}
       onRiskPaperModeChange={setPaperMode}
-      buildPayload={({ action, quantity, limitPrice, tif, orderType, stopPrice }) =>
+      showOvernight
+      buildPayload={({ action, quantity, limitPrice, tif, orderType, stopPrice, overnight }) =>
         resolvePlacementTarget(paperMode) === "paper-shadow"
           ? {
               ticker,
@@ -444,6 +445,7 @@ function StockOrderForm({
               action,
               quantity,
               tif,
+              ...(typeof overnight === "boolean" ? { overnight } : {}),
               ...ibPlaceFields(orderType, limitPrice, stopPrice),
             }
       }
