@@ -687,3 +687,16 @@ def test_follow_releases_a_token_stream_after_an_unclosed_quote_at_the_byte_boun
     joined = "\n".join(line for line in out if line is not None)
     assert "opaquevalue" not in joined
     assert "next harmless" in joined
+
+
+@pytest.mark.parametrize("prefix", ["$", "b", "rb", "f"])
+@pytest.mark.parametrize("quote", ['"', "'"])
+def test_follow_hides_a_prefixed_quoted_value_continued_on_later_lines(logd, prefix, quote):
+    # The canonical tokenizer accepts a string prefix (`b"`, `$'`) ahead of
+    # the opening quote; the follower must track the same openers.
+    scrubber = logd.LineScrubber({})
+    lines = [f"API_TOKEN={prefix}{quote}opaquevalue111\n", "opaquevalue222\n", "opaquevalue333\n", f"opaquevalue444{quote}\n", "next harmless\n"]
+    out = [scrubber.feed(line) for line in lines]
+    joined = "\n".join(line for line in out if line is not None)
+    assert "opaquevalue" not in joined
+    assert "next harmless" in joined
