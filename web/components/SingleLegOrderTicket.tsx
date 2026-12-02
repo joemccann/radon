@@ -26,6 +26,7 @@ import {
 import { quoteSubmitGate } from "@/lib/order/quoteSubmitGate";
 import { canonicalPayloadKey, useArmedConfirm } from "@/lib/orders/useArmedConfirm";
 import { isEquityOvernightEt } from "@/lib/marketCalendar";
+import { overnightPlaceField } from "@/lib/orders/sessionWindow";
 import OvernightToggle from "@/components/orders/OvernightToggle";
 
 export type SingleLegOrderAction = "BUY" | "SELL";
@@ -185,8 +186,7 @@ export default function SingleLegOrderTicket({
 }: SingleLegOrderTicketProps) {
   const [action, setAction] = useState<SingleLegOrderAction>(defaultAction);
   const [tif, setTif] = useState<SingleLegOrderTif>(defaultTif);
-  const [overnightDefault] = useState(() => isEquityOvernightEt(new Date()));
-  const [overnight, setOvernight] = useState(overnightDefault);
+  const [overnight, setOvernight] = useState(() => isEquityOvernightEt(new Date()));
   const [innerOrderType, setInnerOrderType] = useState<IbOrderType>("LMT");
   const [innerStopPrice, setInnerStopPrice] = useState("");
   const orderType = orderTypeProp ?? innerOrderType;
@@ -304,7 +304,7 @@ export default function SingleLegOrderTicket({
             tif,
             orderType,
             stopPrice: parsedStop,
-            ...(showOvernight && orderType === "LMT" && overnight !== overnightDefault ? { overnight } : {}),
+            ...(showOvernight && orderType === "LMT" ? overnightPlaceField(overnight) : {}),
           }),
         ),
       });
@@ -342,7 +342,6 @@ export default function SingleLegOrderTicket({
     tif,
     orderType,
     overnight,
-    overnightDefault,
     showOvernight,
     placeUrl,
     buildPayload,
