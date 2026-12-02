@@ -18,6 +18,8 @@ Scheduled mode reads ``RADON_QUANT_STRATEGIES`` (comma-separated registry
 keys) and ``RADON_QUANT_SLEEVE_PCT`` (fraction of net liquidation from the
 latest portfolio snapshot), persists each strategy's targets and writes one
 ``quant-targets`` heartbeat. Nothing enabled is a clean no-op, not an error.
+A transport failure on that ok heartbeat is logged and the oneshot still
+exits 0. A strategy that fails still exits 1.
 """
 
 from __future__ import annotations
@@ -203,6 +205,23 @@ def _heartbeat(state: str, **kw: Any) -> None:
     record_service_health(TARGETS_SERVICE, state, **kw)
 
 
+def _heartbeat_ok(heartbeat: Callable[..., None], **kw: Any) -> None:
+    """Best-effort ok heartbeat.
+
+    A Turso read timeout after a clean no-op or a successful persist must
+    not fail the oneshot. The row may already have committed; the client
+    still raises when the response read times out (page
+    f7eb24087604af4db6d4c64f22341740).
+    """
+    try:
+        heartbeat("ok", **kw)
+    except Exception as exc:  # noqa: BLE001 - heartbeat is telemetry
+        print(
+            f"{TARGETS_SERVICE} service_health heartbeat failed: {exc}",
+            file=sys.stderr,
+        )
+
+
 def _write_disk(path: Path, payload: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(path.suffix + ".tmp")
@@ -262,7 +281,7 @@ def run_scheduled(
     finished = _iso_now()
     if not keys:
         print(f"{ENV_STRATEGIES} is empty; nothing to do", file=sys.stderr)
-        heartbeat("ok", finished_at=finished)
+        _heartbeat_ok(heartbeat, finished_at=finished)
         return 0
     pct = sleeve_pct(env)
     nav = sleeve_nav_from_snapshot(pct, net_liq if net_liq is not None else _snapshot_net_liq())
@@ -284,7 +303,7 @@ def run_scheduled(
     if failures:
         heartbeat("error", finished_at=_iso_now(), error={"message": "; ".join(failures)[:512]})
         return 1
-    heartbeat("ok", finished_at=_iso_now())
+    _heartbeat_ok(heartbeat, finished_at=_iso_now())
     return 0
 
 
