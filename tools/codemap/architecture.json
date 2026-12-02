@@ -1,11 +1,11 @@
 {
-  "generated_at": "2026-12-01T10:00:09Z",
-  "node_count": 4452,
-  "edge_count": 9052,
+  "generated_at": "2026-12-02T10:00:05Z",
+  "node_count": 4458,
+  "edge_count": 9069,
   "areas": {
-    "web": 2444,
+    "web": 2448,
     "site": 134,
-    "scripts": 1652,
+    "scripts": 1654,
     "cloud": 179,
     "lib": 25,
     "tests": 15,
@@ -20,7 +20,7 @@
     {
       "id": "web/components",
       "area": "web",
-      "count": 281
+      "count": 282
     },
     {
       "id": "web/e2e",
@@ -60,7 +60,7 @@
     {
       "id": "web/tests",
       "area": "web",
-      "count": 1186
+      "count": 1189
     },
     {
       "id": "site/app",
@@ -240,7 +240,7 @@
     {
       "id": "scripts/tests",
       "area": "scripts",
-      "count": 902
+      "count": 903
     },
     {
       "id": "scripts/trade_blotter",
@@ -250,7 +250,7 @@
     {
       "id": "scripts/utils",
       "area": "scripts",
-      "count": 49
+      "count": 50
     },
     {
       "id": "scripts/uw_stream",
@@ -317,7 +317,7 @@
     {
       "id": "web/lib/types.ts",
       "area": "web",
-      "in": 310,
+      "in": 311,
       "out": 1,
       "test": false
     },
@@ -560,10 +560,24 @@
       "test": false
     },
     {
+      "id": "web/components/ticker-detail/OrderTab.tsx",
+      "area": "web",
+      "in": 15,
+      "out": 29,
+      "test": false
+    },
+    {
       "id": "web/lib/serviceHealthWindows.ts",
       "area": "web",
-      "in": 41,
+      "in": 42,
       "out": 1,
+      "test": false
+    },
+    {
+      "id": "web/lib/OrderActionsContext.tsx",
+      "area": "web",
+      "in": 37,
+      "out": 5,
       "test": false
     },
     {
@@ -574,21 +588,7 @@
       "test": false
     },
     {
-      "id": "web/components/ticker-detail/OrderTab.tsx",
-      "area": "web",
-      "in": 15,
-      "out": 27,
-      "test": false
-    },
-    {
       "id": "web/lib/userError.ts",
-      "area": "web",
-      "in": 41,
-      "out": 0,
-      "test": false
-    },
-    {
-      "id": "web/components/RegimeStrip.tsx",
       "area": "web",
       "in": 41,
       "out": 0,
