@@ -45,7 +45,7 @@
     "remark-gfm": "^4.0.0",
     "thinking-orbs": "^0.3.1",
     "undici": "^8.12.3",
-    "ws": "^8.21.3"
+    "ws": "^8.23.1"
   },
   "devDependencies": {
     "@playwright/test": "^1.58.2",
@@ -83,6 +83,6 @@
     "source-map-js": "1.2.2",
     "uuid": "11.1.1",
     "vite": "8.4.0",
-    "ws": "^8.21.3"
+    "ws": "^8.23.1"
   }
 }
