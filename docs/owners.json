@@ -295,6 +295,18 @@
       ],
       "owners": ["docs/tradingview-mcp-client.md"],
       "note": "Read-only research client, OAuth token file, CLI and JWT research routes. Phase 3 plan language drifted from the shipped allowlist (DOC-176)."
+    },
+    {
+      "id": "order-session",
+      "globs": [
+        "web/app/api/orders/place/route.ts",
+        "web/app/api/orders/modify/route.ts",
+        "scripts/ib_place_order.py",
+        "scripts/ib_order_manage.py",
+        "scripts/utils/overnight_orders.py"
+      ],
+      "owners": ["scripts/CLAUDE.md"],
+      "note": "Stock overnight place default and live-order route change. The IB field table restated a false default after the session shipped (DOC-179/180)."
     }
   ]
 }
