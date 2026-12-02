@@ -48,7 +48,7 @@ def json_number(value):
     return None
 
 
-def modify_is_confirmed(trade, new_price, new_quantity, outside_rth):
+def modify_is_confirmed(trade, new_price, new_quantity, outside_rth, overnight=None):
     """Check refreshed IB open-order state for the requested modify fields."""
     if trade is None:
         return False
@@ -68,7 +68,158 @@ def modify_is_confirmed(trade, new_price, new_quantity, outside_rth):
     if outside_rth is not None and getattr(trade.order, "outsideRth", None) is not outside_rth:
         return False
 
+    if overnight is not None:
+        from utils.overnight_orders import supports_include_overnight
+        if supports_include_overnight():
+            if getattr(trade.order, "includeOvernight", None) is not bool(overnight):
+                return False
+
     return True
+
+
+def _order_routes_overnight(trade) -> bool:
+    """True only for a real overnight flag or OVERNIGHT exchange string.
+
+    A MagicMock attribute is not ``True`` and is not a str, so tests that
+    never set the field stay on the SMART path.
+    """
+    if getattr(trade.order, "includeOvernight", None) is True:
+        return True
+    exchange = getattr(trade.contract, "exchange", None)
+    return isinstance(exchange, str) and exchange.upper() == "OVERNIGHT"
+
+
+def _replace_for_overnight_route(client, trade, *, order_id, perm_id, new_price,
+                                 new_quantity, outside_rth, enable: bool):
+    """Cancel the working order and place a new one on the other route.
+
+    ib_insync 0.9.86 cannot set includeOvernight, and IB will not change a
+    live order's exchange. Quantity, limit, and TIF are kept. ``output``
+    exits.
+    """
+    from ib_insync import LimitOrder, Stock
+    from utils.overnight_orders import OVERNIGHT_EXCHANGE, route_overnight
+
+    action = str(getattr(trade.order, "action", "") or "").upper()
+    tif = str(getattr(trade.order, "tif", "") or "").upper()
+    symbol = str(getattr(trade.contract, "symbol", "") or "")
+    filled = _quantity(getattr(trade.orderStatus, "filled", None))
+    total = _quantity(new_quantity if new_quantity is not None else trade.order.totalQuantity)
+    qty = total - filled
+    if qty <= 0:
+        output("error", "No remaining quantity to replace for the overnight session")
+    limit = new_price if new_price is not None else trade.order.lmtPrice
+    if isinstance(limit, bool) or not isinstance(limit, (int, float)) or limit <= 0:
+        output("error", "Overnight replacement requires a limit price > 0")
+    outside = trade.order.outsideRth if outside_rth is None else outside_rth
+    old_order_id = trade.order.orderId
+    old_perm = trade.order.permId
+
+    client.cancel_order(trade.order)
+    outcome = None
+    for _ in range(10):
+        client.sleep(0.5)
+        refreshed = find_trade(client, order_id, perm_id)
+        if refreshed is None:
+            outcome, filled_now, read_error = resolve_cancel_outcome(
+                client, trade, trade.orderStatus.status, gone=True,
+            )
+            if outcome in (
+                CancelOutcome.CANCELLED,
+                CancelOutcome.PARTIALLY_FILLED_THEN_CANCELLED,
+            ):
+                break
+            status_text, message, extra = cancel_result(
+                trade, outcome, trade.orderStatus.status, filled_now, read_error,
+            )
+            output(status_text, f"Overnight replace aborted: {message}", **extra)
+        elif refreshed.orderStatus.status in ("Cancelled", "ApiCancelled"):
+            outcome = CancelOutcome.CANCELLED
+            break
+    else:
+        output(
+            "error",
+            "Overnight replace aborted: the working order is still live, so no replacement was sent",
+            orderId=old_order_id,
+            cancelOutcome=CancelOutcome.STILL_WORKING.value,
+        )
+
+    contract = Stock(symbol, "SMART", "USD")
+    qualified = client.qualify_contracts(contract)
+    if not qualified:
+        output(
+            "error",
+            "Cancelled the working order but could not qualify the replacement. "
+            "Check open orders before placing again.",
+            cancelled=True,
+            priorOrderId=old_order_id,
+            priorPermId=old_perm,
+        )
+    contract = qualified[0]
+    order = LimitOrder(
+        action=action,
+        totalQuantity=qty,
+        lmtPrice=float(limit),
+        tif=tif,
+        outsideRth=bool(outside),
+    )
+    if enable:
+        route = route_overnight(contract, order)
+        venue = "the overnight session"
+    else:
+        from utils.overnight_orders import supports_include_overnight
+        contract.exchange = "SMART"
+        if supports_include_overnight():
+            order.includeOvernight = False
+        route = "SMART"
+        venue = "SMART"
+
+    try:
+        placed = client.place_order(contract, order)
+    except Exception as exc:
+        output(
+            "error",
+            "Cancelled the working order but the replacement was not sent "
+            f"({exc}). Check open orders before placing again.",
+            cancelled=True,
+            priorOrderId=old_order_id,
+            priorPermId=old_perm,
+        )
+
+    placed_order = getattr(placed, "order", None)
+    placed_status = getattr(getattr(placed, "orderStatus", None), "status", "") or ""
+    new_id = getattr(placed_order, "orderId", None)
+    new_perm = getattr(placed_order, "permId", None)
+    acknowledged = placed_status in ("Submitted", "PreSubmitted", "PendingSubmit") or (
+        isinstance(new_perm, int) and new_perm != 0
+    )
+    if not acknowledged:
+        output(
+            "error",
+            "Cancelled the working order but the replacement was not confirmed. "
+            "Check open orders before placing again.",
+            cancelled=True,
+            priorOrderId=old_order_id,
+            priorPermId=old_perm,
+        )
+
+    output(
+        "ok",
+        (
+            "Cancelled and replaced. IB cannot change routing on a live order. "
+            f"New {action} {json_number(qty)} {symbol} LMT {limit} {tif} routes to {venue}. "
+            "Quantity, limit, and TIF kept."
+        ),
+        replaced=True,
+        replacement="cancel-and-replace",
+        orderId=new_id if isinstance(new_id, int) else old_order_id,
+        permId=new_perm if isinstance(new_perm, int) else None,
+        priorOrderId=old_order_id,
+        priorPermId=old_perm,
+        overnight=bool(enable),
+        overnightRoute=route,
+        finalStatus=placed_status or "Submitted",
+    )
 
 
 def find_trade(client: IBClient, order_id: int, perm_id: int):
@@ -374,7 +525,8 @@ def cancel_order(client: IBClient, order_id: int, perm_id: int,
 
 
 def modify_order(client: IBClient, order_id: int, perm_id: int, new_price: Optional[float],
-                 host: str, port: int, outside_rth=None, new_quantity: Optional[int] = None):
+                 host: str, port: int, outside_rth=None, new_quantity: Optional[int] = None,
+                 overnight=None):
     """Modify an open order.
 
     IB's placeOrder is scoped by (clientId, orderId) -- a modify from a
@@ -407,10 +559,20 @@ def modify_order(client: IBClient, order_id: int, perm_id: int, new_price: Optio
         output("error", f"Order already {status} — cannot modify")
 
     order_type = trade.order.orderType
+    if overnight is not None:
+        from utils.overnight_orders import validate_overnight_order
+        sec = str(getattr(trade.contract, "secType", "") or "")
+        tif = str(getattr(trade.order, "tif", "") or "")
+        if sec != "STK":
+            output("error", "Overnight session is stock (STK) orders only")
+        if overnight is True:
+            err = validate_overnight_order(sec_type=sec, order_type=order_type, tif=tif)
+            if err:
+                output("error", err)
     if order_type not in ("LMT", "STP LMT"):
         output("error", f"Cannot modify price on {order_type} order — only LMT and STP LMT supported")
 
-    if new_price is None and new_quantity is None and outside_rth is None:
+    if new_price is None and new_quantity is None and outside_rth is None and overnight is None:
         output("error", "Must provide at least one modify field")
 
     if new_price is not None and new_price <= 0:
@@ -443,6 +605,24 @@ def modify_order(client: IBClient, order_id: int, perm_id: int, new_price: Optio
         output("error", f"{bankroll_violation['message']} (order not modified).")
         return
 
+    if overnight is not None:
+        from utils.overnight_orders import supports_include_overnight
+        routed = _order_routes_overnight(trade)
+        # Exchange cannot change on a live order. includeOvernight, when the
+        # client encodes it, stays on SMART and is a normal modify.
+        if not supports_include_overnight() and overnight is True and not routed:
+            _replace_for_overnight_route(
+                client, trade, order_id=order_id, perm_id=perm_id,
+                new_price=new_price, new_quantity=new_quantity,
+                outside_rth=outside_rth, enable=True,
+            )
+        if not supports_include_overnight() and overnight is False and routed:
+            _replace_for_overnight_route(
+                client, trade, order_id=order_id, perm_id=perm_id,
+                new_price=new_price, new_quantity=new_quantity,
+                outside_rth=outside_rth, enable=False,
+            )
+
     # Capture IB error events during the modify attempt
     error_msgs = []
     def on_error(reqId, errorCode, errorString, advancedOrderRejectJson=""):
@@ -461,6 +641,10 @@ def modify_order(client: IBClient, order_id: int, perm_id: int, new_price: Optio
         trade.order.totalQuantity = new_quantity
     if outside_rth is not None:
         trade.order.outsideRth = outside_rth
+    if overnight is not None:
+        from utils.overnight_orders import supports_include_overnight
+        if supports_include_overnight():
+            trade.order.includeOvernight = bool(overnight)
 
     # Clear VOL-related fields to prevent IB error 321 on non-VOL orders.
     # IB populates these on open order snapshots; re-submitting them on a
@@ -513,7 +697,7 @@ def modify_order(client: IBClient, order_id: int, perm_id: int, new_price: Optio
         refreshed_trade = find_trade(client, order_id, perm_id)
         if refreshed_trade is not None:
             latest_trade = refreshed_trade
-        if modify_is_confirmed(refreshed_trade, new_price, new_quantity, outside_rth):
+        if modify_is_confirmed(refreshed_trade, new_price, new_quantity, outside_rth, overnight):
             confirmed_trade = refreshed_trade
             break
         # Check for fatal errors (103=duplicate id, 201=rejected, 202=cancelled)
@@ -547,6 +731,8 @@ def modify_order(client: IBClient, order_id: int, perm_id: int, new_price: Optio
         changes.append(f"qty {old_quantity} → {confirmed_trade.order.totalQuantity}")
     if outside_rth is not None:
         changes.append("outside RTH updated")
+    if overnight is not None:
+        changes.append("overnight session updated")
     suffix = f": {', '.join(changes)}" if changes else ""
     output("ok", f"Order modified{suffix}",
            orderId=trade.order.orderId, oldPrice=old_price,
@@ -573,6 +759,10 @@ def main():
                           help="Allow order to fill outside regular trading hours")
     modify_p.add_argument("--no-outside-rth", dest="outside_rth", action="store_false",
                           help="Restrict order to regular trading hours only")
+    modify_p.add_argument("--overnight", action="store_true", default=None,
+                          help="Route a stock limit order through the overnight session")
+    modify_p.add_argument("--no-overnight", dest="overnight", action="store_false",
+                          help="Remove overnight-session routing")
     modify_p.add_argument("--host", default=DEFAULT_HOST)
     modify_p.add_argument("--port", type=int, default=DEFAULT_PORT)
 
@@ -594,7 +784,7 @@ def main():
         elif args.action == "modify":
             modify_order(client, args.order_id, args.perm_id, args.new_price,
                          args.host, args.port, outside_rth=args.outside_rth,
-                         new_quantity=args.new_quantity)
+                         new_quantity=args.new_quantity, overnight=args.overnight)
     finally:
         client.disconnect()
 

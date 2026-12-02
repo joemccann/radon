@@ -25,6 +25,8 @@ import {
 } from "@/lib/orders/placeOrderFeedback";
 import { quoteSubmitGate } from "@/lib/order/quoteSubmitGate";
 import { canonicalPayloadKey, useArmedConfirm } from "@/lib/orders/useArmedConfirm";
+import { isEquityOvernightEt } from "@/lib/marketCalendar";
+import OvernightToggle from "@/components/orders/OvernightToggle";
 
 export type SingleLegOrderAction = "BUY" | "SELL";
 export type SingleLegOrderTif = "DAY" | "GTC";
@@ -113,6 +115,7 @@ export type SingleLegOrderTicketProps = {
     tif: SingleLegOrderTif;
     orderType: IbOrderType;
     stopPrice: number;
+    overnight?: boolean;
   }) => Record<string, unknown>;
   /** Human-readable success line, also surfaced to the optional toast sink. */
   buildSuccessMessage: (state: {
@@ -135,6 +138,8 @@ export type SingleLegOrderTicketProps = {
   onSuccessToast?: (message: string, tone: PlaceOrderTone) => void;
   /** When true, success is routed only to the toast sink, not inline. */
   suppressInlineSuccess?: boolean;
+  /** Stock limit tickets. Hidden for stops: overnight is LMT only. */
+  showOvernight?: boolean;
   /** Extra class on the outer `.order-form`. */
   className?: string;
   /** Inline style on the outer `.order-form` (e.g. marginTop). */
@@ -173,12 +178,14 @@ export default function SingleLegOrderTicket({
   onActionChange,
   onTifChange,
   onSuccessToast,
+  showOvernight = false,
   suppressInlineSuccess = false,
   className,
   style,
 }: SingleLegOrderTicketProps) {
   const [action, setAction] = useState<SingleLegOrderAction>(defaultAction);
   const [tif, setTif] = useState<SingleLegOrderTif>(defaultTif);
+  const [overnight, setOvernight] = useState(() => isEquityOvernightEt(new Date()));
   const [innerOrderType, setInnerOrderType] = useState<IbOrderType>("LMT");
   const [innerStopPrice, setInnerStopPrice] = useState("");
   const orderType = orderTypeProp ?? innerOrderType;
@@ -219,6 +226,7 @@ export default function SingleLegOrderTicket({
         stopPrice: parsedStop,
         orderType,
         tif,
+        ...(showOvernight && orderType === "LMT" ? { overnight } : {}),
       })
     : null;
   const { armed: confirmStep, arm, disarm } = useArmedConfirm(payloadKey);
@@ -295,6 +303,7 @@ export default function SingleLegOrderTicket({
             tif,
             orderType,
             stopPrice: parsedStop,
+            ...(showOvernight && orderType === "LMT" ? { overnight } : {}),
           }),
         ),
       });
@@ -331,6 +340,8 @@ export default function SingleLegOrderTicket({
     parsedStop,
     tif,
     orderType,
+    overnight,
+    showOvernight,
     placeUrl,
     buildPayload,
     buildSuccessMessage,
@@ -472,6 +483,16 @@ export default function SingleLegOrderTicket({
           </button>
         </div>
       </div>
+
+      {showOvernight && orderType === "LMT" && (
+        <OvernightToggle
+          checked={overnight}
+          onChange={(next) => {
+            setOvernight(next);
+            disarm();
+          }}
+        />
+      )}
 
       <OrderErrorBanner error={error} />
       {success && (

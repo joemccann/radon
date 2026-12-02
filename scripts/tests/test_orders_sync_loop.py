@@ -502,3 +502,21 @@ async def test_orders_sync_unrelated_failure_resets_shed_streak():
     assert args[1] == "warn", "a post-reset shed must start a fresh streak, not escalate"
     assert '"consecutive_sheds": 1' in (args[4] or "")
     srv._reset_orders_sync_shed_state()
+
+
+def test_orders_session_gate_includes_overnight(monkeypatch):
+    """Overnight fills sync. Extended hours alone is no longer the whole window."""
+    monkeypatch.setattr(
+        "utils.market_calendar.is_equity_ext_session_et",
+        lambda now=None: False,
+    )
+    monkeypatch.setattr(
+        "utils.market_calendar.is_equity_overnight_session_et",
+        lambda now=None: True,
+    )
+    assert srv._is_orders_session_live_now_et() is True
+    monkeypatch.setattr(
+        "utils.market_calendar.is_equity_overnight_session_et",
+        lambda now=None: False,
+    )
+    assert srv._is_orders_session_live_now_et() is False

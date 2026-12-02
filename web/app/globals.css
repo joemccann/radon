@@ -7302,6 +7302,12 @@ body[data-mobile="true"] .orders-command-strip__jump:active {
   vertical-align: middle;
 }
 
+.order-session-chip--overnight {
+  color: var(--signal-core-text);
+  border-color: color-mix(in srgb, var(--signal-core) 45%, var(--border-dim));
+  background: color-mix(in srgb, var(--signal-core) 10%, transparent);
+}
+
 .order-session-chip--extended {
   color: var(--signal-core-text);
   border-color: color-mix(in srgb, var(--signal-core) 45%, var(--border-dim));

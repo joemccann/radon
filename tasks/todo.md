@@ -4265,3 +4265,12 @@ Review:
 - [x] EM4 depends_on: [EM3] Create a template-compliant PR, watch exact-head CI to green, and send the required notification.
 
 Review: Removed the watchlist 480 ms entry and 80 ms delay; kept reduced-motion handling for row hover. Removed the 1.5 s text pulse; the separate chat cursor still indicates streaming and stops for reduced motion. Full web Vitest: 11,153 passed, 10 skipped. Watchlist and chat Playwright: 7 passed. `git diff --check` clean.
+
+
+## IBKR overnight stock orders (2026-12-02)
+
+- [x] T1 depends_on: [] Route STK LMT place/modify through overnight. ib_insync 0.9.86 has no includeOvernight, so the contract exchange is OVERNIGHT. A live SMART order is cancel-and-replaced.
+- [x] T2 depends_on: [T1] Session chip OVN / OVN LIVE, and orders-sync through 20:00-03:50 ET including Sunday 20:00.
+- [x] T3 depends_on: [T2] Focused pytest and vitest. No live orders.
+
+Review: 82 pytest passed on the place/modify/calendar files. 71 vitest passed on the session, place, and modify files. Web tsc clean.
