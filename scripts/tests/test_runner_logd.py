@@ -649,3 +649,41 @@ def test_follow_quote_inside_a_redacted_closed_value_does_not_hold_lines(logd):
     assert "opaquevalue" not in (out[0] or "")
     assert out[1] == "next harmless"
     assert out[2] == "also fine"
+
+
+def test_follow_tracks_the_last_open_assignment_quote_on_a_line(logd):
+    # A line can carry several quoted assignments. The quote that matters
+    # is the one still open at the line end, not the first one seen: a
+    # closed harmless field ahead of the opener must not unhold the value.
+    scrubber = logd.LineScrubber({})
+    lines = ['level="info" API_TOKEN=\'opaquevalue111\n', "opaquevalue222\n", "opaquevalue333'\n", "next harmless\n"]
+    out = [scrubber.feed(line) for line in lines]
+    joined = "\n".join(line for line in out if line is not None)
+    assert "opaquevalue" not in joined
+    assert "next harmless" in joined
+
+
+def test_follow_keeps_holding_a_long_quoted_value_past_the_line_bound(logd):
+    # The context window bounds how long prose is held for a stray quote.
+    # A value whose bare tokens run past that bound is still a value: its
+    # tail and its closing line stay held until the quote closes.
+    scrubber = logd.LineScrubber({})
+    padding = logd.LineScrubber.CONTEXT_LINES + 8
+    lines = ["GITHUB_TOKEN='opaquevalue111\n"] + [f"opaquevalue{i}\n" for i in range(padding)] + ["opaquevalue999'\n", "next harmless\n"]
+    out = [scrubber.feed(line) for line in lines]
+    joined = "\n".join(line for line in out if line is not None)
+    assert "opaquevalue" not in joined
+    assert "next harmless" in joined
+
+
+def test_follow_releases_a_token_stream_after_an_unclosed_quote_at_the_byte_bound(logd):
+    # Bare tokens past the line bound are held as a value tail, but never
+    # for good: the byte bound releases the stream.
+    scrubber = logd.LineScrubber({})
+    token = "x" * 1024
+    count = logd.LineScrubber.CONTEXT_BYTES // len(token) + 8
+    lines = ["API_TOKEN='opaquevalue111\n"] + [f"{token}\n" for _ in range(count)] + ["next harmless\n"]
+    out = [scrubber.feed(line) for line in lines]
+    joined = "\n".join(line for line in out if line is not None)
+    assert "opaquevalue" not in joined
+    assert "next harmless" in joined

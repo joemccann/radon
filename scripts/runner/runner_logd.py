@@ -332,26 +332,38 @@ _BLOCK_END = re.compile(r"-----END [A-Z0-9 ]+-----")
 _ASSIGNED_QUOTE = re.compile(r"""[=:]\s*[A-Za-z]{0,2}(["'])""")
 
 
-def _closes_quote(line: str, quote: str) -> bool:
-    """Whether ``line`` holds an unescaped ``quote``."""
-    index = 0
+def _quote_index(line: str, quote: str, start: int = 0) -> int:
+    """Index of the first unescaped ``quote`` in ``line`` at or after ``start``, or -1."""
+    index = start
     while index < len(line):
         if line[index] == "\\":
             index += 2
             continue
         if line[index] == quote:
-            return True
+            return index
         index += 1
-    return False
+    return -1
+
+
+def _closes_quote(line: str, quote: str) -> bool:
+    """Whether ``line`` holds an unescaped ``quote``."""
+    return _quote_index(line, quote) >= 0
 
 
 def _opened_quote(line: str) -> str | None:
-    """The quote an assignment on ``line`` opens and does not close, or None."""
-    match = _ASSIGNED_QUOTE.search(line)
-    if match is None:
-        return None
-    quote = match.group(1)
-    return None if _closes_quote(line[match.end():], quote) else quote
+    """The quote an assignment on ``line`` opens and does not close, or None.
+
+    Every assignment on the line is walked in order: a quote that closes on
+    the line is skipped past, so the quote still open at the line end wins.
+    """
+    position = 0
+    while (match := _ASSIGNED_QUOTE.search(line, position)) is not None:
+        quote = match.group(1)
+        close = _quote_index(line, quote, match.end())
+        if close < 0:
+            return quote
+        position = close + 1
+    return None
 
 
 class LineScrubber:
@@ -382,6 +394,7 @@ class LineScrubber:
         # lines have been held back for it since.
         self.open_quote: str | None = None
         self.held = 0
+        self.held_bytes = 0
 
     def feed(self, fragment: str) -> str | None:
         self.pending += fragment
@@ -423,11 +436,14 @@ class LineScrubber:
             # its opening line, so until the close arrives the lines inside
             # it are plain text to them. Hold those lines back; the close
             # makes the rules re-read the whole value and absorb it. A quote
-            # that never closes releases the stream after the context window.
-            if _closes_quote(line, self.open_quote) or self.held >= self.CONTEXT_LINES:
+            # that never closes releases the stream after the context window,
+            # except for bare tokens: past the window those are still the
+            # value's tail and stay held up to the byte bound.
+            if _closes_quote(line, self.open_quote) or self._quote_released(line):
                 self.open_quote = None
             else:
                 self.held += 1
+                self.held_bytes += len(line) + 1
                 if not self.absorbing:
                     del self.recent[:-2]
                 self.absorbing = True
@@ -449,7 +465,16 @@ class LineScrubber:
             emitted = scrub_line(delta, self.env)
         self.open_quote = _opened_quote(line) if emitted != line else None
         self.held = 0
+        self.held_bytes = 0
         return emitted
+
+    def _quote_released(self, line: str) -> bool:
+        if self.held_bytes >= self.CONTEXT_BYTES:
+            return True
+        if self.held < self.CONTEXT_LINES:
+            return False
+        token = line.strip()
+        return not token or any(char.isspace() for char in token)
 
     def _trim(self) -> None:
         if not self.absorbing:
