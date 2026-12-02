@@ -1699,15 +1699,17 @@ when the EIA read stalls once inside the 25s publisher timeout.** Peak:
 - **Discriminating check:** the EIA attempt's wall gap to the next source
   is about 25s, and the daily raw archive has no new EIA body. A second
   stall, an HTTP status, or a schema error still fails the oneshot on
-  purpose (`Publisher returned HTTP`, `EIA geography`, missing
-  `EIA_API_KEY` is `unavailable`, not this case). Canary fail on
+  purpose (`Publisher returned HTTP` other than one GET 500/502/503/504,
+  `EIA geography`, missing
+  `EIA_API_KEY` is `unavailable`, not this case). A single GET 5xx is
+  `ai-cycle-openrouter-http-500`. Canary fail on
   `SELECT 1` or `/ai-cycle` 503 → Turso, stand down. `Result=signal` or
   exit 143 is deploy stop-clean. `/health/lite` down → API, stand down.
   Do not `reset-failed` and start before this retry is live: the same
   single stall still exits 1.
 - **Remediation (code):** retry the publisher download once after
   `requests.RequestException` while the 500s run deadline remains. Reserve
-  each actual OpenRouter GET attempt and enforce the remaining request budget. Do not retry POSTs with unknown outcomes or HTTP status errors. A second stall still records `error` and exits 1.
+  each actual OpenRouter GET attempt and enforce the remaining request budget. Do not retry POSTs with unknown outcomes or non-transient HTTP status errors. A second stall still records `error` and exits 1. A GET 500/502/503/504 is retried once; see `ai-cycle-openrouter-http-500`.
   After deploy, the next 07:15 UTC timer collects the missed window.
   Inserts are append-only, and the snapshot from the failed run is
   already stored.
@@ -1770,6 +1772,60 @@ Peak: 2026-11-04 07:34Z, page `857674e1ee976821f058b1b5a8157557`. Timer next ~24
   `scripts/tests/test_ai_cycle_collectors.py::test_blackholed_noaa_address_walk_does_not_consume_the_daily_deadline`.
 - **Code:** `scripts/ai_cycle/collectors.py`
   (`Transport._request_within_attempt_wall`).
+
+---
+
+## ai-cycle-openrouter-http-500
+
+**`radon-ai-cycle.service` oneshot pages P1 `Result=exit-code` (`NRestarts=0`)
+when the first OpenRouter GET returns one HTTP 500.** Peak: 2026-12-02
+07:25Z, page `48044693f2378642dd713c3508d131b1`. Timer next ~24h.
+
+- **Mechanism:** Daily `--record` starts with OpenRouter rankings-daily.
+  `Transport._download` retried GET transport errors and left HTTP status
+  errors fatal. One `Publisher returned HTTP 500` at
+  `checked_at` 2026-12-02T07:15:37.390902Z (container start 07:15:37Z)
+  recorded `openrouter.status=error`. Vercel through epoch in the same
+  run stayed `available` or the standing `unavailable` rows. 3909
+  observations from the other publishers still landed.
+  `persist_api_snapshot` ran (`generated_at`
+  2026-12-02T07:24:20.613453Z). `main` returned 1. `Type=oneshot` has no
+  `Restart=`. ExecMain 07:15:35Z to 07:24:21Z, `ExecMainStatus=1`, CPU
+  about 64s, under `TimeoutStartSec=1200`. `:8321/health/lite` stayed
+  authenticated with `database=up`. A keyless GET of the same rankings
+  URL returned HTTP 401 in the minute after the page, and
+  `https://openrouter.ai/api/v1/models` returned HTTP 200. Not IB. Not
+  a Turso platform outage. Not the EIA stall (wall gap was under a
+  second, not 25s) and not the NOAA address walk.
+- **Detection:** `systemctl show` is `exit-code` / `NRestarts=0`. Live
+  `/ai-cycle` `sources` has `openrouter.status=error` and
+  `reason=Publisher returned HTTP 500`, with sibling enabled publishers
+  `available` and `generated_at` in the same run. Journal is root-only
+  (`User=root` via `radon-app-runtime`); localhost
+  `GET /admin/logs?unit=radon-ai-cycle.service` shows the report.
+- **Discriminating check:** the OpenRouter wall gap to the next source
+  is about 12s, not about 25s or 600s, and the reason is exactly
+  `Publisher returned HTTP 500`. A keyless rankings GET is HTTP 401, not
+  500, so the host can still reach the publisher. A second 500, a 401,
+  a 403, a 404, or a POST 500 still fails the oneshot on purpose.
+  `Observation persistence failed` is the insert case. Canary fail on
+  `SELECT 1` or `/ai-cycle` 503 means Turso, stand down.
+  `Result=signal` or exit 143 is deploy stop-clean. `/health/lite` down
+  means API, stand down. Do not `reset-failed` and start before this
+  retry is live: the same single 500 still exits 1.
+- **Remediation (code):** retry an idempotent GET once on HTTP
+  500/502/503/504 while the run and request budgets remain. Each
+  OpenRouter attempt still reserves the local quota ledger. Do not
+  retry POSTs. Do not retry other HTTP statuses. A second 5xx still
+  records `error` and exits 1. After deploy, the next 07:15 UTC timer
+  collects the missed window. Inserts are append-only, and the snapshot
+  from the failed run is already stored.
+- **Regression:**
+  `scripts/tests/test_ai_cycle_collectors.py::test_openrouter_http_500_retries_once_and_the_daily_record_exits_zero`,
+  `test_openrouter_http_500_still_fails_the_oneshot_when_the_retry_is_500`,
+  `test_publisher_http_error_is_not_retried`,
+  `test_publisher_post_http_500_is_not_retried`.
+- **Code:** `scripts/ai_cycle/collectors.py` (`Transport._download`).
 
 ---
 

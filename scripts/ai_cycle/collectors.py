@@ -235,8 +235,10 @@ class Transport:
         # EIA's daily window often streams for most of the 25s read budget
         # (2026-10-15: one stall, no bytes, oneshot exit 1). One more attempt
         # for GET while the run/request budgets remain. An unknown POST
-        # outcome must not be replayed; HTTP status errors are not retried.
+        # outcome must not be replayed. A GET 500/502/503/504 is retried
+        # once (2026-12-02 OpenRouter). Other HTTP statuses are not retried.
         attempts = 2 if body is None else 1
+        transient_http = {500, 502, 503, 504}
         for attempt in range(attempts):
             if attempt and time.monotonic() >= self.deadline:
                 # 2026-11-12 backfill: a retry that starts after the run
@@ -268,6 +270,12 @@ class Transport:
                     ),
                 )
                 if response.status_code != 200:
+                    if (
+                        body is None
+                        and response.status_code in transient_http
+                        and attempt + 1 < attempts
+                    ):
+                        continue
                     raise SourceError(f"Publisher returned HTTP {response.status_code}")
                 chunks, size = [], 0
                 for chunk in response.iter_content(65536):
