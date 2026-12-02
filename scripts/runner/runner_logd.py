@@ -329,9 +329,13 @@ _BLOCK_BEGIN = re.compile(r"-----BEGIN [A-Z0-9 ]+-----")
 _BLOCK_END = re.compile(r"-----END [A-Z0-9 ]+-----")
 
 
-# The string prefixes and delimiters the canonical tokenizer accepts around a
-# value (credential_redaction._STRING_PREFIX and its quote class).
-_ASSIGNED_QUOTE = re.compile(r"""[=:]\s*(?:[rRbBuUfF]{1,2}|\$)?(["'`])""")
+# The value grammar the canonical tokenizer reads (credential_redaction
+# _STRING_PREFIX, its quote class and _UNQUOTED_SEGMENT): a value follows an
+# assignment separator, may carry a string prefix, and runs as one word.
+_ASSIGNMENT = re.compile(r"[=:]\s*")
+_STRING_PREFIX = re.compile(r"(?:[rRbBuUfF]{1,2}|\$)(?=[\"'`])")
+_QUOTES = "\"'`"
+_WORD_END = " \t;&|()<>,]}"
 
 
 def _quote_index(line: str, quote: str, start: int = 0) -> int:
@@ -353,18 +357,35 @@ def _closes_quote(line: str, quote: str) -> bool:
 
 
 def _opened_quote(line: str) -> str | None:
-    """The quote an assignment on ``line`` opens and does not close, or None.
+    """The quote a value on ``line`` opens and does not close, or None.
 
-    Every assignment on the line is walked in order: a quote that closes on
-    the line is skipped past, so the quote still open at the line end wins.
+    Every assignment on the line is walked in order and the quote still open
+    at the line end wins. A value may chain closed literals and unquoted runs
+    before the open quote; a quote inside a word that started unquoted counts
+    only for a shell assignment (``=``), never for prose after a colon.
     """
     position = 0
-    while (match := _ASSIGNED_QUOTE.search(line, position)) is not None:
-        quote = match.group(1)
-        close = _quote_index(line, quote, match.end())
-        if close < 0:
-            return quote
-        position = close + 1
+    while (separator := _ASSIGNMENT.search(line, position)) is not None:
+        index = separator.end()
+        prefix = _STRING_PREFIX.match(line, index)
+        if prefix is not None:
+            index = prefix.end()
+        unquoted = False
+        while index < len(line) and line[index] not in _WORD_END:
+            char = line[index]
+            if char == "\\":
+                index += 2
+            elif char in _QUOTES:
+                if unquoted and separator.group()[0] != "=":
+                    break
+                close = _quote_index(line, char, index + 1)
+                if close < 0:
+                    return char
+                index = close + 1
+            else:
+                unquoted = True
+                index += 1
+        position = index
     return None
 
 
