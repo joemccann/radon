@@ -154,7 +154,8 @@ def test_non_200_backs_off_then_raises(tmp_path, monkeypatch):
     session = Session()
     with pytest.raises(SourceError, match="HTTP 503"):
         fetch_ticker(Transport(tmp_path, session=session), sleep=sleeps.append)
-    assert session.calls == len(BACKOFF_SECONDS) + 1
+    # Transport retries one GET 503 before fetch_ticker's outer backoff.
+    assert session.calls == 2 * (len(BACKOFF_SECONDS) + 1)
     assert sleeps == list(BACKOFF_SECONDS)
     assert not list(tmp_path.iterdir())
 
