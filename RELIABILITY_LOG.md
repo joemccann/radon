@@ -1099,3 +1099,9 @@ Exact-head CI repair (2026-10-07): initial scripts-df gate reported 1 failed / 1
 | ID | Status | Red / green evidence | Change |
 |---|---|---|---|
 | REL-338 / R-749 | DONE | RED 1 failed in `test_api_execute_and_transaction_refuse_before_any_request` (`hrana_execute_many` reached `_post_statements`, `DbHttpError: AssertionError: must not reach the wire`). GREEN 1 passed there; focused 250 passed across the guard, db_http, MarketDesk, and Hrana keepalive suites. Permanent drills 131 passed, 1 warning. | `hrana_execute_many` calls `_refuse_developer_host` before `read_env`, matching `hrana_execute` and `hrana_transaction`. A non-Linux process does not open a production write. Linux is unchanged. No catch was widened and no retry was added. |
+
+## Nightly remediation 2026-12-02
+
+| ID | Status | Red / green evidence | Change |
+|---|---|---|---|
+| REL-339 / R-750 | DONE | RED 3 failed serially in `TestOvernightModify` (replacement `totalQuantity` 100.0 after a 40-share fill; still-listed `Cancelled` row also placed 100; unreadable executions exited 0 and transmitted). GREEN 7 passed in that class; focused 134 passed across order-manage, halt/throttle bounds, funnel limits, and close-exemption broker book. Permanent drills that still exist: 112 passed, 1 warning. | Overnight cancel-and-replace sizes the new order from the settled fill count. A `Cancelled` row still on the snapshot is read the same way. An unreadable book does not transmit. No catch was widened and no retry was added. |

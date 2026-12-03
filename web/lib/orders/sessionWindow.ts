@@ -129,6 +129,22 @@ function hintFor(eligibility: SessionEligibility, tif: string): string {
   return `Will not fill ${FILL_AFTER}.`;
 }
 
+/**
+ * Place-body field for the overnight checkbox.
+ *
+ * Omit the key when the checkbox matches the session at send time. The place
+ * route then applies that same default, so an untouched ticket stays
+ * clock-stable. Send the checkbox when it disagrees with the live session:
+ * a box frozen at mount must not be omitted after 20:00 or 03:50, or the
+ * route routes the opposite of the box the operator left checked.
+ */
+export function overnightPlaceField(
+  checked: boolean,
+  now: Date = new Date(),
+): { overnight: boolean } | Record<string, never> {
+  return checked === isEquityOvernightEt(now) ? {} : { overnight: checked };
+}
+
 export function classifyOrderSession(
   order: SessionOrderLike,
   now: Date = new Date(),

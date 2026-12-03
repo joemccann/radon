@@ -716,13 +716,27 @@ def _receipt_image_id(folder: Path) -> str | None:
         return None
 
 
+def _payload_sources(payload: dict) -> tuple:
+    """Label maps podman inspect can fill from different image parts.
+
+    Config.Labels is the OCI image config (Dockerfile LABEL). Top-level
+    Labels comes from containers/image inspect. Annotations comes from the
+    OCI manifest. An empty Config.Labels map is not proof the others miss.
+    """
+    config=payload.get("Config")
+    config_labels=config.get("Labels") if isinstance(config, dict) else None
+    return (config_labels, payload.get("Labels"), payload.get("Annotations"))
+
+
 def _label_from_inspect_json(raw: str) -> str:
     """Read PAYLOAD_LABEL from docker-compatible image inspect JSON.
 
     Podman `image inspect --format '{{index .Config.Labels "..."}}'` prints
     `<no value>` when the OCI config label is set (CIP-039). Default JSON
-    inspect carries it under Config.Labels, or under top-level Labels when
-    Config.Labels is absent. Missing or malformed is a miss.
+    inspect can carry the same hash under Config.Labels, top-level Labels,
+    or manifest Annotations. An empty Config.Labels map does not hide the
+    other two (CIP-041). A missing hash is a miss. A present value that is
+    not a sha256 digest is a miss. Two sources that disagree are a miss.
     """
     try:
         payload=json.loads(raw)
@@ -734,21 +748,23 @@ def _label_from_inspect_json(raw: str) -> str:
         payload=payload[0]
     if not isinstance(payload, dict):
         raise ValueError("gateway payload label unavailable")
-    labels=None
-    config=payload.get("Config")
-    if isinstance(config, dict) and isinstance(config.get("Labels"), dict):
-        labels=config["Labels"]
-    elif isinstance(payload.get("Labels"), dict):
-        labels=payload["Labels"]
-    if not isinstance(labels, dict):
+    found=None
+    for labels in _payload_sources(payload):
+        if not isinstance(labels, dict) or PAYLOAD_LABEL not in labels:
+            continue
+        value=labels[PAYLOAD_LABEL]
+        if not isinstance(value, str):
+            raise ValueError("gateway payload label is not a sha256 digest")
+        value=value.strip().lower()
+        if not re.fullmatch(r"[0-9a-f]{64}",value):
+            raise ValueError("gateway payload label is not a sha256 digest")
+        if found is None:
+            found=value
+        elif found!=value:
+            raise ValueError("gateway payload labels disagree")
+    if found is None:
         raise ValueError("gateway payload label is not a sha256 digest")
-    value=labels.get(PAYLOAD_LABEL)
-    if not isinstance(value, str):
-        raise ValueError("gateway payload label is not a sha256 digest")
-    value=value.strip().lower()
-    if not re.fullmatch(r"[0-9a-f]{64}",value):
-        raise ValueError("gateway payload label is not a sha256 digest")
-    return value
+    return found
 
 
 def _optional_payload_label(engine: str, image: str) -> str | None:
@@ -818,7 +834,7 @@ def _copy_verified_tree(source: Path, stage: Path) -> None:
         os.chmod(folder,0o555)
 
 
-def _clone_verified_release(root: Path, exports: Path, donor: str, release: str, owner_uid: int, image_id: str | None = None, activate: bool = True) -> None:
+def _clone_verified_release(root: Path, exports: Path, donor: str, release: str, owner_uid: int, image_id: str | None = None, payload_sha256: str | None = None, activate: bool = True) -> None:
     """Copy one verified image's receipts onto a new exact SHA without exporting."""
     _verify_linux_release(root,donor,owner_uid)
     _verify_darwin_export(exports,donor,owner_uid)
@@ -835,6 +851,10 @@ def _clone_verified_release(root: Path, exports: Path, donor: str, release: str,
         proof["release_sha"]=release
         if image_id is not None:
             proof["image_id"]=_normalize_image_id(image_id)
+        # The live hash, never a caller argv. A donor receipt that predates
+        # the field still records it so the next pruned tag can match.
+        if payload_sha256 is not None:
+            proof["payload_sha256"]=_normalize_payload_sha256(payload_sha256)
         manifest=linux_stage/"manifest.json"
         manifest.chmod(0o644)
         with manifest.open("w") as output:
@@ -949,9 +969,13 @@ def reuse_identical_image_clients(engine: str, image: str, release: str, *, root
                             consider(entry.name)
                     except (OSError,ValueError,subprocess.SubprocessError):
                         continue
+        try:
+            stamp_payload=_payload_label(engine,image)
+        except (OSError,ValueError,subprocess.SubprocessError):
+            stamp_payload=None
         for donor in sorted(donors):
             try:
-                _clone_verified_release(root,exports,donor,release,owner_uid,image_id=requested,activate=activate)
+                _clone_verified_release(root,exports,donor,release,owner_uid,image_id=requested,payload_sha256=stamp_payload,activate=activate)
                 return True
             except (OSError,ValueError,subprocess.SubprocessError,json.JSONDecodeError):
                 continue

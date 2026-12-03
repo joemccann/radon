@@ -99,7 +99,7 @@ IBKR rejection text embeds literal `<br>` tokens. `web/lib/orderError.ts:formatO
 4. **Preserve upstream error detail.** Subprocess JSON → FastAPI `detail` → Next.js. Never collapse to 500.
 5. **Required regressions:** unit, route, browser.
 6. **A permId names the order.** When `permId` is sent, `find_modify_trade` does not fall back to orderId. `/orders/modify` returns 422 `ORDER_MODIFY_IDENTITY_MISMATCH` when the two ids name different working orders, and nothing is transmitted.
-7. **Partially filled orders are edited in REMAINING quantity, transmitted as NEW TOTAL.** The operator edits the remaining (working) quantity — that's what the ticket prices and previews — but IB's modify takes the new TOTAL, which includes contracts already filled. `web/lib/orders/modifyQuantity.ts` (`filledQuantity`/`remainingQuantity`/`toIbTotalQuantity`) owns the translation; sending the remaining figure straight through silently shrinks the order by everything already filled. Tests: `modify-partial-fill-quantity.test.tsx`.
+7. **Partially filled orders are edited in REMAINING quantity, transmitted as NEW TOTAL.** The operator edits the remaining (working) quantity — that's what the ticket prices and previews — but IB's modify takes the new TOTAL, which includes contracts already filled. `web/lib/orders/modifyQuantity.ts` (`filledQuantity`/`remainingQuantity`/`toIbTotalQuantity`) owns the translation; sending the remaining figure straight through silently shrinks the order by everything already filled. Tests: `modify-partial-fill-quantity.test.tsx`. Turning overnight routing on or off is not this in-place edit. That path cancels the working order and places a new one. The rule is in [`scripts/CLAUDE.md`](../scripts/CLAUDE.md#cancel--modify-scripts-side).
 
 ---
 

@@ -1,3 +1,8 @@
+# 2026-12-02: one OpenRouter HTTP 500 is a GET retry, not a platform outage
+
+- `radon-ai-cycle.service` records `Publisher returned HTTP 500` and exits 1 when the first rankings-daily GET is a single 5xx. Sibling publishers can still be `available`, and the snapshot write means Turso accepted the run. A keyless rankings GET of HTTP 401 plus `/health/lite` `database=up` is not Turso and not IB.
+- The old EIA note that HTTP status errors are not retried covers 401/403/404 and POST. A GET 500/502/503/504 is retried once. A second 5xx still exits 1. Do not `reset-failed` before that retry is live.
+
 # 2026-11-29: Explain must not 400 a multi-chart research post
 
 - Research figures go to 12. A hard reject above 4 image URLs, or above 12,000 characters of body, shows the same toast as a model failure and retries forever.

@@ -770,6 +770,17 @@ class TestModifyIdentityAndFutureNotional:
         client.place_order.assert_not_called()
 
 
+def _stk_fill(shares, exec_id="e1", perm_id=12345):
+    fill = MagicMock()
+    fill.execution.permId = perm_id
+    fill.execution.shares = shares
+    fill.execution.execId = exec_id
+    fill.execution.orderId = 10
+    fill.execution.clientId = 0
+    fill.contract.secType = "STK"
+    return fill
+
+
 def _overnight_stock(**kwargs):
     trade = make_trade(status="Submitted", order_type="LMT", lmt_price=22.50)
     trade.order.action = "SELL"
@@ -822,6 +833,62 @@ class TestOvernightModify:
         assert placed_order.lmtPrice == 22.50
         assert placed_order.tif == "DAY"
         assert client.place_order.call_count == 1
+
+    def test_fill_during_cancel_sizes_the_replacement(self, capsys, monkeypatch):
+        """R-750 / REL-339: a fill that lands while the cancel is in flight
+        must shrink the replacement. The pre-cancel snapshot still says 0.
+        """
+        monkeypatch.setattr("utils.overnight_orders.supports_include_overnight", lambda: False)
+        trade = _overnight_stock()
+        client, _qualified = self._client(trade)
+        client.get_executions.return_value = [_stk_fill(shares=40, exec_id="fill-during-cancel")]
+
+        with pytest.raises(SystemExit) as exc:
+            modify_order(client, 10, 12345, None, "localhost", 4001, overnight=True)
+        assert exc.value.code == 0
+        _placed_contract, placed_order = client.place_order.call_args.args
+        assert placed_order.totalQuantity == 60
+        assert client.place_order.call_count == 1
+        data = json.loads(capsys.readouterr().out)
+        assert data["replaced"] is True
+
+    def test_cancelled_snapshot_with_a_fill_does_not_replace_the_original_size(
+        self, capsys, monkeypatch,
+    ):
+        """A Cancelled row still on the open-order snapshot is not a zero fill."""
+        monkeypatch.setattr("utils.overnight_orders.supports_include_overnight", lambda: False)
+        trade = _overnight_stock()
+        cancelled = _overnight_stock()
+        cancelled.orderStatus.status = "Cancelled"
+        cancelled.orderStatus.filled = 40
+        client, _qualified = self._client(trade)
+        client.get_open_orders.side_effect = [[trade], [cancelled]]
+
+        with pytest.raises(SystemExit) as exc:
+            modify_order(client, 10, 12345, None, "localhost", 4001, overnight=True)
+        assert exc.value.code == 0
+        _placed_contract, placed_order = client.place_order.call_args.args
+        assert placed_order.totalQuantity == 60
+        assert json.loads(capsys.readouterr().out)["replaced"] is True
+
+    def test_unreadable_fills_do_not_transmit_a_replacement(self, capsys, monkeypatch):
+        """An unreadable execution book is not zero. Do not send the old size."""
+        monkeypatch.setattr("utils.overnight_orders.supports_include_overnight", lambda: False)
+        trade = _overnight_stock()
+        cancelled = _overnight_stock()
+        cancelled.orderStatus.status = "Cancelled"
+        cancelled.orderStatus.filled = 0
+        client, _qualified = self._client(trade)
+        client.get_open_orders.side_effect = [[trade], [cancelled]]
+        client.get_executions.side_effect = RuntimeError("executions unavailable")
+
+        with pytest.raises(SystemExit) as exc:
+            modify_order(client, 10, 12345, None, "localhost", 4001, overnight=True)
+        assert exc.value.code == 1
+        client.place_order.assert_not_called()
+        data = json.loads(capsys.readouterr().out)
+        assert data["status"] == "error"
+        assert data.get("cancelled") is True
 
     def test_include_overnight_modifies_in_place(self, monkeypatch):
         monkeypatch.setattr("utils.overnight_orders.supports_include_overnight", lambda: True)
