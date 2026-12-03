@@ -12,6 +12,7 @@ Module split: `paths`, `browser`, `auth`, `authGate` (renewal window + failure b
 - **IPv4 forced** for `themarketear.com` CDN (model networking is gateway-owned) — AAAA-unreachable from residential IPv6.
 - **Cookie-gated images:** `media.js` accepts a `getCookieHeader` callback; Playwright `context.cookies()` follows `/images/<hash>.png` 301 → digitaloceanspaces.
 - **Rollover** at 500 KB → archive + keep ⌈N × 0.2⌉. `mergePosts` preserves `tags`.
+- A clean scrape upserts only the posts that scrape, image hydration, or tagging changed. A failed Turso write still retries the stored feed, because that recovery does not know which rows landed.
 
 ---
 
