@@ -12960,3 +12960,53 @@ Serial from the repo root, Python 3.13.18, `/bin/bash` 3.2.57, caddy on PATH, no
 | 1 | 20,404 passed / 11 skipped / 40 subtests (112.57s) | 11,734 passed / 21 skipped / 1,226 files (51.24s) | 58 failed / 4,327 passed / 23 skipped (1055.04s) | 0 added / 0 removed |
 | 2 | credentials clock flake then serial 11 passed; 20,403 passed / 1 failed / 11 skipped / 40 subtests (190.14s) | 11,734 passed / 21 skipped / 1,226 files (183.60s) | 58 failed / 4,327 passed / 23 skipped (1085.94s) | 0 added / 0 removed |
 | 3 | credentials clock flake then serial 11 passed; 20,403 passed / 1 failed / 11 skipped / 40 subtests (172.53s) | 11,734 passed / 21 skipped / 1,226 files (102.52s) | 58 failed / 4,327 passed / 23 skipped (994.08s) | 0 added / 0 removed |
+
+## Delta audit 2026-12-02
+
+Range `4b4e3761cd39ca8948f6225920fe81ead7dc205b..2a015754805a6322bd0253dd39eb3f66713fe420`: 33 commits / 15 non-merge / 64 paths. Checkpoint on issue #83 is `audited-through: 4b4e3761cd39ca8948f6225920fe81ead7dc205b`. That comment carried no open verified finding. No open `testing/` PR. Highest id before tonight T-617. Next ids T-618, T-619, T-620.
+
+Coverage thresholds (`vitest.config.ts:121-123`, lines 75 / functions 71 / branches 65) are unchanged. `.github/workflows/ci.yml` is unchanged in the range. No new `skip` / `xfail` / `it.skip` in the range. Re-triaged `TEST_LOG.md`: the checkpoint carried no open `T-###`. The last non-DONE row for T-490 is the 2026-09 operator action and was not on this checkpoint or the last five nights, so it was not reopened.
+
+Delta Python files: 383 passed ×3 (`/tmp/delta-py-1.log` through `-3`). Delta Vitest files: 63 passed / 7 files ×3. The delta does not touch most of the suite.
+
+`lib/tools/wrappers/ib-order-manage.ts:38-39` appends `--overnight` and is excluded from the ratchet as a thin wrapper (`vitest.config.ts:142`). No test imports the real wrapper. The production modify path is FastAPI, pinned by T-620. Not filed.
+
+### T-618 — P1 — an unchecked overnight box becomes an overnight order after 20:00
+
+`web/components/SingleLegOrderTicket.tsx` froze the checkbox at mount and omitted `overnight` from `POST /api/orders/place` while that frozen value still matched (`overnight !== overnightDefault` at the send spread). `web/components/ticker-detail/OrderTab.tsx` did the same in the memoized place body. `web/app/api/orders/place/route.ts:417` applies the live session to an omitted flag. A ticket opened at 19:59 ET and submitted at 20:01 ET therefore sent no flag, and the route set overnight true. The new wire tests failed 4 / 6 (`/tmp/t618-red.log`: `expected undefined to be false` and `expected undefined to be true`).
+
+Acceptance: a stock limit opened at 19:59 ET unchecked and submitted at 20:01 ET posts `overnight: false`. One opened at 03:48 ET checked and submitted at 03:51 ET posts `overnight: true`. An untouched box that still matches the live session omits the key.
+
+### T-619 — P1 — the modify route can drop overnight and can call a replacement a failure
+
+`web/app/api/orders/modify/route.ts:304` puts `overnight` on `POST /orders/modify`. `web/app/api/orders/modify/route.ts:332` returns the cancel-and-replace before `isModifyConfirmed` (`route.ts:116` is false once the old order is gone). Dropping the field and skipping the replacement return left the modify route tests green (`/tmp/t619-harm-vitest.log`, 153 passed). The new route test then failed 3 / 3: 502 with the replacement return disabled (`/tmp/t619-red.log`), and `{ orderId, permId }` with the field omitted (`/tmp/t619-red-field.log`).
+
+Acceptance: `overnight: true`, `overnight: false`, and `includeOvernight: true` are the upstream `overnight` value, and a `replaced: true` broker result is HTTP 200 with the new order id, not 502.
+
+### T-620 — P1 — /orders/modify can omit the overnight switch and the argv test stays green
+
+`scripts/api/server.py:3788-3791` appends `--overnight` or `--no-overnight`. Removing both left `scripts/api/tests/test_order_failure_details.py` green (`/tmp/t619-harm-py.log`, 19 passed). The new cases failed 3 / 3 (`/tmp/t620-red.log`: `'--overnight' not in ['modify', '--order-id', '42', '--perm-id', '420042']`).
+
+Acceptance: `overnight: true` puts `--overnight` on the `ib_order_manage.py` argv and not `--no-overnight`. `overnight: false` is the reverse. `includeOvernight: true` is `--overnight`.
+
+Audited through: 2a015754805a6322bd0253dd39eb3f66713fe420 on 2026-12-02 — 3 new findings
+
+## Remediation 2026-12-02
+
+| Finding | Status | Red / green evidence |
+|---|---|---|
+| T-618 | DONE | Clock roll omitted the flag: 4 failed / 2 passed (`/tmp/t618-red.log`). Send-time `overnightPlaceField` (`web/lib/orders/sessionWindow.ts:141`). Green: 6 passed (`/tmp/t618-green.log`). |
+| T-619 | DONE | Field drop and skipped replacement return: related tests 153 passed (`/tmp/t619-harm-vitest.log`). New route test 3 failed (`/tmp/t619-red.log`, `/tmp/t619-red-field.log`). Restored product source. Green: 3 passed (`/tmp/t619-green.log`). |
+| T-620 | DONE | Argv flags removed: existing file 19 passed (`/tmp/t619-harm-py.log`). New cases 3 failed (`/tmp/t620-red.log`). Restored product source. Green: 3 passed (`/tmp/t620-green.log`). |
+
+T-619 and T-620 product source unchanged. T-618 changes the place body only.
+
+### Closing gates 2026-12-02
+
+Serial from the repo root, Python 3.13.18, `/bin/bash` 3.2.57, caddy on PATH, node v26.12.1. No xdist flake. Vitest EXIT 0 each round. Cloud EXIT 1 each round on the same 58 nodes as a worktree of `4b4e3761c` (0 added / 0 removed). Linux CI is the authority for that suite. The Darwin failures are `pin[@]` unbound under bash 3.2, in `test_ib_gateway_control.py` (35), `test_sync_control_plane.py` (9), `test_control_service_wiring.py` (6), `test_operator_topology_lifecycle.py` (5), and one each in `test_app_runtime.py`, `test_media_publication.py` and `test_monorepo_cutover.py`.
+
+| Round | Root pytest | Vitest | cloud/tests | FAILED vs `4b4e3761c` |
+|---|---|---|---|---|
+| 1 | 20,431 passed / 11 skipped / 40 subtests (121.03s) | 11,758 passed / 21 skipped / 1,230 files (46.78s) | 58 failed / 4,327 passed / 23 skipped (1036.45s) | 0 added / 0 removed |
+| 2 | 20,431 passed / 11 skipped / 40 subtests (171.22s) | 11,758 passed / 21 skipped / 1,230 files (97.70s) | 58 failed / 4,327 passed / 23 skipped (1037.31s) | 0 added / 0 removed |
+| 3 | 20,431 passed / 11 skipped / 40 subtests (156.72s) | 11,758 passed / 21 skipped / 1,230 files (98.88s) | 58 failed / 4,327 passed / 23 skipped (1033.59s) | 0 added / 0 removed |

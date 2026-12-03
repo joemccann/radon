@@ -103,10 +103,11 @@ def _replace_for_overnight_route(client, trade, *, order_id, perm_id, new_price,
     action = str(getattr(trade.order, "action", "") or "").upper()
     tif = str(getattr(trade.order, "tif", "") or "").upper()
     symbol = str(getattr(trade.contract, "symbol", "") or "")
-    filled = _quantity(getattr(trade.orderStatus, "filled", None))
-    total = _quantity(new_quantity if new_quantity is not None else trade.order.totalQuantity)
-    qty = total - filled
-    if qty <= 0:
+    # Size from the settled fill, not this snapshot. A print that lands
+    # while the cancel is in flight is still a holding (R-750 / REL-339).
+    intended = _quantity(new_quantity if new_quantity is not None else trade.order.totalQuantity)
+    filled_before = _quantity(getattr(trade.orderStatus, "filled", None))
+    if intended - filled_before <= 0:
         output("error", "No remaining quantity to replace for the overnight session")
     limit = new_price if new_price is not None else trade.order.lmtPrice
     if isinstance(limit, bool) or not isinstance(limit, (int, float)) or limit <= 0:
@@ -115,26 +116,47 @@ def _replace_for_overnight_route(client, trade, *, order_id, perm_id, new_price,
     old_order_id = trade.order.orderId
     old_perm = trade.order.permId
 
+    def _settled_fill(status_trade, status, *, gone):
+        outcome, filled_now, read_error = resolve_cancel_outcome(
+            client, status_trade, status, gone=gone,
+        )
+        if outcome is CancelOutcome.UNKNOWN or filled_now is None:
+            output(
+                "error",
+                "Overnight replace aborted: the working order left the book but "
+                f"its fill count could not be read ({read_error}). "
+                "Check open orders before placing again.",
+                cancelled=True,
+                priorOrderId=old_order_id,
+                priorPermId=old_perm,
+            )
+        if outcome not in (
+            CancelOutcome.CANCELLED,
+            CancelOutcome.PARTIALLY_FILLED_THEN_CANCELLED,
+        ):
+            status_text, message, extra = cancel_result(
+                status_trade, outcome, status, filled_now, read_error,
+            )
+            output(status_text, f"Overnight replace aborted: {message}", **extra)
+        return _quantity(filled_now)
+
     client.cancel_order(trade.order)
-    outcome = None
+    settled_filled = filled_before
     for _ in range(10):
         client.sleep(0.5)
         refreshed = find_trade(client, order_id, perm_id)
         if refreshed is None:
-            outcome, filled_now, read_error = resolve_cancel_outcome(
-                client, trade, trade.orderStatus.status, gone=True,
+            settled_filled = max(
+                settled_filled,
+                _settled_fill(trade, trade.orderStatus.status, gone=True),
             )
-            if outcome in (
-                CancelOutcome.CANCELLED,
-                CancelOutcome.PARTIALLY_FILLED_THEN_CANCELLED,
-            ):
-                break
-            status_text, message, extra = cancel_result(
-                trade, outcome, trade.orderStatus.status, filled_now, read_error,
+            break
+        if refreshed.orderStatus.status in ("Cancelled", "ApiCancelled"):
+            # Still listed is not a zero fill. Read the book before sizing.
+            settled_filled = max(
+                settled_filled,
+                _settled_fill(refreshed, refreshed.orderStatus.status, gone=True),
             )
-            output(status_text, f"Overnight replace aborted: {message}", **extra)
-        elif refreshed.orderStatus.status in ("Cancelled", "ApiCancelled"):
-            outcome = CancelOutcome.CANCELLED
             break
     else:
         output(
@@ -142,6 +164,17 @@ def _replace_for_overnight_route(client, trade, *, order_id, perm_id, new_price,
             "Overnight replace aborted: the working order is still live, so no replacement was sent",
             orderId=old_order_id,
             cancelOutcome=CancelOutcome.STILL_WORKING.value,
+        )
+
+    qty = intended - settled_filled
+    if qty <= 0:
+        output(
+            "error",
+            "No remaining quantity to replace for the overnight session",
+            cancelled=True,
+            priorOrderId=old_order_id,
+            priorPermId=old_perm,
+            filledQuantity=json_number(settled_filled),
         )
 
     contract = Stock(symbol, "SMART", "USD")

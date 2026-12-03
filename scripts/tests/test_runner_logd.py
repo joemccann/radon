@@ -616,7 +616,7 @@ def test_ingest_keeps_an_embedded_line_break_from_forging_a_second_line(logd, tm
     assert "first" in lines[0] and "forged" in lines[0] and "more" in lines[0]
 
 
-@pytest.mark.parametrize("quote", ['"', "'"])
+@pytest.mark.parametrize("quote", ['"', "'", "`"])
 def test_follow_hides_a_quoted_value_continued_on_unindented_lines(logd, quote):
     # The whole-text scrubber hides a quoted value that closes on a later
     # line. The follower sees the lines one at a time: the opener is
@@ -646,6 +646,81 @@ def test_follow_quote_inside_a_redacted_closed_value_does_not_hold_lines(logd):
     # A value closed on its own line opens nothing: the next line streams.
     scrubber = logd.LineScrubber({})
     out = [scrubber.feed(line) for line in ('API_TOKEN="opaquevalue111"\n', "next harmless\n", "also fine\n")]
+    assert "opaquevalue" not in (out[0] or "")
+    assert out[1] == "next harmless"
+    assert out[2] == "also fine"
+
+
+def test_follow_tracks_the_last_open_assignment_quote_on_a_line(logd):
+    # A line can carry several quoted assignments. The quote that matters
+    # is the one still open at the line end, not the first one seen: a
+    # closed harmless field ahead of the opener must not unhold the value.
+    scrubber = logd.LineScrubber({})
+    lines = ['level="info" API_TOKEN=\'opaquevalue111\n', "opaquevalue222\n", "opaquevalue333'\n", "next harmless\n"]
+    out = [scrubber.feed(line) for line in lines]
+    joined = "\n".join(line for line in out if line is not None)
+    assert "opaquevalue" not in joined
+    assert "next harmless" in joined
+
+
+def test_follow_keeps_holding_a_long_quoted_value_past_the_line_bound(logd):
+    # The context window bounds how long prose is held for a stray quote.
+    # A value whose bare tokens run past that bound is still a value: its
+    # tail and its closing line stay held until the quote closes.
+    scrubber = logd.LineScrubber({})
+    padding = logd.LineScrubber.CONTEXT_LINES + 8
+    lines = ["GITHUB_TOKEN='opaquevalue111\n"] + [f"opaquevalue{i}\n" for i in range(padding)] + ["opaquevalue999'\n", "next harmless\n"]
+    out = [scrubber.feed(line) for line in lines]
+    joined = "\n".join(line for line in out if line is not None)
+    assert "opaquevalue" not in joined
+    assert "next harmless" in joined
+
+
+def test_follow_releases_a_token_stream_after_an_unclosed_quote_at_the_byte_bound(logd):
+    # Bare tokens past the line bound are held as a value tail, but never
+    # for good: the byte bound releases the stream.
+    scrubber = logd.LineScrubber({})
+    token = "x" * 1024
+    count = logd.LineScrubber.CONTEXT_BYTES // len(token) + 8
+    lines = ["API_TOKEN='opaquevalue111\n"] + [f"{token}\n" for _ in range(count)] + ["next harmless\n"]
+    out = [scrubber.feed(line) for line in lines]
+    joined = "\n".join(line for line in out if line is not None)
+    assert "opaquevalue" not in joined
+    assert "next harmless" in joined
+
+
+@pytest.mark.parametrize("prefix", ["$", "b", "rb", "f"])
+@pytest.mark.parametrize("quote", ['"', "'"])
+def test_follow_hides_a_prefixed_quoted_value_continued_on_later_lines(logd, prefix, quote):
+    # The canonical tokenizer accepts a string prefix (`b"`, `$'`) ahead of
+    # the opening quote; the follower must track the same openers.
+    scrubber = logd.LineScrubber({})
+    lines = [f"API_TOKEN={prefix}{quote}opaquevalue111\n", "opaquevalue222\n", "opaquevalue333\n", f"opaquevalue444{quote}\n", "next harmless\n"]
+    out = [scrubber.feed(line) for line in lines]
+    joined = "\n".join(line for line in out if line is not None)
+    assert "opaquevalue" not in joined
+    assert "next harmless" in joined
+
+
+@pytest.mark.parametrize("opener", ['PASSWORD=pre"opaquevalue111', "PASSWORD='abc'\"opaquevalue111", "PASSWORD=abc'opaquevalue111"])
+def test_follow_hides_a_value_whose_quote_opens_inside_the_word(logd, opener):
+    # A shell word may start unquoted and only then open a quote, or chain
+    # a closed literal into an open one; the tokenizer reads the quoted part
+    # to its real close, so the follower must hold those lines too.
+    quote = opener[-15]
+    scrubber = logd.LineScrubber({})
+    lines = [opener + "\n", "opaquevalue222\n", "opaquevalue333\n", f"opaquevalue444{quote}\n", "next harmless\n"]
+    out = [scrubber.feed(line) for line in lines]
+    joined = "\n".join(line for line in out if line is not None)
+    assert "opaquevalue" not in joined
+    assert "next harmless" in joined
+
+
+def test_follow_apostrophe_in_prose_after_a_redacted_line_holds_nothing(logd):
+    # Prose after a colon is not a shell word: an apostrophe there must not
+    # hold the lines that follow a redacted line.
+    scrubber = logd.LineScrubber({})
+    out = [scrubber.feed(line) for line in ("API_TOKEN=opaquevalue111 note: don't forget\n", "next harmless\n", "also fine\n")]
     assert "opaquevalue" not in (out[0] or "")
     assert out[1] == "next harmless"
     assert out[2] == "also fine"
