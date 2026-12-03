@@ -96,8 +96,11 @@ Mirror of the rule in `web/CLAUDE.md`:
 3. Preserve upstream error detail — never collapse to 500.
 4. **A permId names the order.** When `permId` is sent, `find_modify_trade` does not fall back to orderId. `/orders/modify` resolves the snapshot the same way and returns 422 `ORDER_MODIFY_IDENTITY_MISMATCH` when the two ids name different working orders. Nothing is transmitted.
 5. **A vanished working order is not a confirmed cancel.** `classify_cancel` names `cancelOutcome` from executions. `/orders/replace` places only when that value is `cancelled`; filled, partial, unknown, or still-working raises `CANCEL_NOT_CONFIRMED`.
+6. **An overnight cancel-and-replace is sized from the settled fill** (R-750 / REL-339). The pre-cancel snapshot is only the floor. A fill that lands while the cancel is in flight, including a `Cancelled` row still on the open-order snapshot, reduces the replacement. An unreadable execution book does not transmit. A full fill transmits nothing.
 
 Browser-side regression tests live in `web/`; this side has unit + route coverage.
+
+**Overnight routing on a live stock order is a cancel and a new order.** ib_insync 0.9.86 cannot set `includeOvernight`, and IB will not change a live order's exchange. Turning that routing on or off cancels the working order and places a new stock limit. A price or quantity edit that leaves the route alone stays in place. The in-place rule that transmits a new total including fills does not apply to this replacement. If the replacement is not confirmed, the working order may already be cancelled: check open orders before placing again. Tests: `scripts/tests/test_ib_order_manage.py`.
 
 ---
 
@@ -118,6 +121,8 @@ Every IB-placing subprocess MUST follow these acknowledgement and reconciliation
 6. **The type is canonicalized before any guard.** `place_order` lowercases `type` and accepts only `stock`, `option`, `combo`, and `future`. Any other value returns an error whose message contains `unsupported order type` and does not open a broker client. A missing type stays a stock order. Matching the spelling exactly and building a stock for anything else transmits a combo the guards already bounded as a combo.
 
 7. **A combo `limitPrice` is a SIGNED net price — negative = net credit.** Only single-leg orders are bounded to `> 0`; a BAG's limit carries the credit/debit sign (IB's own convention, and what the chain builder sends as `signedLimitPrice`). Zero is the only invalid combo price. A blanket `limitPrice <= 0` refusal at this funnel made every net-credit combo unplaceable even though `/api/orders/place` already allowed the sign (NVDA calendar spread, 2026-08-12). Tests: `test_ib_place_order_input_bounds.py::TestComboSignedLimitPrice`. A combo STP does not transmit `limitPrice` (`StopOrder` carries `stopPrice` only). The loss cap must not book that discarded field as credit (REL-328 / R-739).
+
+8. **The Next place route fills in overnight for a stock limit.** `POST /api/orders/place` sets `overnight` when the caller omits both `overnight` and `includeOvernight`, the order is a stock limit with TIF DAY or GTC, and `isEquityOvernightEt` is true (20:00-03:50 ET, Sunday evening when Monday is a session day, Saturday morning when Friday was, and no full-closure holiday). An explicit true or false wins. `overnight` wins when both flags are present. A true flag on a stop, option, combo, future, or any other TIF is refused before FastAPI. Direct `ib_place_order.py` and FastAPI `POST /orders/place` do not apply that clock: an omitted flag is not requested. This client has no `Order.includeOvernight` field, so a requested overnight stock limit is qualified on SMART and sent with contract exchange `OVERNIGHT`. Tests: `web/tests/order-place-overnight.test.ts`.
 
 FastAPI timeouts now match the script deadlines: `/orders/place` is 25s subprocess + 30s `radonFetch`.
 
