@@ -234,7 +234,7 @@ function PriceDisplay() {
 | `/api/orders` | GET, POST | Open/executed orders (GET=read, POST=IB sync). **Frontend poll stops during CLOSED market.** |
 | `/api/orders/place` | POST | Place stock/option/combo orders (naked short guard enforced) |
 | `/api/orders/cancel` | POST | Cancel by orderId or permId |
-| `/api/orders/modify` | POST | Modify price/quantity/outsideRth or replace combo |
+| `/api/orders/modify` | POST | Modify price, quantity, or outsideRth; change overnight routing; or replace a combo. Route-change rules: [`scripts/CLAUDE.md`](../scripts/CLAUDE.md#cancel--modify-scripts-side) |
 
 ### Market Data and Regime
 
