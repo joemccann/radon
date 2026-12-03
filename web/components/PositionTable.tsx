@@ -35,6 +35,8 @@ import {
   getOptionDailyChg,
   getStockDailyChg,
   getTodayPnlDollars,
+  hasUnmarketableOptionLeg,
+  NO_MARKET_DAY_MOVE_TITLE,
   resolveRealtimePrice,
   positionPricesUnchanged,
 } from "@/lib/positionUtils";
@@ -473,6 +475,7 @@ const PositionRow = memo(function PositionRow({ pos, showExpiry = true, showUnde
   // same-day entry baseline can't drift between them (a stock-only inline copy
   // is exactly how same-day equities kept reporting a close-based figure).
   const todayPnl = getTodayPnlDollars(pos, prices);
+  const dayMoveTitle = todayPnl == null && hasUnmarketableOptionLeg(pos, prices) ? NO_MARKET_DAY_MOVE_TITLE : undefined;
 
   // Structure already includes strike from ib_sync format_structure_description()
   const structureDisplay = pos.structure;
@@ -552,7 +555,7 @@ const PositionRow = memo(function PositionRow({ pos, showExpiry = true, showUnde
           </td>
         )}
         {columns.daily_chg && (
-          <td className={`right ${dailyChg != null ? (dailyChg >= 0 ? "positive" : "negative") : ""}`}>
+          <td className={`right ${dailyChg != null ? (dailyChg >= 0 ? "positive" : "negative") : ""}`} title={dayMoveTitle}>
             {dailyChg != null ? `${dailyChg >= 0 ? "+" : ""}${dailyChg.toFixed(2)}%` : "—"}
           </td>
         )}
@@ -560,6 +563,7 @@ const PositionRow = memo(function PositionRow({ pos, showExpiry = true, showUnde
           <td
             data-testid="position-cell-today-pnl"
             className={`right ${todayPnl != null ? (todayPnl >= 0 ? "positive" : "negative") : ""}`}
+            title={dayMoveTitle}
           >
             {todayPnl != null ? `${todayPnl >= 0 ? "+" : "-"}${fmtUsd(Math.abs(todayPnl))}` : "—"}
           </td>
