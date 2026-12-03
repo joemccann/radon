@@ -1453,8 +1453,10 @@ def test_eia_read_timeout_still_fails_the_oneshot_when_the_retry_stalls(tmp_path
 
 
 def test_publisher_http_error_is_not_retried(tmp_path):
+    """401/404 stay one-shot. A GET 500 is the OpenRouter retry case."""
+
     class Response:
-        status_code = 500
+        status_code = 404
 
         def close(self):
             pass
@@ -1468,10 +1470,133 @@ def test_publisher_http_error_is_not_retried(tmp_path):
             return Response()
 
     session = Session()
-    with pytest.raises(SourceError, match="HTTP 500"):
+    with pytest.raises(SourceError, match="HTTP 404"):
         Transport(tmp_path, session=session).fetch("https://api.eia.gov/v2/example")
     assert session.calls == 1
     assert not list(tmp_path.iterdir())
+
+
+def _openrouter_record_bodies():
+    rankings = json.dumps(
+        {
+            "data": [{"date": "2026-12-01", "model_permaslug": "demo-model", "total_tokens": "10"}],
+            "meta": {"as_of": "2026-12-02T00:00:00Z"},
+        }
+    ).encode()
+    apps = json.dumps(
+        {
+            "data": [{"rank": 1, "app_id": "demo-app", "total_tokens": "10", "total_requests": "2"}],
+            "meta": {"as_of": "2026-12-02T00:00:00Z"},
+        }
+    ).encode()
+    return rankings, apps
+
+
+def _install_openrouter_status_session(monkeypatch, tmp_path, *, rankings_statuses):
+    """First rankings-daily responses use rankings_statuses; later bodies are valid."""
+    from scripts.ai_cycle import collectors
+    from scripts.ai_cycle.collectors import Transport
+
+    rankings, apps = _openrouter_record_bodies()
+
+    class Response:
+        def __init__(self, status_code, body=b""):
+            self.status_code = status_code
+            self.headers = {}
+            self._body = body
+
+        def iter_content(self, _size):
+            if self._body:
+                yield self._body
+
+        def close(self):
+            pass
+
+    class Session:
+        def __init__(self):
+            self.calls = []
+
+        def request(self, method, url, **kwargs):
+            assert method == "GET"
+            self.calls.append(url)
+            if "rankings-daily" in url:
+                index = sum("rankings-daily" in item for item in self.calls) - 1
+                status = rankings_statuses[min(index, len(rankings_statuses) - 1)]
+                if status != 200:
+                    return Response(status)
+                return Response(200, rankings)
+            if "app-rankings" in url:
+                return Response(200, apps)
+            raise AssertionError(url)
+
+    holder = {}
+
+    def factory():
+        holder["session"] = Session()
+        return holder["session"]
+
+    real_init = Transport.__init__
+
+    def init(self, archive, *args, **kwargs):
+        kwargs.setdefault("budget_path", tmp_path / "quota.json")
+        real_init(self, archive, *args, **kwargs)
+
+    monkeypatch.setattr(collectors.requests, "Session", factory)
+    monkeypatch.setattr(collectors.time, "sleep", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(Transport, "__init__", init)
+    return holder
+
+
+def _record_openrouter_day(tmp_path, monkeypatch):
+    from scripts.ai_cycle.collect import main
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test")
+    return main(
+        [
+            "--record",
+            "--database",
+            str(tmp_path / "cycle.sqlite"),
+            "--sources",
+            "openrouter",
+            "--start",
+            "2026-12-01",
+            "--end",
+            "2026-12-01",
+            "--archive",
+            str(tmp_path / "raw"),
+        ]
+    )
+
+
+def test_openrouter_http_500_retries_once_and_the_daily_record_exits_zero(tmp_path, monkeypatch, capsys):
+    """2026-12-02 radon-ai-cycle: the first rankings-daily GET returned HTTP 500
+    in the same second the container started. Sibling publishers validated,
+    the snapshot was written, and the oneshot exited 1 because a GET 5xx is
+    not retried.
+    """
+    holder = _install_openrouter_status_session(monkeypatch, tmp_path, rankings_statuses=(500, 200))
+    code = _record_openrouter_day(tmp_path, monkeypatch)
+    rankings = [url for url in holder["session"].calls if "rankings-daily" in url]
+    assert len(rankings) == 2
+    assert code == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["sources"][0]["status"] == "available"
+    assert report["sources"][0]["reason"] != "Publisher returned HTTP 500"
+    assert report["observations"] == 4
+    assert list((tmp_path / "raw").iterdir())
+
+
+def test_openrouter_http_500_still_fails_the_oneshot_when_the_retry_is_500(tmp_path, monkeypatch, capsys):
+    holder = _install_openrouter_status_session(monkeypatch, tmp_path, rankings_statuses=(500, 500))
+    code = _record_openrouter_day(tmp_path, monkeypatch)
+    rankings = [url for url in holder["session"].calls if "rankings-daily" in url]
+    assert len(rankings) == 2
+    assert all("app-rankings" not in url for url in holder["session"].calls)
+    assert code == 1
+    report = json.loads(capsys.readouterr().out)
+    assert report["observations"] == 0
+    assert report["sources"][0]["status"] == "error"
+    assert report["sources"][0]["reason"] == "Publisher returned HTTP 500"
 
 
 def test_blackholed_noaa_address_walk_does_not_consume_the_daily_deadline(tmp_path, monkeypatch):
@@ -1661,6 +1786,29 @@ def test_openrouter_retry_reserves_each_actual_attempt(tmp_path, monkeypatch):
         transport.fetch("https://openrouter.ai/api/v1/datasets/rankings-daily")
     assert session.calls == 2
     assert len(reservations) == session.calls
+
+
+def test_publisher_post_http_500_is_not_retried(tmp_path):
+    class Response:
+        status_code = 500
+
+        def close(self):
+            pass
+
+    class Session:
+        def __init__(self):
+            self.calls = 0
+
+        def request(self, method, *args, **kwargs):
+            assert method == "POST"
+            self.calls += 1
+            return Response()
+
+    session = Session()
+    with pytest.raises(SourceError, match="HTTP 500"):
+        Transport(tmp_path, session=session).fetch("https://console.vast.ai/api/v0/bundles/", body={"limit": 1})
+    assert session.calls == 1
+    assert not list(tmp_path.iterdir())
 
 
 def test_publisher_post_with_unknown_outcome_is_not_retried(tmp_path):

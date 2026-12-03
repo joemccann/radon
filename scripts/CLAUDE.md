@@ -96,6 +96,7 @@ Mirror of the rule in `web/CLAUDE.md`:
 3. Preserve upstream error detail — never collapse to 500.
 4. **A permId names the order.** When `permId` is sent, `find_modify_trade` does not fall back to orderId. `/orders/modify` resolves the snapshot the same way and returns 422 `ORDER_MODIFY_IDENTITY_MISMATCH` when the two ids name different working orders. Nothing is transmitted.
 5. **A vanished working order is not a confirmed cancel.** `classify_cancel` names `cancelOutcome` from executions. `/orders/replace` places only when that value is `cancelled`; filled, partial, unknown, or still-working raises `CANCEL_NOT_CONFIRMED`.
+6. **An overnight cancel-and-replace is sized from the settled fill** (R-750 / REL-339). The pre-cancel snapshot is only the floor. A fill that lands while the cancel is in flight, including a `Cancelled` row still on the open-order snapshot, reduces the replacement. An unreadable execution book does not transmit. A full fill transmits nothing.
 
 Browser-side regression tests live in `web/`; this side has unit + route coverage.
 
