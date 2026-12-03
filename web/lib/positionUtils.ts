@@ -956,6 +956,31 @@ function mixedAgeTodayPnl(
   return pnl;
 }
 
+/**
+ * An option leg that has not traded today and has no two-sided book is marked
+ * by the broker's model at both ends of the day, so its day move is model
+ * noise, not a market move (IWO 380C 2026-12-03: IB daily +$9,597 on a +0.4%
+ * underlying). Mirrors the sync's broker-mark rule (`option_session_mark.py`):
+ * unknown volume or a missing quote is not evidence of no market.
+ */
+export const NO_MARKET_DAY_MOVE_TITLE =
+  "No market: an option leg has not traded today and has no bid, so the day move would compare broker model marks";
+
+export function hasUnmarketableOptionLeg(
+  pos: PortfolioPosition,
+  prices?: Record<string, PriceData>,
+): boolean {
+  if (pos.structure_type === "Stock" || !prices) return false;
+  return pos.legs.some((leg) => {
+    if (leg.type === "Stock") return false;
+    const key = legPriceKey(pos.ticker, pos.expiry, leg);
+    const quote = key ? prices[key] : null;
+    if (!quote) return false;
+    const bookLive = isPositiveNumber(quote.bid) && isPositiveNumber(quote.ask);
+    return !bookLive && quote.volume === 0;
+  });
+}
+
 export function getTodayPnlDollars(pos: PortfolioPosition, prices?: Record<string, PriceData>): number | null {
   if (pos.structure_type === "Stock") {
     // Same-day position: Today's P&L = Total P&L (the shares didn't exist
@@ -983,6 +1008,8 @@ export function getTodayPnlDollars(pos: PortfolioPosition, prices?: Record<strin
     const mv = rtMv ?? resolveMarketValue(pos);
     return getPnlDollars(pos, mv);
   }
+
+  if (hasUnmarketableOptionLeg(pos, prices)) return null;
 
   // Broker totals remain authoritative for overnight holdings. Individual
   // legs still disclose unavailable baselines rather than invent allocations.
