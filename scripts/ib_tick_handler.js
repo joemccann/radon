@@ -47,24 +47,34 @@ function rememberOptionSessionMark(data) {
   }
 }
 
+function sessionMarkCandidate(data) {
+  if (data.sessionLast != null && data.sessionLast > 0) {
+    return { price: data.sessionLast, isCalculated: false };
+  }
+  if (data.sessionBid != null && data.sessionAsk != null && data.sessionBid > 0 && data.sessionAsk > 0) {
+    return { price: Number(((data.sessionBid + data.sessionAsk) / 2).toFixed(4)), isCalculated: true };
+  }
+  if (data.sessionMid != null && data.sessionMid > 0) {
+    return { price: data.sessionMid, isCalculated: true };
+  }
+  return null;
+}
+
+// A one-sided book still bounds value: nobody pays above a live ask or sells
+// below a live bid. A remembered mark that crosses the surviving side is stale
+// (IWO 380C 2026-12-03: old wide-book mid 2.50 against a live 0.75 ask).
+function crossesLiveSide(data, price) {
+  return (data.ask != null && price > data.ask) || (data.bid != null && price < data.bid);
+}
+
 function restoreOptionSessionMark(data) {
   if (!isOptionSymbol(data.symbol)) return;
   const bookLive = data.bid != null && data.ask != null;
   if (data.last != null || bookLive) return;
-  if (data.sessionLast != null && data.sessionLast > 0) {
-    data.last = data.sessionLast;
-    data.lastIsCalculated = false;
-    return;
-  }
-  if (data.sessionBid != null && data.sessionAsk != null && data.sessionBid > 0 && data.sessionAsk > 0) {
-    data.last = Number(((data.sessionBid + data.sessionAsk) / 2).toFixed(4));
-    data.lastIsCalculated = true;
-    return;
-  }
-  if (data.sessionMid != null && data.sessionMid > 0) {
-    data.last = data.sessionMid;
-    data.lastIsCalculated = true;
-  }
+  const mark = sessionMarkCandidate(data);
+  if (mark == null || crossesLiveSide(data, mark.price)) return;
+  data.last = mark.price;
+  data.lastIsCalculated = mark.isCalculated;
 }
 
 export function seedOptionSessionMark(data, cached) {
