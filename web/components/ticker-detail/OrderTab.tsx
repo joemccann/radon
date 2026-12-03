@@ -39,6 +39,7 @@ import {
 import OrderTypeToggle from "@/components/OrderTypeToggle";
 import OvernightToggle from "@/components/orders/OvernightToggle";
 import { isEquityOvernightEt } from "@/lib/marketCalendar";
+import { overnightPlaceField } from "@/lib/orders/sessionWindow";
 import { fmtSignedPrice, toneClass } from "@/lib/format";
 import { isIndexSymbol, hasFuturesSupport, hasIndexOptionsSupport } from "@/lib/indexSymbols";
 import { FuturesOrderForm } from "@/components/ticker-detail/FuturesOrderForm";
@@ -566,7 +567,14 @@ function NewOrderForm({
     setError(null);
 
     try {
-      const payload = placePayload;
+      const optionTicket =
+        position != null
+        && position.structure_type !== "Stock"
+        && position.legs.length === 1
+        && position.legs[0].strike != null;
+      const payload = orderType === "LMT" && !optionTicket
+        ? { ...placePayload, ...overnightPlaceField(overnight) }
+        : placePayload;
 
       // Final naked short guard check before submission
       const guardPortfolio = toNakedShortPortfolio(portfolio);
@@ -597,7 +605,7 @@ function NewOrderForm({
       inFlightRef.current = false;
       setLoading(false);
     }
-  }, [confirmStep, arm, disarm, placePayload, ticker, action, parsedQty, parsedPrice, portfolio, onOrderPlaced, orderActions, submitPermitted]);
+  }, [confirmStep, arm, disarm, placePayload, ticker, action, parsedQty, parsedPrice, portfolio, onOrderPlaced, orderActions, submitPermitted, orderType, overnight, position]);
 
   return (
     <div className="order-form">
