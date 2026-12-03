@@ -198,3 +198,83 @@ class TestLimitOrderKwargsContract:
             f"outsideRth must reach the IB order for an extended-session close: {kwargs}"
         )
         client.place_order.assert_called_once()
+
+
+class TestOvernightRouting:
+    """ib_insync 0.9.86 has no includeOvernight. Overnight stock limits
+    qualify SMART, then the contract exchange becomes OVERNIGHT."""
+
+    def test_pinned_client_has_no_include_overnight_field(self):
+        from utils.overnight_orders import supports_include_overnight
+        assert supports_include_overnight() is False
+
+    def test_overnight_limit_sets_exchange(self):
+        client = _make_client(_make_trade())
+        qualified = client.qualify_contracts.return_value[0]
+        params = dict(_BASE_PARAMS, overnight=True, tif="DAY", outsideRth=True)
+
+        result, limit_order_cls = _invoke_place_order(params, client)
+
+        assert result["status"] == "ok", result
+        assert result["overnight"] is True
+        assert result["overnightRoute"] == "OVERNIGHT"
+        assert qualified.exchange == "OVERNIGHT"
+        kwargs = limit_order_cls.call_args.kwargs
+        assert kwargs["tif"] == "DAY"
+        assert kwargs["outsideRth"] is True
+        assert kwargs["lmtPrice"] == 214.50
+
+    def test_explicit_false_keeps_smart(self):
+        client = _make_client(_make_trade())
+        qualified = client.qualify_contracts.return_value[0]
+        params = dict(_BASE_PARAMS, overnight=False)
+
+        result, _ = _invoke_place_order(params, client)
+
+        assert result["status"] == "ok", result
+        assert qualified.exchange != "OVERNIGHT"
+        assert "overnight" not in result
+
+    def test_include_overnight_field_stays_on_smart(self):
+        client = _make_client(_make_trade())
+        qualified = client.qualify_contracts.return_value[0]
+        params = dict(_BASE_PARAMS, includeOvernight=True, tif="GTC")
+
+        with patch("utils.overnight_orders.supports_include_overnight", return_value=True):
+            result, limit_order_cls = _invoke_place_order(params, client)
+
+        assert result["status"] == "ok", result
+        assert result["overnightRoute"] == "includeOvernight"
+        assert qualified.exchange != "OVERNIGHT"
+        assert limit_order_cls.return_value.includeOvernight is True
+
+    def test_stop_is_rejected(self):
+        import ib_place_order
+        result = ib_place_order.place_order(dict(
+            _BASE_PARAMS, overnight=True, orderType="STP", stopPrice=200,
+        ))
+        assert result["status"] == "error"
+        assert "limit" in result["message"].lower()
+
+    def test_option_is_rejected(self):
+        import ib_place_order
+        result = ib_place_order.place_order({
+            "type": "option",
+            "symbol": "AAPL",
+            "action": "BUY",
+            "quantity": 1,
+            "limitPrice": 1.0,
+            "tif": "DAY",
+            "overnight": True,
+            "expiry": "20261218",
+            "strike": 100,
+            "right": "C",
+        })
+        assert result["status"] == "error"
+        assert "stock" in result["message"].lower()
+
+    def test_ioc_tif_is_rejected(self):
+        import ib_place_order
+        result = ib_place_order.place_order(dict(_BASE_PARAMS, overnight=True, tif="IOC"))
+        assert result["status"] == "error"
+        assert "DAY or GTC" in result["message"]

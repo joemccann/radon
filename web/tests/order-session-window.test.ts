@@ -458,3 +458,61 @@ describe("session chip — DAY expiry on the extended branch (R-367)", () => {
     expect(session.tone).toBe("extended");
   });
 });
+
+
+const OVERNIGHT_NOW = new Date("2026-08-28T01:00:00.000Z"); // 21:00 ET Thursday
+
+describe("session chip — overnight is not extended hours", () => {
+  it("keeps an outsideRth stock on EXT after 20:00 ET", () => {
+    const session = classifyOrderSession(
+      makeOrder({ tif: "DAY", outsideRth: true, symbol: "SQQQ" }),
+      OVERNIGHT_NOW,
+    );
+    expect(session.eligibility).toBe("extended");
+    expect(session.label).toBe("EXT");
+    expect(session.overnightLive).toBe(false);
+    expect(isExtendedFillLive(session)).toBe(false);
+  });
+
+  it("labels an overnight-routed stock OVN LIVE during 20:00-03:50 ET", () => {
+    const session = classifyOrderSession(
+      makeOrder({ tif: "GTC", overnight: true, symbol: "SQQQ" }),
+      OVERNIGHT_NOW,
+    );
+    expect(session.eligibility).toBe("overnight");
+    expect(session.label).toBe("OVN LIVE");
+    expect(session.tone).toBe("overnight");
+    expect(session.hint).toBe("Can fill in the overnight session, 20:00-03:50 ET.");
+    expect(session.overnightLive).toBe(true);
+    expect(isExtendedFillLive(session)).toBe(true);
+    expect(session.hint).not.toMatch(/\u2014/);
+  });
+
+  it("labels the same order OVN outside the overnight window", () => {
+    const session = classifyOrderSession(
+      makeOrder({ tif: "GTC", overnight: true, symbol: "SQQQ" }),
+      OPEN_NOW,
+    );
+    expect(session.label).toBe("OVN");
+    expect(session.overnightLive).toBe(false);
+    expect(isExtendedFillLive(session)).toBe(false);
+  });
+
+  it("warns a DAY overnight order that it is cancelled at 03:50 ET", () => {
+    const session = classifyOrderSession(
+      makeOrder({ tif: "DAY", contract: { conId: 1, symbol: "SQQQ", secType: "STK", strike: null, right: null, expiry: null, exchange: "OVERNIGHT" } }),
+      OVERNIGHT_NOW,
+    );
+    expect(session.label).toBe("OVN LIVE");
+    expect(session.tone).toBe("expires");
+    expect(session.hint).toMatch(/Cancelled at 03:50 ET/);
+  });
+
+  it("does not treat an option as overnight", () => {
+    const session = classifyOrderSession(
+      opt({ tif: "GTC", overnight: true }),
+      OVERNIGHT_NOW,
+    );
+    expect(session.eligibility).toBe("rth-only");
+  });
+});

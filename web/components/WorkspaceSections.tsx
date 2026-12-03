@@ -2817,6 +2817,9 @@ function OrdersSections({
             <span className="pill order-session-count order-session-count--extended" data-testid="open-orders-ext-count">
               {sessionCounts.ext} EXT
             </span>
+            <span className="pill order-session-count order-session-count--extended" data-testid="open-orders-ovn-count">
+              {sessionCounts.ovn} OVN
+            </span>
           </div>
         </div>
         <div className="section-body">

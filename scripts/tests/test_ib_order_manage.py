@@ -768,3 +768,97 @@ class TestModifyIdentityAndFutureNotional:
             modify_order(client, 10, 12345, 1.0, "127.0.0.1", 4001)
 
         client.place_order.assert_not_called()
+
+
+def _overnight_stock(**kwargs):
+    trade = make_trade(status="Submitted", order_type="LMT", lmt_price=22.50)
+    trade.order.action = "SELL"
+    trade.order.tif = "DAY"
+    trade.order.totalQuantity = 100
+    trade.orderStatus.filled = 0
+    trade.fills = []
+    trade.contract.secType = "STK"
+    trade.contract.symbol = "SQQQ"
+    trade.contract.exchange = "SMART"
+    for key, value in kwargs.items():
+        setattr(trade.order if key != "exchange" else trade.contract, key, value)
+    return trade
+
+
+class TestOvernightModify:
+    def _client(self, trade, placed_status="Submitted"):
+        client = make_client()
+        client.get_open_orders.side_effect = [[trade], []]
+        client.get_executions.return_value = []
+        placed = MagicMock()
+        placed.orderStatus.status = placed_status
+        placed.order.orderId = 77
+        placed.order.permId = 7700
+        client.place_order.return_value = placed
+        qualified = MagicMock()
+        qualified.exchange = "SMART"
+        client.qualify_contracts.return_value = [qualified]
+        return client, qualified
+
+    def test_adding_overnight_cancels_and_replaces(self, capsys, monkeypatch):
+        monkeypatch.setattr("utils.overnight_orders.supports_include_overnight", lambda: False)
+        trade = _overnight_stock()
+        client, qualified = self._client(trade)
+
+        with pytest.raises(SystemExit) as exc:
+            modify_order(client, 10, 12345, None, "localhost", 4001, overnight=True)
+        assert exc.value.code == 0
+        data = json.loads(capsys.readouterr().out)
+        assert data["replaced"] is True
+        assert data["replacement"] == "cancel-and-replace"
+        assert "Cancelled and replaced" in data["message"]
+        assert "Quantity, limit, and TIF kept" in data["message"]
+        client.cancel_order.assert_called_once()
+        placed_contract, placed_order = client.place_order.call_args.args
+        assert placed_contract is qualified
+        assert qualified.exchange == "OVERNIGHT"
+        assert placed_order.action == "SELL"
+        assert placed_order.totalQuantity == 100
+        assert placed_order.lmtPrice == 22.50
+        assert placed_order.tif == "DAY"
+        assert client.place_order.call_count == 1
+
+    def test_include_overnight_modifies_in_place(self, monkeypatch):
+        monkeypatch.setattr("utils.overnight_orders.supports_include_overnight", lambda: True)
+        trade = _overnight_stock()
+        confirmed = _overnight_stock()
+        confirmed.order.includeOvernight = True
+        confirmed.order.lmtPrice = 22.50
+        client = make_client()
+        client.get_open_orders.side_effect = [[trade], [confirmed]]
+        client.place_order = MagicMock()
+
+        with pytest.raises(SystemExit) as exc:
+            modify_order(client, 10, 12345, None, "localhost", 4001, overnight=True)
+        assert exc.value.code == 0
+        assert trade.order.includeOvernight is True
+        client.cancel_order.assert_not_called()
+        client.place_order.assert_called_once_with(trade.contract, trade.order)
+
+    def test_stop_limit_is_rejected_without_cancel(self, capsys):
+        trade = _overnight_stock()
+        trade.order.orderType = "STP LMT"
+        client, _qualified = self._client(trade)
+
+        with pytest.raises(SystemExit) as exc:
+            modify_order(client, 10, 12345, None, "localhost", 4001, overnight=True)
+        assert exc.value.code == 1
+        assert "limit" in json.loads(capsys.readouterr().out)["message"].lower()
+        client.cancel_order.assert_not_called()
+        client.place_order.assert_not_called()
+
+    def test_option_is_rejected_without_cancel(self, capsys):
+        trade = _overnight_stock()
+        trade.contract.secType = "OPT"
+        client, _qualified = self._client(trade)
+
+        with pytest.raises(SystemExit) as exc:
+            modify_order(client, 10, 12345, None, "localhost", 4001, overnight=True)
+        assert exc.value.code == 1
+        assert "stock" in json.loads(capsys.readouterr().out)["message"].lower()
+        client.cancel_order.assert_not_called()

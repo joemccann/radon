@@ -20,6 +20,8 @@ const PRE_OPEN_MIN = 4 * 60;
 const OPEN_MIN = 9 * 60 + 30;
 const CLOSE_MIN = 16 * 60;
 const POST_CLOSE_END_MIN = 20 * 60;
+const OVN_START_MIN = 20 * 60;
+const OVN_END_MIN = 3 * 60 + 50;
 
 type EtClock = { iso: string; minutes: number };
 
@@ -80,6 +82,30 @@ export function getMarketPhaseFromDate(now: Date = new Date()): MarketPhase {
   if (minutes >= PRE_OPEN_MIN && minutes < OPEN_MIN) return "pre";
   if (minutes > close && minutes <= POST_CLOSE_END_MIN) return "after";
   return "closed";
+}
+
+function addIsoDays(isoDate: string, days: number): string {
+  const cursor = new Date(`${isoDate}T12:00:00Z`);
+  cursor.setUTCDate(cursor.getUTCDate() + days);
+  return cursor.toISOString().slice(0, 10);
+}
+
+/** IBKR stock overnight session, 20:00-03:50 ET.
+ * Sunday 20:00 when Monday is a session day. Saturday 00:00-03:50 when
+ * Friday was. A full-closure holiday has no morning tail and no evening. */
+export function isEquityOvernightEt(now: Date = new Date()): boolean {
+  const { iso, minutes } = etClock(now);
+  const weekday = new Date(`${iso}T12:00:00Z`).getUTCDay();
+  if (minutes >= OVN_START_MIN) {
+    if (weekday === 0) return isUsTradingDay(addIsoDays(iso, 1));
+    return isUsTradingDay(iso);
+  }
+  if (minutes < OVN_END_MIN) {
+    if (weekday === 6) return isUsTradingDay(addIsoDays(iso, -1));
+    if (weekday === 0) return false;
+    return isUsTradingDay(iso);
+  }
+  return false;
 }
 
 export function getMarketStateFromDate(now: Date = new Date()): MarketState {

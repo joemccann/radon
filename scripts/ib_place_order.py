@@ -427,6 +427,19 @@ def place_order(params: dict, _clock=time.time, what_if: bool = False) -> dict:
     # only) to preserve existing behavior; the place route sets it True when the
     # market is closed.
     outside_rth = bool(params.get("outsideRth", False))
+    from utils.overnight_orders import overnight_requested, validate_overnight_order
+
+    # Explicit false wins. The place route sets the flag for STK limit orders
+    # during 20:00-03:50 ET when the caller omits it.
+    overnight = overnight_requested(params)
+    if overnight:
+        overnight_error = validate_overnight_order(
+            sec_type="STK" if order_type == "stock" else order_type,
+            order_type=ib_order_type,
+            tif=tif,
+        )
+        if overnight_error:
+            return {"status": "error", "message": overnight_error}
 
     if not what_if:
         # Gate 3 (NF-1), when RADON_BANKROLL_CAP_ENFORCE_ALL_PATHS is On:
@@ -641,6 +654,10 @@ def place_order(params: dict, _clock=time.time, what_if: bool = False) -> dict:
         # what-if, or wait for reconciliation on the placement path.
         order_ref = str(params.get("orderRef") or f"radon-{uuid.uuid4().hex[:20]}")[:32]
         order.orderRef = order_ref
+        overnight_route = None
+        if overnight:
+            from utils.overnight_orders import route_overnight
+            overnight_route = route_overnight(contract, order)
 
         if order_type == "combo":
             # `smartComboRoutingParams` applies ONLY to SMART-routed combos.
@@ -802,6 +819,10 @@ def place_order(params: dict, _clock=time.time, what_if: bool = False) -> dict:
             "permId": perm_id,
             "orderRef": order_ref,
             "initialStatus": status,
+            **(
+                {"overnight": True, "overnightRoute": overnight_route}
+                if overnight else {}
+            ),
             "message": (
                 f"{action} {quantity} {symbol} stop ${stop_price:.2f} - {status}"
                 if ib_order_type == "STP"
