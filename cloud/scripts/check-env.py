@@ -96,13 +96,20 @@ def gateway_contract_errors(assignments: dict[str, str]) -> list[str]:
 # the operator allowlist. Prod gates on loopback trust plus a Clerk JWT and
 # leaves it unset; this refuses the env drift that would quietly widen that.
 # Same interlock shape as the web side's RADON_AUTHLESS_TEST assertion (R-666).
-# An explicitly blank value leaves the lane inert and is not a failure.
-FORBIDDEN_PRODUCTION_KEYS = ("RADON_SERVICE_TOKEN",)
+# RADON_API_TEST_MODE stubs every broker path with synthetic fills (the demo
+# VM's contract) and RADON_AUTH_DISABLED is the local-only auth escape hatch;
+# neither has a production meaning, so a set value is env drift, not a knob.
+# An explicitly blank value leaves each lane inert and is not a failure.
+FORBIDDEN_PRODUCTION_KEYS = (
+    "RADON_SERVICE_TOKEN",
+    "RADON_API_TEST_MODE",
+    "RADON_AUTH_DISABLED",
+)
 
 
 def forbidden_key_errors(assignments: dict[str, str]) -> list[str]:
     return [
-        f"{key} is demo-only and must not be set on a production host"
+        f"{key} is demo- or dev-only and must not be set on a production host"
         for key in FORBIDDEN_PRODUCTION_KEYS
         if key in assignments and literal_value(assignments[key]) != ""
     ]
