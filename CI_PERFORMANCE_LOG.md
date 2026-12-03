@@ -3563,3 +3563,113 @@ missed; a disagreeing annotation still reused) then green.
 had no manifest annotation) then green. Related reuse, stage, install,
 recovery, and dedupe tests passed. Full suites, Vitest, Docker builds, and
 workflow lint are left to PR CI.
+
+## CIP-042 - reuse clients when pulled gateway tags share a registry digest (2026-12-03) - VALIDATING
+
+CIP-041 is on main. The reader was installed before staging on
+[47011883865](https://github.com/joemccann/radon/actions/runs/47011883865)
+(`sync-control-plane: installed_sha=a11497b57b42ca79cd419e540fb9669fae74595e`
+at 2026-12-03T01:32:59Z) and was already current on
+[47015554454](https://github.com/joemccann/radon/actions/runs/47015554454)
+(`Control-plane bundle is already current`, `installed_sha=f75115fea15f78473ecebaefeb2ed4e332e1dc0c`
+at 2026-12-03T01:59:27Z). Both still printed
+`model clients staged from exact CI image`. The gap from
+`exact release image set already local` to that line is the export:
+
+| Run | Deploy job | Staging gap |
+|---|---|---|
+| [47015554454](https://github.com/joemccann/radon/actions/runs/47015554454) | 205s (job 143945568802) | 33.4s (01:59:31.641Z to 02:00:05.081Z) |
+| [47011883865](https://github.com/joemccann/radon/actions/runs/47011883865) | 193s | 21.5s (01:33:03.963Z to 01:33:25.415Z) |
+| [47010383007](https://github.com/joemccann/radon/actions/runs/47010383007) | 149s | 34.6s |
+| [47008682151](https://github.com/joemccann/radon/actions/runs/47008682151) | 167s | 21.5s |
+| [47007111349](https://github.com/joemccann/radon/actions/runs/47007111349) | 179s | 29.7s |
+| [47005323432](https://github.com/joemccann/radon/actions/runs/47005323432) | 140s | 23.2s |
+| [47003982413](https://github.com/joemccann/radon/actions/runs/47003982413) | 144s | 24.8s |
+| [47002467386](https://github.com/joemccann/radon/actions/runs/47002467386) | 146s | 31.7s |
+| [47001319531](https://github.com/joemccann/radon/actions/runs/47001319531) | 133s | 23.0s |
+| [46998907848](https://github.com/joemccann/radon/actions/runs/46998907848) | 176s | 27.4s |
+
+Staging-gap median 26.1s. Those two latest gateway jobs skipped the build:
+run 47015554454 job 143944387674 reused in 7s; run 47011883865 job
+143931945877 reused in 8s. Run 47010383007 job 143926832648 rebuilt in 75s
+and recorded the input hash those later hits retagged. Image-id reuse did
+not fire across the two retags, so `{{.Id}}` is not a stable identity for
+that pair. Another inspect-map read of the payload label is not this
+experiment. The pull already records the shared registry digest in
+`RepoDigests`, the field `image_matches_registry` compares to the registry.
+
+Comparable warm mixed clocks, most recent ten successful deploys. Queue on
+these runs is 2-3s and is not part of the gain. Node image walls are
+92-143s, warm versus the 250-340s cold proxy. Excluded from this window:
+queue-gap [46568202485](https://github.com/joemccann/radon/actions/runs/46568202485)
+(clock 487s; prestage started about 95s after pytest coverage finished) and
+every failed or cancelled run. [47001319531](https://github.com/joemccann/radon/actions/runs/47001319531)
+stays in: Vitest shard 6/8 ran 210s from a normal start, so the 439s clock
+is work, not queue. Clocks: 359, 362, 364, 371, 390, 416, 417, 418, 439,
+462. p50 403s, p95 462s. Run IDs: 47015554454, 47011883865, 47010383007,
+47008682151, 47007111349, 47005323432, 47003982413, 47002467386,
+47001319531, 46998907848. Deploy job walls on the same runs: 205, 193, 149,
+167, 179, 140, 144, 146, 133, 176; p50 158s, p95 205s. Runner-seconds p50
+3183. 10% of 403s is 40s. Cutting the export is about 26s, which clears 15s
+and not 10%.
+
+Python-only n=1 ([46745724546](https://github.com/joemccann/radon/actions/runs/46745724546),
+clock 385s) is not compared. Reliability, not a performance sample:
+[47013482031](https://github.com/joemccann/radon/actions/runs/47013482031)
+failed `pytest (rest)` and skipped deploy;
+[47000145813](https://github.com/joemccann/radon/actions/runs/47000145813),
+[46748307532](https://github.com/joemccann/radon/actions/runs/46748307532)
+(clock 957s, gates 818s, degraded),
+[46571108503](https://github.com/joemccann/radon/actions/runs/46571108503),
+and [46566663152](https://github.com/joemccann/radon/actions/runs/46566663152)
+failed the workflow while deploy succeeded. CIP-041 stays `VALIDATING`:
+two after-runs still exported. Do not add another label-map reader.
+
+**Change.** After the image-id miss, reuse matches the requested image's
+live `RepoDigests` (`image inspect --format '{{json .RepoDigests}}'` on the
+exact SHA tag, localhost-prefixed only when the canonical name is absent)
+against a donor tag's live digests, or against the donor receipt only when
+that tag is not local. A present donor with a different, missing, foreign,
+or malformed digest does not use its receipt. Export and a successful reuse
+stamp the live digests on the new receipt so a later pruned tag can match.
+A caller cannot supply the list. Exact SHA admission, clone digest checks,
+the 40-second stability window, rollback, and health checks stay. No `needs`
+edge and no test inventory change. `model_clients.py` is control-plane, so
+sync installs the reader before `stage-model-clients`. The merge deploy
+still exports (old receipts lack `repo_digests`) and writes the field.
+Later same-digest deploys are the after-sample. If both SHA tags are still
+local, a live digest intersection can reuse on the first deploy after the
+reader is installed.
+
+**Not shipped.** Scheduled-unit sync returns 64 on allowlisted control-plane
+`radon-subscription-tokens.service` in every saved deploy log. On
+47015554454 the walk from the green marker (02:01:41.999Z) to the refusal
+(02:01:54.314Z) is 12.3s, inside the deploy job and therefore on the clock,
+and under 15s. Skipping that unit and continuing the walk can add the
+remaining units. No CIP id allocated. Caddy reload timed out on 1 of 18
+saved deploy logs (47015554454, 02:01:57Z to 02:02:33Z). Not recurring.
+
+**Safety and revert trigger.** Fail closed to export. Revert if a reused
+receipt digest does not match an export of a digest-identical image, if a
+missing, foreign, or malformed digest reuses, if a present donor with a
+different live digest reuses from the receipt, or if five post-merge
+ihash-retag deploys whose receipts already store a shared digest still print
+`staged from exact CI image`.
+
+| Job | Before | After | % change |
+|---|---|---|---|
+| Deploy to VPS | 158s | pending | TBD until 5 samples |
+
+Before is the deploy-job p50 on the ten warm mixed runs above.
+Acceptance remains five comparable warm mixed deploys before and five after
+the reader is on the host: same-class p50 at least 10% and 15s faster; p95
+no worse than 5% or 15s; cold p50 no worse than 10%; runner minutes no more
+than 20% higher. The expected save clears 15s and not 10% of the 403s mixed
+p50. Runner minutes fall with the shorter deploy. Status `VALIDATING`.
+
+**Verification.** `cloud/tests/test_cip042_repo_digest_reuse.py` was red
+(shared digest still missed; `repo_digests` was an unexpected keyword) then
+green. Related reuse, stage, annotation, install, recovery, dedupe, and
+Darwin tests: 55 passed, then 54 passed. No workflow YAML or shell changed.
+`git diff --check` clean. Full suites, Vitest, Docker builds, and workflow
+lint are left to PR CI.

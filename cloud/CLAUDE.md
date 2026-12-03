@@ -105,9 +105,13 @@ notify systemd. This prevents a completed preparation container from replacing
 the service's main PID with its short-lived Podman conmon.
 `model_clients.py` promotes the exact image's CLI payload and consumer-only
 helpers atomically under `/opt/radon-model-clients/<SHA>`, with version/hash
-receipts. When the deploying image id matches a donor SHA tag, or both images
-carry the same `radon.model-clients.payload-sha256` label, promotion
-hardlinks those verified bytes instead of exporting. The label is read
+receipts. When the deploying image id matches a donor SHA tag, both images
+share a pulled `RepoDigests` entry for `ghcr.io/joemccann/radon-model-gateway`,
+or both carry the same `radon.model-clients.payload-sha256` label, promotion
+hardlinks those verified bytes instead of exporting. The repo digest is the
+identity `image_matches_registry` already reads (`{{json .RepoDigests}}`),
+never a caller argument. A present donor image with a different or missing
+digest does not fall back to its receipt. The label is read
 from default `image inspect` JSON (`Config.Labels`, top-level `Labels`,
 and manifest `Annotations`). An empty `Config.Labels` map does not hide
 the other two. A present malformed value, or two sources that disagree,
@@ -1087,10 +1091,17 @@ exports the exact gateway image's CLI payloads and Node runtime through a
 network-disabled, unprivileged container. When the new exact SHA's local
 image id matches another exact `radon-model-gateway:<40 hex>` tag (including
 a `localhost/ghcr.io/...` name after prune removed the donor SHA tag) or a
-verified Linux receipt that recorded that image id, or both images carry the
+verified Linux receipt that recorded that image id, both images share a
+pulled gateway `RepoDigests` value, or both images carry the
 same `radon.model-clients.payload-sha256` label, promotion copies those
 immutable bytes, rewrites only the release SHA, re-checks every receipt hash,
-and does not start the export container. That label comes from default
+and does not start the export container. The repo digest comes from
+`image inspect --format '{{json .RepoDigests}}'` on the exact SHA tag
+(localhost-prefixed only when the canonical name is absent), the same field
+image admission already compares to the registry. A foreign name, a missing
+digest, or a malformed list is a miss. A present donor image does not fall
+back to a stored digest. Export and a successful reuse stamp the live digests
+on the new receipt so a later pruned tag can match. That label comes from default
 `image inspect` JSON (`Config.Labels`, top-level `Labels`, or manifest
 `Annotations`), not a Go template. An empty `Config.Labels` map does not
 hide the other two. A malformed value or a disagreement is a miss. If the donor SHA tag is gone, the

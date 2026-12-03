@@ -310,7 +310,7 @@ def _link_identical_release(root: Path, stage: Path, release: str, owner_uid: in
     return True
 
 
-def install_from_tar(stream, root: Path, release: str, *, owner_uid: int = 0, image_id: str | None = None, payload_sha256: str | None = None, activate: bool = True) -> Path:
+def install_from_tar(stream, root: Path, release: str, *, owner_uid: int = 0, image_id: str | None = None, payload_sha256: str | None = None, repo_digests: list[str] | None = None, activate: bool = True) -> Path:
     """Validate a bounded payload completely before selecting the new release."""
     if not isinstance(release, str) or not re.fullmatch(r"[0-9a-f]{40}", release):
         raise ValueError("exact release SHA required")
@@ -371,6 +371,9 @@ def install_from_tar(stream, root: Path, release: str, *, owner_uid: int = 0, im
         # Only the image's inspected label belongs here. Callers must not pass an argv hash.
         if payload_sha256 is not None:
             proof["payload_sha256"] = _normalize_payload_sha256(payload_sha256)
+        stamped = _stamp_repo_digests(repo_digests)
+        if stamped is not None:
+            proof["repo_digests"] = stamped
         manifest = stage / "manifest.json"
         with manifest.open("w") as output:
             json.dump(proof, output, sort_keys=True)
@@ -397,9 +400,11 @@ def install_from_tar(stream, root: Path, release: str, *, owner_uid: int = 0, im
             existing_proof = json.loads((target / "manifest.json").read_text())
             existing_proof.pop("image_id", None)
             existing_proof.pop("payload_sha256", None)
+            existing_proof.pop("repo_digests", None)
             compare = dict(proof)
             compare.pop("image_id", None)
             compare.pop("payload_sha256", None)
+            compare.pop("repo_digests", None)
             if existing_proof != compare:
                 raise ValueError("existing release differs from CI payload")
             for name, digest in hashes.items():
@@ -608,13 +613,15 @@ def _verify_linux_release(root: Path, release: str, owner_uid: int) -> None:
     if receipt.is_symlink():raise ValueError("unsafe recovery receipt")
     proof=json.loads(receipt.read_text())
     required={"version","release_sha","cli_versions","sha256","helper_sha256"}
-    optional={"image_id","payload_sha256"}
+    optional={"image_id","payload_sha256","repo_digests"}
     if not isinstance(proof,dict) or not required<=set(proof) or set(proof)-required-optional or type(proof["version"]) is not int or proof["version"]!=1 or proof["release_sha"]!=release:
         raise ValueError("recovery client receipt mismatch")
     if "image_id" in proof:
         _normalize_image_id(proof["image_id"])
     if "payload_sha256" in proof:
         _normalize_payload_sha256(proof["payload_sha256"])
+    if "repo_digests" in proof:
+        _require_repo_digests(proof["repo_digests"])
     versions=proof["cli_versions"]
     if not isinstance(versions,dict) or set(versions)!={*PACKAGES,"agy"} or any(not isinstance(value,str) or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+",value) for value in versions.values()):
         raise ValueError("recovery client versions are not pinned")
@@ -714,6 +721,102 @@ def _receipt_image_id(folder: Path) -> str | None:
         return _normalize_image_id(proof["image_id"])
     except (OSError,ValueError,TypeError,json.JSONDecodeError):
         return None
+
+
+# Same identity image_matches_registry already trusts: a pulled gateway tag's
+# RepoDigests entry. ihash retags copy one manifest, so two SHA tags share it
+# even when podman {{.Id}} does not. Foreign names are ignored. A caller cannot
+# supply this value; stage and reuse read it from inspect.
+_GATEWAY_REPO_DIGEST = re.compile(
+    r"^(?:localhost/)?ghcr\.io/joemccann/radon-model-gateway@sha256:[0-9a-f]{64}$"
+)
+
+
+def _require_repo_digests(digests) -> list[str]:
+    if not isinstance(digests, list) or not digests or len(digests) > 8 or digests != sorted(set(digests)):
+        raise ValueError("gateway repo digest is not a sha256 digest")
+    for item in digests:
+        _normalize_image_id(item)
+    return digests
+
+
+def _stamp_repo_digests(digests: list[str] | None) -> list[str] | None:
+    if not digests:
+        return None
+    stamped = sorted({_normalize_image_id(item) for item in digests})
+    return _require_repo_digests(stamped)
+
+
+def _parse_repo_digests(raw: str) -> set[str]:
+    text = raw.strip()
+    if not text or text == "<no value>" or text == "null":
+        return set()
+    payload = json.loads(text)
+    if payload is None:
+        return set()
+    if not isinstance(payload, list):
+        raise ValueError("gateway repo digests unavailable")
+    found = set()
+    for item in payload:
+        if not isinstance(item, str):
+            raise ValueError("gateway repo digests unavailable")
+        item = item.strip().lower()
+        if not _GATEWAY_REPO_DIGEST.fullmatch(item):
+            continue
+        found.add(_normalize_image_id(item.rsplit("@", 1)[-1]))
+    return found
+
+
+def _repo_digest_state(engine: str, image: str) -> set[str] | None:
+    """Digests of a local exact SHA tag, or None when that tag is not local.
+
+    An empty set means the tag is present and has no usable gateway repo
+    digest. A present image stays authoritative: the receipt is not a substitute.
+    """
+    if engine not in ("/usr/bin/podman", "/usr/bin/docker"):
+        return None
+    if not re.fullmatch(r"ghcr\.io/joemccann/radon-model-gateway:[0-9a-f]{40}", image):
+        return None
+    saw = False
+    for name in (image, "localhost/" + image):
+        result = subprocess.run(
+            [engine, "image", "inspect", "--format", "{{json .RepoDigests}}", name],
+            capture_output=True, text=True, timeout=20, check=False,
+        )
+        if result.returncode != 0:
+            continue
+        saw = True
+        try:
+            found = _parse_repo_digests(result.stdout)
+        except (ValueError, json.JSONDecodeError):
+            return set()
+        if found:
+            return found
+        # The canonical name resolved. Do not keep looking, and do not use a receipt.
+        if name == image:
+            return set()
+    return set() if saw else None
+
+
+def _optional_repo_digests(engine: str, image: str) -> list[str] | None:
+    """Inspected repo digests, or None. Never a caller-supplied hash."""
+    try:
+        found = _repo_digest_state(engine, image)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if not found:
+        return None
+    return sorted(found)
+
+
+def _receipt_repo_digests(folder: Path) -> set[str]:
+    try:
+        proof = json.loads((folder / "manifest.json").read_text())
+        if not isinstance(proof, dict) or "repo_digests" not in proof:
+            return set()
+        return set(_require_repo_digests(proof["repo_digests"]))
+    except (OSError, ValueError, TypeError, json.JSONDecodeError):
+        return set()
 
 
 def _payload_sources(payload: dict) -> tuple:
@@ -834,7 +937,7 @@ def _copy_verified_tree(source: Path, stage: Path) -> None:
         os.chmod(folder,0o555)
 
 
-def _clone_verified_release(root: Path, exports: Path, donor: str, release: str, owner_uid: int, image_id: str | None = None, payload_sha256: str | None = None, activate: bool = True) -> None:
+def _clone_verified_release(root: Path, exports: Path, donor: str, release: str, owner_uid: int, image_id: str | None = None, payload_sha256: str | None = None, repo_digests: list[str] | None = None, activate: bool = True) -> None:
     """Copy one verified image's receipts onto a new exact SHA without exporting."""
     _verify_linux_release(root,donor,owner_uid)
     _verify_darwin_export(exports,donor,owner_uid)
@@ -855,6 +958,11 @@ def _clone_verified_release(root: Path, exports: Path, donor: str, release: str,
         # the field still records it so the next pruned tag can match.
         if payload_sha256 is not None:
             proof["payload_sha256"]=_normalize_payload_sha256(payload_sha256)
+        # Live digests of this image, never the donor receipt and never argv.
+        proof.pop("repo_digests", None)
+        stamped=_stamp_repo_digests(repo_digests)
+        if stamped is not None:
+            proof["repo_digests"]=stamped
         manifest=linux_stage/"manifest.json"
         manifest.chmod(0o644)
         with manifest.open("w") as output:
@@ -955,6 +1063,27 @@ def reuse_identical_image_clients(engine: str, image: str, release: str, *, root
                 if _receipt_image_id(entry)==requested:
                     consider(entry.name)
         if not donors:
+            # CIP-042: {{.Id}} missed two consecutive ihash retags. The pull
+            # already records the shared registry digest in RepoDigests.
+            try:
+                requested_digests=set(_optional_repo_digests(engine,image) or [])
+            except (OSError,ValueError,subprocess.SubprocessError):
+                requested_digests=set()
+            if requested_digests:
+                for entry in root.iterdir():
+                    if entry.name in seen or entry.name==release or not re.fullmatch(r"[0-9a-f]{40}",entry.name) or not entry.is_dir() or entry.is_symlink():
+                        continue
+                    donor_image="ghcr.io/joemccann/radon-model-gateway:"+entry.name
+                    try:
+                        live=_repo_digest_state(engine,donor_image)
+                    except (OSError,ValueError,subprocess.SubprocessError):
+                        continue
+                    if live is None:
+                        if _receipt_repo_digests(entry) & requested_digests:
+                            consider(entry.name)
+                    elif live & requested_digests:
+                        consider(entry.name)
+        if not donors:
             try:
                 requested_payload=_payload_label(engine,image)
             except (OSError,ValueError,subprocess.SubprocessError):
@@ -973,9 +1102,13 @@ def reuse_identical_image_clients(engine: str, image: str, release: str, *, root
             stamp_payload=_payload_label(engine,image)
         except (OSError,ValueError,subprocess.SubprocessError):
             stamp_payload=None
+        try:
+            stamp_digests=_optional_repo_digests(engine,image)
+        except (OSError,ValueError,subprocess.SubprocessError):
+            stamp_digests=None
         for donor in sorted(donors):
             try:
-                _clone_verified_release(root,exports,donor,release,owner_uid,image_id=requested,payload_sha256=stamp_payload,activate=activate)
+                _clone_verified_release(root,exports,donor,release,owner_uid,image_id=requested,payload_sha256=stamp_payload,repo_digests=stamp_digests,activate=activate)
                 return True
             except (OSError,ValueError,subprocess.SubprocessError,json.JSONDecodeError):
                 continue
@@ -1023,9 +1156,10 @@ def stage_clients(engine: str, image: str, release: str) -> str:
         return "model clients staged from verified identical image"
     image_id=_image_id(engine,image)
     payload_sha256=_optional_payload_label(engine,image)
+    repo_digests=_optional_repo_digests(engine,image)
     with tempfile.TemporaryFile(dir=ROOT) as stream:
         export_from_image(engine, image, stream)
-        install_from_tar(stream, ROOT, release, image_id=image_id, payload_sha256=payload_sha256, activate=False)
+        install_from_tar(stream, ROOT, release, image_id=image_id, payload_sha256=payload_sha256, repo_digests=repo_digests, activate=False)
     with tempfile.TemporaryFile(dir=EXPORT_ROOT) as stream:
         export_from_image(engine,image,stream,darwin=True)
         publish_darwin_bundle(stream,EXPORT_ROOT/"releases",release)
@@ -1110,9 +1244,10 @@ def main(args: list[str]) -> int:
         except (OSError,ValueError,subprocess.SubprocessError):
             image_id=None
         payload_sha256=_optional_payload_label(engine,image)
+        repo_digests=_optional_repo_digests(engine,image)
         with tempfile.TemporaryFile(dir=ROOT) as stream:
             export_from_image(engine, image, stream)
-            install_from_tar(stream, ROOT, release, image_id=image_id, payload_sha256=payload_sha256)
+            install_from_tar(stream, ROOT, release, image_id=image_id, payload_sha256=payload_sha256, repo_digests=repo_digests)
         with tempfile.TemporaryFile(dir=EXPORT_ROOT) as stream:
             export_from_image(engine,image,stream,darwin=True)
             publish_darwin_bundle(stream,EXPORT_ROOT/"releases",release)
