@@ -609,6 +609,11 @@ class TestRecurringOwnerCoverage:
         ("scripts/tradingview_mcp.py", "docs/tradingview-mcp-client.md"),
         ("scripts/api/routes/tradingview.py", "docs/tradingview-mcp-client.md"),
         ("scripts/ir_push_gate.py", "docs/grok-page-responder.md"),
+        ("web/app/api/orders/place/route.ts", "scripts/CLAUDE.md"),
+        ("web/app/api/orders/modify/route.ts", "scripts/CLAUDE.md"),
+        ("scripts/ib_place_order.py", "scripts/CLAUDE.md"),
+        ("scripts/ib_order_manage.py", "scripts/CLAUDE.md"),
+        ("scripts/utils/overnight_orders.py", "scripts/CLAUDE.md"),
     ])
     def test_recurring_contract_cannot_change_without_owner(self, source, owner):
         assert (_ROOT / source).is_file()
