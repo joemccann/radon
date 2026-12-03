@@ -166,6 +166,10 @@ App VM (current box):
 - `check-env.py` pins `RADON_REQUIRE_OPERATOR_ALLOWLIST` to the exact value
   `"1"` in `PRODUCTION_INVARIANTS`: enforcement points compare `==="1"`, so
   any other truthy spelling would silently disable the fail-closed gate.
+- `check-env.py` refuses a production env file that sets any key in
+  `FORBIDDEN_PRODUCTION_KEYS` (`RADON_SERVICE_TOKEN`, `RADON_API_TEST_MODE`,
+  `RADON_AUTH_DISABLED`): each is a demo or local-dev seam with no production
+  meaning, so a set value is env drift. A blank assignment is the unset state.
 
 Move window is off RTH plus one Mobile tap on the broker. App deploy must
 leave `auth_state=authenticated` on 4001.
