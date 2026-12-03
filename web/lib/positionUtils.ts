@@ -39,12 +39,16 @@ export function resolveRealtimePrice(
   const bid = isPositiveNumber(priceData?.bid) ? priceData.bid : null;
   const ask = isPositiveNumber(priceData?.ask) ? priceData.ask : null;
 
-  if (last != null) {
+  const isOption = Boolean(priceData?.symbol?.includes("_"));
+  const lastCrossesOneSidedBook = last != null && isOption && (bid == null) !== (ask == null)
+    && ((ask != null && last > ask) || (bid != null && last < bid));
+
+  if (last != null && !lastCrossesOneSidedBook) {
     // For options (symbol contains "_"): when last is outside the bid-ask
     // spread, the last trade is stale and the live bid/ask better reflects
     // current value. Use mid instead. This catches cases like IWM weeklies
     // where last=3.24 but bid=3.49/ask=3.53 — displaying 3.24 is misleading.
-    if (priceData?.symbol?.includes("_") && bid != null && ask != null) {
+    if (isOption && bid != null && ask != null) {
       const lo = Math.min(bid, ask);
       const hi = Math.max(bid, ask);
       const mid = Number(((bid + ask) / 2).toFixed(4));
@@ -88,7 +92,7 @@ export function resolveRealtimePrice(
   // Options: IB's CLOSE tick stays on the previous session after 16:00 ET
   // (META 16 Oct 2026 665P: CLOSE 26.70 vs last print 8.10). That is not a
   // last trade or a last bid/offer. Stocks and cash indexes still use close.
-  if (priceData?.symbol?.includes("_")) {
+  if (isOption) {
     return { price: null, isCalculated: false, isPreviousClose: false };
   }
 

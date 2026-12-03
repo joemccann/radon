@@ -194,6 +194,8 @@ The modal's header and TOTAL are `sumUnrealizedBreakdown`, the sum of its rows. 
 
 **Never show underlying where user expects option/spread. Show "---" if unavailable.**
 
+**A one-sided book still bounds an option mark.** The relay will not restore a remembered session mark above a live ask or below a live bid, and `resolveRealtimePrice` drops an option last that crosses a one-sided book in favour of the sync (IB portfolio) mark (IWO 380C 2026-12-03: stale mid C$2.50 against a live 0.75 ask, $75k vs IB's $16k). Test: `option-mark-above-live-ask.test.ts`.
+
 **A non-positive `last` is not a price.** `resolveSingleLegLastPrice` (`web/lib/orders/orderDisplay.ts`) rejects zero/negative lasts instead of rendering them; a mark that fell back to the previous session's close carries `isPreviousClose: true` and must render visibly marked as such, never as a live last (06b77c64, R-607/R-608).
 
 **Forward-priced indices (VIX) underlying.** VIX options settle against the VIX FUTURE for their OWN expiry, not cash spot — so an underlying/spot for a VIX option position must come from `resolveUnderlyingSpot()` (`lib/impliedValue.ts`): `prices[ticker].fwdCurve[YYYYMMDD]` → front-month `fwd` → cash `.last`, gated on `isForwardPricedIndex()` (only `VIX`; SPX/NDX/RUT are cash-settled). NEVER resolve a VIX option's underlying as plain `prices[ticker].last` — that shows spot (~15) for an August spread whose real underlying is the August future. The relay publishes the per-held-expiry curve in `prices[ticker].fwdCurve`; `resolveSpot()` already prices BS legs off it. Commit e02f4bd.
