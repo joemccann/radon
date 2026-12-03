@@ -834,6 +834,48 @@ class TestOvernightModify:
         assert placed_order.tif == "DAY"
         assert client.place_order.call_count == 1
 
+    def test_explicit_new_quantity_is_the_replacement_size(self, capsys, monkeypatch):
+        """T-621: a quantity edit that rides the overnight replace is the new
+        total, not the resting 100. Dropping ``new_quantity`` from the
+        intended size left the fill-during-cancel cases green.
+        """
+        monkeypatch.setattr("utils.overnight_orders.supports_include_overnight", lambda: False)
+        trade = _overnight_stock()
+        client, _qualified = self._client(trade)
+
+        with pytest.raises(SystemExit) as exc:
+            modify_order(
+                client, 10, 12345, None, "localhost", 4001,
+                new_quantity=40, overnight=True,
+            )
+        assert exc.value.code == 0
+        _placed_contract, placed_order = client.place_order.call_args.args
+        assert placed_order.totalQuantity == 40
+        assert client.place_order.call_count == 1
+        assert json.loads(capsys.readouterr().out)["replaced"] is True
+
+    def test_fills_that_cover_the_new_quantity_transmit_nothing(self, capsys, monkeypatch):
+        """T-621: the operator's new total can already be filled by the time
+        the cancel settles, even though the original 100-lot is not. That
+        is not a zero-quantity replacement.
+        """
+        monkeypatch.setattr("utils.overnight_orders.supports_include_overnight", lambda: False)
+        trade = _overnight_stock()
+        client, _qualified = self._client(trade)
+        client.get_executions.return_value = [_stk_fill(shares=40, exec_id="covered-new-total")]
+
+        with pytest.raises(SystemExit) as exc:
+            modify_order(
+                client, 10, 12345, None, "localhost", 4001,
+                new_quantity=40, overnight=True,
+            )
+        assert exc.value.code == 1
+        client.place_order.assert_not_called()
+        data = json.loads(capsys.readouterr().out)
+        assert data["status"] == "error"
+        assert data.get("cancelled") is True
+        assert "No remaining quantity" in data["message"]
+
     def test_fill_during_cancel_sizes_the_replacement(self, capsys, monkeypatch):
         """R-750 / REL-339: a fill that lands while the cancel is in flight
         must shrink the replacement. The pre-cancel snapshot still says 0.

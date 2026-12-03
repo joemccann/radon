@@ -13010,3 +13010,37 @@ Serial from the repo root, Python 3.13.18, `/bin/bash` 3.2.57, caddy on PATH, no
 | 1 | 20,431 passed / 11 skipped / 40 subtests (121.03s) | 11,758 passed / 21 skipped / 1,230 files (46.78s) | 58 failed / 4,327 passed / 23 skipped (1036.45s) | 0 added / 0 removed |
 | 2 | 20,431 passed / 11 skipped / 40 subtests (171.22s) | 11,758 passed / 21 skipped / 1,230 files (97.70s) | 58 failed / 4,327 passed / 23 skipped (1037.31s) | 0 added / 0 removed |
 | 3 | 20,431 passed / 11 skipped / 40 subtests (156.72s) | 11,758 passed / 21 skipped / 1,230 files (98.88s) | 58 failed / 4,327 passed / 23 skipped (1033.59s) | 0 added / 0 removed |
+
+## Delta audit 2026-12-03
+
+Range `2a015754805a6322bd0253dd39eb3f66713fe420..f75115fea15f78473ecebaefeb2ed4e332e1dc0c`: 58 commits / 22 non-merge / 47 paths. Checkpoint on issue #83 is `audited-through: 2a015754805a6322bd0253dd39eb3f66713fe420`. That comment carried no open verified finding. No open `testing/` PR. Open PR #1720 (`performance/2026-12-02`) is not a testing fix. Highest id before tonight T-620. Next id T-621.
+
+Coverage thresholds (`vitest.config.ts:121-123`, lines 75 / functions 71 / branches 65) are unchanged. `.github/workflows/ci.yml` is unchanged in the range. No new `skip` / `xfail` / `it.skip`. Re-triaged `TEST_LOG.md`: the checkpoint carried no open `T-###`. The last non-DONE rows for T-488 and T-490 are the 2026-09 operator actions and were not on this checkpoint or the last five nights, so they were not reopened.
+
+Delta Python files: 296 passed ×3 (`/tmp/delta-py-1.log` through `-3`). Delta Vitest files: 9 passed / 2 files ×3. Delta cloud file: 6 passed ×3. The delta does not touch most of the suite.
+
+Not filed: CIP-041 empty-label, annotation-only, disagreement, and malformed-annotation cases execute (`cloud/tests/test_cip041_payload_annotation_reuse.py:105-200`). GET 500 retry and a second 500 are executed (`scripts/tests/test_ai_cycle_collectors.py:1571-1599`); 404 stays one call (`:1475`). The raw-archive digest check is load-bearing on the import count (`scripts/tests/test_ai_cycle_raw_archive_read_budget.py:53`). Ok-heartbeat timeouts are executed (`scripts/tests/test_quant_run.py:213-263`); the error heartbeat is not swallowed (`scripts/quant_run.py:303-305`). Overnight place clock-roll is executed for both tickets (`web/tests/order-ticket-overnight-wire.test.tsx:156-232`). The log follower quote cases execute the tokenizer (`scripts/tests/test_runner_logd.py:619-726`). The liquidcompute 503 count still pins both the outer sleep list and the doubled Transport retry (`scripts/tests/test_liquidcompute.py:157-158`).
+
+### T-621 — P1 — an overnight replacement can ignore the operator's new quantity and the suite stays green
+
+`scripts/ib_order_manage.py:108` sizes the replacement from `new_quantity` when it is set. `scripts/ib_order_manage.py:169-178` then refuses a non-positive remainder. The settled-fill cases pass `new_quantity` as None. Ignoring that argument left those 7 cases green and placed 100 instead of 40, or 60 after a 40-share fill of a reduced 40 total (`/tmp/t621-red.log`). Removing only the zero-quantity guard placed `totalQuantity=0.0` (`/tmp/t621-red-qty.log`).
+
+Acceptance: a 100-lot stock limit with `new_quantity=40` and no fill places 40. The same replace with 40 shares filled during cancel transmits nothing.
+
+Audited through: f75115fea15f78473ecebaefeb2ed4e332e1dc0c on 2026-12-03 — 1 new finding
+
+## Remediation 2026-12-03
+
+| Finding | Status | Red / green evidence |
+|---|---|---|
+| T-621 | DONE | Ignoring `new_quantity`: 2 failed / 7 passed (`100.0 == 40`, and a covered 40 placed 60, `/tmp/t621-red.log`). Removing the zero-quantity guard: 1 failed / 1 passed, placed `0.0` (`/tmp/t621-red-qty.log`). Restored product source. Green: 9 passed (`/tmp/t621-green.log`); file 56 passed (`/tmp/t621-focused.log`). Product source unchanged. |
+
+### Closing gates 2026-12-03
+
+Serial from the repo root, Python 3.13.18, `/bin/bash` 3.2.57, caddy on PATH (`/opt/homebrew/bin/caddy`), node v26.12.1. Pytest r2 and r3 hit the credentials xdist clock flake (`test_real_stalled_vault_stops_at_request_deadline_or_disconnect[True]`); serial re-run 11 passed each (`/tmp/pytest-2-serial.log`, `/tmp/pytest-3-serial.log`). Vitest EXIT 0 each round. Cloud EXIT 1 each round on the same 58 nodes as a worktree of `f75115fea` (0 added / 0 removed). Linux CI is the authority for that suite. The Darwin failures are `pin[@]` unbound under bash 3.2, in `test_ib_gateway_control.py` (35), `test_sync_control_plane.py` (9), `test_control_service_wiring.py` (6), `test_operator_topology_lifecycle.py` (5), and one each in `test_app_runtime.py`, `test_media_publication.py` and `test_monorepo_cutover.py`.
+
+| Round | Root pytest | Vitest | cloud/tests | FAILED vs `f75115fea` |
+|---|---|---|---|---|
+| 1 | 20,466 passed / 11 skipped / 40 subtests (114.39s) | 11,758 passed / 21 skipped / 1,230 files (48.37s) | 58 failed / 4,333 passed / 23 skipped (1009.51s) | 0 added / 0 removed |
+| 2 | credentials clock flake then serial 11 passed; 20,465 passed / 1 failed / 11 skipped / 40 subtests (264.89s) | 11,758 passed / 21 skipped / 1,230 files (172.50s) | 58 failed / 4,333 passed / 23 skipped (1033.91s) | 0 added / 0 removed |
+| 3 | credentials clock flake then serial 11 passed; 20,465 passed / 1 failed / 11 skipped / 40 subtests (210.99s) | 11,758 passed / 21 skipped / 1,230 files (132.81s) | 58 failed / 4,333 passed / 23 skipped (1023.72s) | 0 added / 0 removed |
