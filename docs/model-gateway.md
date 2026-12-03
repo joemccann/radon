@@ -99,12 +99,15 @@ or a Linux receipt that already recorded that image id. Failing those, a
 donor tag whose image carries the same `radon.model-clients.payload-sha256`
 label is reused (the hash of `docker/app/Dockerfile.python`, the vendor-clis
 and chart-runtime locks, and the exported `model_gateway` helpers). The
-label is read from default `image inspect` JSON (`Config.Labels`, else
-top-level `Labels`); a Go-template `index .Config.Labels` read is not used,
-because podman prints `<no value>` for a label that JSON carries. When prune
-has removed that donor tag, the same match uses the payload hash stored on
-the donor receipt at export. A present donor image does not fall back to
-the receipt. It
+label is read from default `image inspect` JSON (`Config.Labels`, top-level
+`Labels`, or manifest `Annotations`). The gateway image publish stamps the
+same hash as an OCI manifest annotation so a pull can expose it there. An
+empty `Config.Labels` map does not hide the other two. A present malformed value, or two sources that disagree,
+is a miss. A Go-template `index .Config.Labels` read is not used, because
+podman prints `<no value>` for a label that JSON carries. When prune has
+removed that donor tag, the same match uses the payload hash stored on the
+donor receipt at export. A present donor image does not fall back to the
+receipt. A successful reuse stamps the live hash onto the cloned receipt. It
 hardlinks those bytes, rewrites only the release SHA, re-checks every hash,
 and activates the Linux selector. It does not move the Darwin selector; that
 still happens at commit. A tree that already exists for the deploying SHA is

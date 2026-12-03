@@ -108,8 +108,10 @@ helpers atomically under `/opt/radon-model-clients/<SHA>`, with version/hash
 receipts. When the deploying image id matches a donor SHA tag, or both images
 carry the same `radon.model-clients.payload-sha256` label, promotion
 hardlinks those verified bytes instead of exporting. The label is read
-from default `image inspect` JSON (`Config.Labels`, else top-level
-`Labels`). Podman's Go template `index .Config.Labels` prints `<no value>`
+from default `image inspect` JSON (`Config.Labels`, top-level `Labels`,
+and manifest `Annotations`). An empty `Config.Labels` map does not hide
+the other two. A present malformed value, or two sources that disagree,
+is a miss. Podman's Go template `index .Config.Labels` prints `<no value>`
 for a label the JSON carries, so that template is not a donor. When prune
 has removed the donor SHA tag, a verified receipt that stored that same
 label at export is also a donor. A present donor image stays authoritative:
@@ -1089,7 +1091,9 @@ verified Linux receipt that recorded that image id, or both images carry the
 same `radon.model-clients.payload-sha256` label, promotion copies those
 immutable bytes, rewrites only the release SHA, re-checks every receipt hash,
 and does not start the export container. That label comes from default
-`image inspect` JSON, not a Go template. If the donor SHA tag is gone, the
+`image inspect` JSON (`Config.Labels`, top-level `Labels`, or manifest
+`Annotations`), not a Go template. An empty `Config.Labels` map does not
+hide the other two. A malformed value or a disagreement is a miss. If the donor SHA tag is gone, the
 same match uses the payload hash stored on the donor receipt at export.
 A present donor image does not fall back to that receipt. A different image
 id without a matching payload label or stored hash, a missing or malformed
