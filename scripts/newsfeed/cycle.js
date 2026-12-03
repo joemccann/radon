@@ -32,6 +32,38 @@ export function isPaywalledItem(item) {
   return body.includes(PAYWALL_STUB_MARKER);
 }
 
+function dedupePosts(groups) {
+  const seen = new Set();
+  const out = [];
+  for (const group of groups) {
+    for (const post of group) {
+      if (post == null || seen.has(post.id)) continue;
+      seen.add(post.id);
+      out.push(post);
+    }
+  }
+  return out;
+}
+
+// mergePosts replaces the object for a new or edited row and keeps the
+// stored object for everything else. Identity is the delta.
+function changedByIdentity(before, posts) {
+  const prior = new Map(before.map((post) => [post.id, post]));
+  return posts.filter((post) => prior.get(post.id) !== post);
+}
+
+function stampImages(post) {
+  return JSON.stringify([post.images ?? null, post.imageSources ?? null]);
+}
+
+function stampTags(post) {
+  return JSON.stringify([post.tags ?? null, post.tags_text ?? null, post.tags_vision ?? null]);
+}
+
+function changedByStamp(before, posts, stamp) {
+  return posts.filter((post) => before.get(post.id) !== stamp(post));
+}
+
 export async function runScrapeCycle(deps) {
   const {
     cycleStartIso,
@@ -165,9 +197,18 @@ export async function runScrapeCycle(deps) {
     return { changed: false, count: 0, paywalled: paywalledItems.length };
   }
 
+  // A failed earlier write does not record which rows landed. That recovery
+  // still sends the stored feed. A clean cycle must not: one new item used
+  // to INSERT every stored post, then again after tagging (PERF-078).
+  const recoveringDb = Boolean(deliveryState.dbDirty);
   const existing = await loadExistingPosts(paths.postsFile);
   const { merged, changed } = mergePosts(existing, items);
+  const contentTouched = changed ? changedByIdentity(existing, merged) : [];
+  const imagesBefore = new Map(merged.map((post) => [post.id, stampImages(post)]));
   const imagesUpdated = await hydrateLocalImages(merged);
+  const imageTouched = imagesUpdated ? changedByStamp(imagesBefore, merged, stampImages) : [];
+  const touched = dedupePosts([contentTouched, imageTouched]);
+  const postsForDb = recoveringDb || (imagesUpdated && touched.length === 0) ? merged : touched;
 
   const persistDirs = {
     dataDir: paths.dataDir,
@@ -190,14 +231,14 @@ export async function runScrapeCycle(deps) {
     });
   }
 
-  if (changed || imagesUpdated || deliveryState.dbDirty || deliveryState.mediaDirty) {
+  if (changed || imagesUpdated || recoveringDb || deliveryState.mediaDirty) {
     // upsertPosts (DB) and pushMedia (rsync over Tailscale) are
     // independent of each other. Run them in parallel so a degraded
     // Tailscale link can't delay the DB write — routes preferring DB
     // would otherwise see stale data for up to 30s while rsync timed out.
-    const upsertTask = deliveryState.dbDirty ? (async () => {
+    const upsertTask = postsForDb.length > 0 && (recoveringDb || changed || imagesUpdated) ? (async () => {
       try {
-        await upsertPosts(merged);
+        await upsertPosts(postsForDb);
         dbWrites += 1;
         await persistDeliveryState({ dbDirty: false });
       } catch (err) {
@@ -238,6 +279,7 @@ export async function runScrapeCycle(deps) {
   let newTagsAdded = 0;
   const textTagger = buildTextTagger();
   const visionTagger = buildVisionTagger();
+  const tagsBefore = new Map(merged.map((post) => [post.id, stampTags(post)]));
   if (textTagger || visionTagger) {
     try {
       tagsUpdated = await hydrateTagsDual(merged, {
@@ -256,10 +298,14 @@ export async function runScrapeCycle(deps) {
   // Pass 3 — re-persist if tags actually changed. Skipped when the tagger
   // ran but nothing was updated.
   if (tagsUpdated) {
+    const tagTouched = changedByStamp(tagsBefore, merged, stampTags);
+    // A tagger that reports a change without a stamp we can see still
+    // writes the feed, so a tag cannot be dropped to save a statement.
+    const tagWrite = tagTouched.length > 0 ? tagTouched : merged;
     await persistPosts(merged, persistDirs);
     await persistDeliveryState({ dbDirty: true });
     try {
-      await upsertPosts(merged);
+      await upsertPosts(tagWrite);
       dbWrites += 1;
       await persistDeliveryState({ dbDirty: false });
     } catch (err) {
