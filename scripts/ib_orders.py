@@ -196,6 +196,11 @@ def fetch_open_orders(client: IBClient) -> list:
             "avgFillPrice": safe_float(status.avgFillPrice),
             "tif": order.tif,  # DAY, GTC, IOC, etc.
             "outsideRth": bool(getattr(order, "outsideRth", False)),
+            "includeOvernight": getattr(order, "includeOvernight", None) is True,
+            "overnight": (
+                getattr(order, "includeOvernight", None) is True
+                or str(getattr(contract, "exchange", "") or "").upper() == "OVERNIGHT"
+            ),
         })
 
     return orders

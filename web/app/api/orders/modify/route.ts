@@ -33,6 +33,8 @@ type ModifyBody = {
   newPrice?: number;
   newQuantity?: number;
   outsideRth?: boolean;
+  overnight?: boolean;
+  includeOvernight?: boolean;
   cancelOrders?: ModifyCancelTarget[];
   replaceOrder?: ReplaceComboOrder;
 };
@@ -251,9 +253,10 @@ export async function POST(request: Request): Promise<Response> {
       });
     }
 
-    if (newPrice == null && newQuantity == null && body.outsideRth == null) {
+    const overnight = body.overnight ?? body.includeOvernight;
+    if (newPrice == null && newQuantity == null && body.outsideRth == null && overnight == null) {
       return NextResponse.json(
-        { error: "Must provide at least one modify field: newPrice, newQuantity, or outsideRth" },
+        { error: "Must provide at least one modify field: newPrice, newQuantity, outsideRth, or overnight" },
         { status: 400 },
       );
     }
@@ -298,6 +301,7 @@ export async function POST(request: Request): Promise<Response> {
         newPrice,
         newQuantity,
         outsideRth: body.outsideRth,
+        overnight,
       }),
       timeout: 20_000,
     });
@@ -325,6 +329,20 @@ export async function POST(request: Request): Promise<Response> {
     // Mirror the cancel twin: `status: "ok"` with `orders: null`, and let the
     // client's own modify poll be the confirmation authority. 502 stays
     // reserved for a refreshed book that REFUTES the modify. T-193.
+    if (result.replaced === true) {
+      return NextResponse.json({
+        status: "ok",
+        replaced: true,
+        replacement: result.replacement ?? "cancel-and-replace",
+        message: result.message,
+        orderId: result.orderId,
+        permId: result.permId,
+        priorOrderId: result.priorOrderId,
+        priorPermId: result.priorPermId,
+        orders,
+      });
+    }
+
     if (orders && !isModifyConfirmed(orders, orderId, permId, newPrice, newQuantity)) {
       return NextResponse.json(
         {

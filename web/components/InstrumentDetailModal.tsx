@@ -278,7 +278,8 @@ function LegOrderForm({
       riskInput={riskInput}
       portfolio={portfolio}
       riskSurface="instrument-modal"
-      buildPayload={({ action, quantity, limitPrice, tif, orderType, stopPrice }) =>
+      showOvernight={isStock}
+      buildPayload={({ action, quantity, limitPrice, tif, orderType, stopPrice, overnight }) =>
         isStock
           ? {
               type: "stock",
@@ -286,6 +287,7 @@ function LegOrderForm({
               action,
               quantity,
               tif,
+              ...(typeof overnight === "boolean" ? { overnight } : {}),
               ...ibPlaceFields(orderType, limitPrice, stopPrice),
             }
           : {

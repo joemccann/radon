@@ -272,6 +272,14 @@ export function OrderActionsProvider({ children }: { children: ReactNode }) {
       if (!res.ok) {
         pushNotification({ type: "error", message: json.error || "Modify failed" });
         if (json.orders) pushOrdersData(json.orders);
+      } else if (json.replaced === true) {
+        if (json.orders) pushOrdersData(json.orders);
+        pushNotification({
+          type: "success",
+          message: typeof json.message === "string" && json.message
+            ? json.message
+            : `${order.symbol} cancelled and replaced. IB cannot change routing on a live order.`,
+        });
       } else {
         const confirmable = !request.replaceOrder && (request.newPrice != null || request.newQuantity != null);
         // Register first so the pushed snapshot carries the optimistic overlay.

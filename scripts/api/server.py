@@ -879,11 +879,13 @@ async def _orders_sync_tick() -> None:
 
     Guards (all must pass):
     - not test_mode          — never run subprocess syncs in unit tests
-    - equity EXT session     — 04:00–20:00 ET weekdays (RTH + pre-market
-                               + AH). outsideRth stock orders fill after
-                               16:00; gating on RTH-only left those fills
-                               stuck as WORKING on /orders (AVGO 16:24 ET
-                               2026-09-02). Overnight 20:00–03:50 is not EXT.
+    - equity session         — 04:00-20:00 ET weekdays (RTH + pre-market
+                               + AH) plus the overnight session 20:00-03:50 ET
+                               (Sunday 20:00 onward, through Saturday 03:50).
+                               outsideRth stock orders fill after 16:00;
+                               gating on RTH-only left those fills stuck as
+                               WORKING on /orders (AVGO 16:24 ET 2026-09-02).
+                               Overnight fills were stale until 04:00.
     - pool has a connection  — proxy for "IB Gateway authenticated"; if
                                the pool is fully disconnected we would
                                just burn the IB cooldown and log an error
@@ -1559,14 +1561,19 @@ def _is_market_open_now_et() -> bool:
 
 
 def _is_orders_session_live_now_et() -> bool:
-    """True while outsideRth equity orders can still fill (04:00-20:00 ET).
+    """True while equity orders can still fill.
 
-    Falls back to RTH if the EXT helper cannot import so a calendar
+    Extended hours are 04:00-20:00 ET. The overnight session is
+    20:00-03:50 ET, including Sunday 20:00 through Saturday 03:50.
+    Falls back to RTH if the helpers cannot import so a calendar
     regression cannot silently unsync the book all day.
     """
     try:
-        from utils.market_calendar import is_equity_ext_session_et
-        return is_equity_ext_session_et()
+        from utils.market_calendar import (
+            is_equity_ext_session_et,
+            is_equity_overnight_session_et,
+        )
+        return is_equity_ext_session_et() or is_equity_overnight_session_et()
     except Exception:
         return _is_market_open_now_et()
 
@@ -3728,6 +3735,12 @@ async def orders_modify(request: Request):
     new_price = body.get("newPrice")
     new_quantity = body.get("newQuantity")
     outside_rth = body.get("outsideRth")
+    if "overnight" in body and body.get("overnight") is not None:
+        overnight = body.get("overnight")
+    elif "includeOvernight" in body and body.get("includeOvernight") is not None:
+        overnight = body.get("includeOvernight")
+    else:
+        overnight = None
 
     # REL-005 / R-145: a working 1-lot must not be modifiable into a
     # 10,000-lot, AND the resized order must be measured on the working
@@ -3772,6 +3785,10 @@ async def orders_modify(request: Request):
         args.append("--outside-rth")
     elif outside_rth is False:
         args.append("--no-outside-rth")
+    if overnight is True:
+        args.append("--overnight")
+    elif overnight is False:
+        args.append("--no-overnight")
 
     result = await _run_ib_script_with_recovery("ib_order_manage.py", args, timeout=15)
     if isinstance(result.data, dict) and result.data.get("status") == "error":
@@ -3791,6 +3808,8 @@ async def orders_modify(request: Request):
             "newPrice": new_price,
             "newQuantity": new_quantity,
             "outsideRth": outside_rth,
+            "overnight": overnight,
+            "replaced": data.get("replaced"),
         },
     )
     return result.data

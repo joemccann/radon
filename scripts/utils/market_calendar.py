@@ -31,6 +31,10 @@ _CLOSE_MIN = 16 * 60     # 16:00 ET
 # US equity extended hours (pre-market + AH). Not IB Overnight 20:00-03:50.
 _EXT_OPEN_MIN = 4 * 60    # 04:00 ET
 _EXT_CLOSE_MIN = 20 * 60  # 20:00 ET exclusive
+# IBKR overnight session. 20:00 inclusive, 03:50 exclusive. Sunday 20:00
+# opens the next session; Friday's session runs through Saturday 03:50.
+_OVN_START_MIN = 20 * 60
+_OVN_END_MIN = 3 * 60 + 50
 
 
 def _load_holidays_file() -> dict:
@@ -272,6 +276,54 @@ def is_trading_day_et(now: datetime = None) -> bool:
     return market_state(now)["reason"] not in _NON_SESSION_REASONS
 
 
+def _et_now(now: datetime = None) -> datetime:
+    try:
+        import zoneinfo
+        et = zoneinfo.ZoneInfo("America/New_York")
+        return (now.astimezone(et) if (now and now.tzinfo) else now) if now else datetime.now(et)
+    except Exception:
+        return now or datetime.now()
+
+
+def _equity_session_day(now_et: datetime) -> bool:
+    """True when ``now_et``'s calendar date is a US equity session day.
+
+    Same holiday and IBKR-cache rules as the extended-hours gate, without
+    the clock window. Weekends are not session days.
+    """
+    date_str = now_et.strftime("%Y-%m-%d")
+    ibkr_day = _load_ibkr_calendar().get(date_str)
+    if ibkr_day and ibkr_day.get("status") == "closed":
+        return False
+    if now_et.weekday() >= 5:
+        return False
+    if date_str in load_holidays(now_et.year) and not ibkr_day:
+        return False
+    return True
+
+
+def is_equity_overnight_session_et(now: datetime = None) -> bool:
+    """True during the IBKR stock overnight session (20:00-03:50 ET).
+
+    Sunday 20:00 onward when Monday is a session day. Saturday 00:00-03:50
+    when Friday was a session day. A full-closure holiday has no morning
+    tail and no evening start.
+    """
+    now_et = _et_now(now)
+    minutes = now_et.hour * 60 + now_et.minute
+    if minutes >= _OVN_START_MIN:
+        if now_et.weekday() == 6:
+            return _equity_session_day(now_et + timedelta(days=1))
+        return _equity_session_day(now_et)
+    if minutes < _OVN_END_MIN:
+        if now_et.weekday() == 5:
+            return _equity_session_day(now_et - timedelta(days=1))
+        if now_et.weekday() == 6:
+            return False
+        return _equity_session_day(now_et)
+    return False
+
+
 def is_equity_ext_session_et(now: datetime = None) -> bool:
     """True during US equity regular + extended hours (04:00-20:00 ET).
 
@@ -284,12 +336,7 @@ def is_equity_ext_session_et(now: datetime = None) -> bool:
     cache ``closed`` days and weekends/holidays stay closed. Early-close
     weekdays still include AH through 20:00.
     """
-    try:
-        import zoneinfo
-        et = zoneinfo.ZoneInfo("America/New_York")
-        now_et = (now.astimezone(et) if (now and now.tzinfo) else now) if now else datetime.now(et)
-    except Exception:
-        now_et = now or datetime.now()
+    now_et = _et_now(now)
     date_str = now_et.strftime("%Y-%m-%d")
     minutes = now_et.hour * 60 + now_et.minute
     weekday = now_et.weekday()

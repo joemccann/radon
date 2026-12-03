@@ -37,6 +37,8 @@ import {
   riskPriceForOrderType,
 } from "@/lib/order/stopOrder";
 import OrderTypeToggle from "@/components/OrderTypeToggle";
+import OvernightToggle from "@/components/orders/OvernightToggle";
+import { isEquityOvernightEt } from "@/lib/marketCalendar";
 import { fmtSignedPrice, toneClass } from "@/lib/format";
 import { isIndexSymbol, hasFuturesSupport, hasIndexOptionsSupport } from "@/lib/indexSymbols";
 import { FuturesOrderForm } from "@/components/ticker-detail/FuturesOrderForm";
@@ -234,8 +236,9 @@ export function buildSingleLegOrderPayload(params: {
   position: PortfolioPosition | null;
   orderType?: IbOrderType;
   stopPrice?: number;
+  overnight?: boolean;
 }): Record<string, unknown> {
-  const { ticker, action, quantity, limitPrice, tif, position, orderType = "LMT", stopPrice } = params;
+  const { ticker, action, quantity, limitPrice, tif, position, orderType = "LMT", stopPrice, overnight } = params;
   const priceFields = ibPlaceFields(orderType, limitPrice, stopPrice ?? NaN);
 
   // Detect single-leg option: non-stock, exactly one leg, has a strike
@@ -269,6 +272,7 @@ export function buildSingleLegOrderPayload(params: {
     action,
     quantity,
     tif,
+    ...(typeof overnight === "boolean" ? { overnight } : {}),
     ...priceFields,
   };
 }
@@ -320,6 +324,8 @@ function NewOrderForm({
   const [orderType, setOrderType] = useState<IbOrderType>("LMT");
   const [stopPrice, setStopPrice] = useState("");
   const [tif, setTif] = useState<"DAY" | "GTC">("DAY");
+  const [overnightDefault] = useState(() => isEquityOvernightEt(new Date()));
+  const [overnight, setOvernight] = useState(overnightDefault);
   const [loading, setLoading] = useState(false);
   // R-281: `loading` is render state, so two clicks in one tick both see
   // false. The ref is the synchronous double-submit guard.
@@ -529,9 +535,20 @@ function NewOrderForm({
   // so any change under it (including a polled `position`) disarms.
   const placePayload = useMemo(
     () => isValid
-      ? buildSingleLegOrderPayload({ ticker, action, quantity: parsedQty, limitPrice: parsedPrice, tif, position, orderType, stopPrice: parsedStop })
+      ? buildSingleLegOrderPayload({
+          ticker, action, quantity: parsedQty, limitPrice: parsedPrice, tif, position, orderType,
+          stopPrice: parsedStop,
+          ...(orderType === "LMT"
+            && overnight !== overnightDefault
+            && !(
+              position != null
+              && position.structure_type !== "Stock"
+              && position.legs.length === 1
+              && position.legs[0].strike != null
+            ) ? { overnight } : {}),
+        })
       : null,
-    [isValid, ticker, action, parsedQty, parsedPrice, tif, position, orderType, parsedStop],
+    [isValid, ticker, action, parsedQty, parsedPrice, tif, position, orderType, parsedStop, overnight, overnightDefault],
   );
   const payloadKey = placePayload ? canonicalPayloadKey({ url: "/api/orders/place", body: placePayload }) : null;
   const { armed: confirmStep, arm, disarm } = useArmedConfirm(payloadKey);
@@ -680,6 +697,18 @@ function NewOrderForm({
           <button className={`order-action-btn ${tif === "GTC" ? "order-action-active" : ""}`} onClick={() => { setTif("GTC"); disarm(); }}>GTC</button>
         </div>
       </div>
+
+      {orderType === "LMT" && !(
+        position != null
+        && position.structure_type !== "Stock"
+        && position.legs.length === 1
+        && position.legs[0].strike != null
+      ) && (
+        <OvernightToggle
+          checked={overnight}
+          onChange={(next) => { setOvernight(next); disarm(); }}
+        />
+      )}
 
       {nakedShortWarning && (
         <div className="order-error" style={{ display: "flex", alignItems: "center", gap: 6 }}>

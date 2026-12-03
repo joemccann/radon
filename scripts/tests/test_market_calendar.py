@@ -10,6 +10,7 @@ from datetime import date, datetime, timedelta, timezone
 from utils.market_calendar import (
     is_market_open_et,
     is_equity_ext_session_et,
+    is_equity_overnight_session_et,
     load_holidays,
     market_state,
     parse_liquid_hours,
@@ -57,6 +58,25 @@ def test_equity_ext_covers_premarket_and_after_hours_not_overnight():
     assert is_equity_ext_session_et(_utc(2026, 6, 18, 7)) is False   # 03:00 ET
     assert is_equity_ext_session_et(_utc(2026, 6, 20, 20, 30)) is False  # Saturday 16:30
     assert is_equity_ext_session_et(_utc(2026, 6, 19, 17)) is False  # Juneteenth 13:00
+
+
+def test_equity_overnight_window_includes_sunday_evening_and_saturday_morning():
+    """20:00-03:50 ET. Sunday 20:00 opens Monday. Friday runs through Saturday 03:50.
+
+    June 2026 is EDT (UTC-4). 03:50 is the close, not still live.
+    """
+    assert is_equity_overnight_session_et(_utc(2026, 6, 19, 0)) is True      # Thu 20:00
+    assert is_equity_overnight_session_et(_utc(2026, 6, 18, 7)) is True       # Thu 03:00
+    assert is_equity_overnight_session_et(_utc(2026, 6, 18, 7, 49)) is True   # Thu 03:49
+    assert is_equity_overnight_session_et(_utc(2026, 6, 18, 7, 50)) is False  # Thu 03:50
+    assert is_equity_overnight_session_et(_utc(2026, 6, 18, 8)) is False      # Thu 04:00 premarket
+    assert is_equity_overnight_session_et(_utc(2026, 6, 18, 17)) is False     # Thu 13:00 RTH
+    assert is_equity_overnight_session_et(_utc(2026, 6, 21, 0)) is False      # Sat 20:00
+    assert is_equity_overnight_session_et(_utc(2026, 6, 20, 7)) is False      # Sat 03:00, Friday is Juneteenth
+    assert is_equity_overnight_session_et(_utc(2026, 6, 22, 0)) is True       # Sun 20:00, Monday trades
+    assert is_equity_overnight_session_et(_utc(2026, 6, 21, 7)) is False      # Sun 03:00
+    assert is_equity_overnight_session_et(_utc(2026, 6, 19, 7)) is False      # Fri 03:00 Juneteenth
+    assert is_equity_overnight_session_et(_utc(2026, 6, 27, 7)) is True       # Sat 03:00 after a normal Friday
 
 
 # ── parse_liquid_hours (IBKR liquidHours → per-date status) ──────────────

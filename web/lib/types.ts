@@ -284,6 +284,7 @@ export type OrderContract = {
   strike: number | null;
   right: string | null;
   expiry: string | null;
+  exchange?: string | null;
   comboLegs?: OrderComboLeg[];
 };
 
@@ -304,6 +305,9 @@ export type OpenOrder = {
   tif: string;
   /** IB outsideRth. Missing/undefined is false (IB default). */
   outsideRth?: boolean;
+  /** Stock order routed for the 20:00-03:50 ET overnight session. */
+  overnight?: boolean;
+  includeOvernight?: boolean;
   orderRef?: string | null;
   ocaGroup?: string | null;
   parentId?: number | null;

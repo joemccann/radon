@@ -49,6 +49,8 @@ const OpenOrder = Type.Object({
   avgFillPrice: Type.Union([Type.Number(), Type.Null()]),
   tif: Type.String(),
   outsideRth: Type.Optional(Type.Boolean({ description: "Allow fill outside regular trading hours" })),
+  overnight: Type.Optional(Type.Boolean({ description: "Stock order routed for the IBKR overnight session" })),
+  includeOvernight: Type.Optional(Type.Boolean({ description: "IB Order.includeOvernight, when the client encodes it" })),
 });
 
 const ExecutedOrder = Type.Object({
