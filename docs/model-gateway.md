@@ -95,7 +95,14 @@ Promotion of a new exact SHA reuses a verified Linux receipt and Darwin
 bundle when the local engine reports the same image id. Donors are exact
 `ghcr.io/joemccann/radon-model-gateway:<40 hex>` tags, the same image id
 listed under `localhost/ghcr.io/...` after a prune untagged the donor SHA,
-or a Linux receipt that already recorded that image id. Failing those, a
+or a Linux receipt that already recorded that image id. Failing those, two
+exact SHA tags that share a pulled `RepoDigests` entry for
+`ghcr.io/joemccann/radon-model-gateway` reuse as well: that is the digest
+`image_matches_registry` already trusts, read with
+`image inspect --format '{{json .RepoDigests}}'`, never a caller argument.
+A present donor with a different or missing digest does not use its receipt.
+A pruned donor tag can match the digest stored at the previous export.
+Failing those, a
 donor tag whose image carries the same `radon.model-clients.payload-sha256`
 label is reused (the hash of `docker/app/Dockerfile.python`, the vendor-clis
 and chart-runtime locks, and the exported `model_gateway` helpers). The
