@@ -1699,15 +1699,17 @@ when the EIA read stalls once inside the 25s publisher timeout.** Peak:
 - **Discriminating check:** the EIA attempt's wall gap to the next source
   is about 25s, and the daily raw archive has no new EIA body. A second
   stall, an HTTP status, or a schema error still fails the oneshot on
-  purpose (`Publisher returned HTTP`, `EIA geography`, missing
-  `EIA_API_KEY` is `unavailable`, not this case). Canary fail on
+  purpose (`Publisher returned HTTP` other than one GET 500/502/503/504,
+  `EIA geography`, missing
+  `EIA_API_KEY` is `unavailable`, not this case). A single GET 5xx is
+  `ai-cycle-openrouter-http-500`. Canary fail on
   `SELECT 1` or `/ai-cycle` 503 → Turso, stand down. `Result=signal` or
   exit 143 is deploy stop-clean. `/health/lite` down → API, stand down.
   Do not `reset-failed` and start before this retry is live: the same
   single stall still exits 1.
 - **Remediation (code):** retry the publisher download once after
   `requests.RequestException` while the 500s run deadline remains. Reserve
-  each actual OpenRouter GET attempt and enforce the remaining request budget. Do not retry POSTs with unknown outcomes or HTTP status errors. A second stall still records `error` and exits 1.
+  each actual OpenRouter GET attempt and enforce the remaining request budget. Do not retry POSTs with unknown outcomes or non-transient HTTP status errors. A second stall still records `error` and exits 1. A GET 500/502/503/504 is retried once; see `ai-cycle-openrouter-http-500`.
   After deploy, the next 07:15 UTC timer collects the missed window.
   Inserts are append-only, and the snapshot from the failed run is
   already stored.
@@ -1770,6 +1772,60 @@ Peak: 2026-11-04 07:34Z, page `857674e1ee976821f058b1b5a8157557`. Timer next ~24
   `scripts/tests/test_ai_cycle_collectors.py::test_blackholed_noaa_address_walk_does_not_consume_the_daily_deadline`.
 - **Code:** `scripts/ai_cycle/collectors.py`
   (`Transport._request_within_attempt_wall`).
+
+---
+
+## ai-cycle-openrouter-http-500
+
+**`radon-ai-cycle.service` oneshot pages P1 `Result=exit-code` (`NRestarts=0`)
+when the first OpenRouter GET returns one HTTP 500.** Peak: 2026-12-02
+07:25Z, page `48044693f2378642dd713c3508d131b1`. Timer next ~24h.
+
+- **Mechanism:** Daily `--record` starts with OpenRouter rankings-daily.
+  `Transport._download` retried GET transport errors and left HTTP status
+  errors fatal. One `Publisher returned HTTP 500` at
+  `checked_at` 2026-12-02T07:15:37.390902Z (container start 07:15:37Z)
+  recorded `openrouter.status=error`. Vercel through epoch in the same
+  run stayed `available` or the standing `unavailable` rows. 3909
+  observations from the other publishers still landed.
+  `persist_api_snapshot` ran (`generated_at`
+  2026-12-02T07:24:20.613453Z). `main` returned 1. `Type=oneshot` has no
+  `Restart=`. ExecMain 07:15:35Z to 07:24:21Z, `ExecMainStatus=1`, CPU
+  about 64s, under `TimeoutStartSec=1200`. `:8321/health/lite` stayed
+  authenticated with `database=up`. A keyless GET of the same rankings
+  URL returned HTTP 401 in the minute after the page, and
+  `https://openrouter.ai/api/v1/models` returned HTTP 200. Not IB. Not
+  a Turso platform outage. Not the EIA stall (wall gap was under a
+  second, not 25s) and not the NOAA address walk.
+- **Detection:** `systemctl show` is `exit-code` / `NRestarts=0`. Live
+  `/ai-cycle` `sources` has `openrouter.status=error` and
+  `reason=Publisher returned HTTP 500`, with sibling enabled publishers
+  `available` and `generated_at` in the same run. Journal is root-only
+  (`User=root` via `radon-app-runtime`); localhost
+  `GET /admin/logs?unit=radon-ai-cycle.service` shows the report.
+- **Discriminating check:** the OpenRouter wall gap to the next source
+  is about 12s, not about 25s or 600s, and the reason is exactly
+  `Publisher returned HTTP 500`. A keyless rankings GET is HTTP 401, not
+  500, so the host can still reach the publisher. A second 500, a 401,
+  a 403, a 404, or a POST 500 still fails the oneshot on purpose.
+  `Observation persistence failed` is the insert case. Canary fail on
+  `SELECT 1` or `/ai-cycle` 503 means Turso, stand down.
+  `Result=signal` or exit 143 is deploy stop-clean. `/health/lite` down
+  means API, stand down. Do not `reset-failed` and start before this
+  retry is live: the same single 500 still exits 1.
+- **Remediation (code):** retry an idempotent GET once on HTTP
+  500/502/503/504 while the run and request budgets remain. Each
+  OpenRouter attempt still reserves the local quota ledger. Do not
+  retry POSTs. Do not retry other HTTP statuses. A second 5xx still
+  records `error` and exits 1. After deploy, the next 07:15 UTC timer
+  collects the missed window. Inserts are append-only, and the snapshot
+  from the failed run is already stored.
+- **Regression:**
+  `scripts/tests/test_ai_cycle_collectors.py::test_openrouter_http_500_retries_once_and_the_daily_record_exits_zero`,
+  `test_openrouter_http_500_still_fails_the_oneshot_when_the_retry_is_500`,
+  `test_publisher_http_error_is_not_retried`,
+  `test_publisher_post_http_500_is_not_retried`.
+- **Code:** `scripts/ai_cycle/collectors.py` (`Transport._download`).
 
 ---
 
@@ -5897,3 +5953,14 @@ The article path must not request a PDF. It persists every discovered reference 
 - **Remediation (code):** daily and per-year fetches use `par-yield-curve-rates-{year}.csv`. The parser is unchanged: the 2024+ archive files still use `Date`, `3 Mo`, `2 Yr`, and `10 Yr`. Do not point daily ingest at `par-yield-curve-rates-1990-2023.csv`; that bundle uses lowercase headers (`date`, `2 yr`) and `parse_treasury_csv` raises `KeyError` on `Date`. The next timer after deploy retries.
 - **Regression:** `scripts/tests/test_yield_curve.py::TestTreasuryArchiveCsv::test_current_year_fetch_uses_archive_after_drupal_path_404`.
 - **Code:** `scripts/fetch_yield_curve.py` (`TREASURY_CSV_URL`). Owner doc: `docs/indicators/curve.md`.
+
+## quant-targets-empty-heartbeat-timeout
+
+**`radon-quant-targets.service` oneshot pages P1 `Result=exit-code` (`NRestarts=0`) when `RADON_QUANT_STRATEGIES` is empty and the ok heartbeat read times out.**
+
+- **Observed:** page `f7eb24087604af4db6d4c64f22341740` at 2026-12-02T21:30:00Z. The weekday timer started 2026-12-02T21:25:14Z and exited 1 at 21:25:18Z (`ExecMainStatus=1`, CPU about 246ms, `NRestarts=0`). Journal: `RADON_QUANT_STRATEGIES is empty; nothing to do` then `db.hrana_http.HranaHttpError: TimeoutError: The read operation timed out` from `run_scheduled` calling `heartbeat("ok")`. `quant-targets` service_health stayed `ok` with `finished_at` 2026-12-02T21:25:14.412256Z, so the upsert committed and the client timed out reading the response. `:8321/health/lite` was `database=up`. No main CI deploy was in progress. This was not IB 2FA and not a Turso platform outage.
+- **Mechanism:** `Type=oneshot` has no `Restart=`. An empty `RADON_QUANT_STRATEGIES` is a clean no-op. `run_scheduled` still wrote the ok heartbeat, and that call was outside any `try`. A Hrana read timeout escaped, so systemd recorded `Result=exit-code` / `NRestarts=0`. The unit watchdog pages that first `InactiveEnterTimestamp` as P1. The same uncaught ok heartbeat sits after a successful persist.
+- **Discriminating check:** the journal line is `RADON_QUANT_STRATEGIES is empty; nothing to do` followed by `HranaHttpError: TimeoutError: The read operation timed out` on the ok heartbeat, and the span is about 4 seconds, not `TimeoutStartSec=900`. A strategy name in the journal before the traceback is a real target failure: that path still exits 1. A Python Turso `SELECT 1` failure in the same minute, with siblings also failing, is a platform outage: stand down, do not restart-flap. `Result=signal` or exit 143 inside a deploy window is deploy stop-clean. Do not `reset-failed` as the fix.
+- **Remediation (code):** the ok heartbeat is best-effort. A failure there logs `quant-targets service_health heartbeat failed` and the oneshot still exits 0, without writing an error row. Strategy failures still record error health and exit 1. The next timer after deploy is the retry. The unit is not on `RERUNNABLE_ONESHOT_UNITS`.
+- **Regression:** `scripts/tests/test_quant_run.py::TestScheduled::test_empty_strategies_ok_heartbeat_timeout_does_not_fail_the_oneshot`, `test_successful_scheduled_ok_heartbeat_timeout_still_exits_zero`.
+- **Code:** `scripts/quant_run.py` (`_heartbeat_ok`, `run_scheduled`). Owner doc: `docs/quant-strategies.md`.
