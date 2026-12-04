@@ -339,13 +339,20 @@ _WORD_END = " \t;&|()<>,]}"
 
 
 def _quote_index(line: str, quote: str, start: int = 0) -> int:
-    """Index of the first unescaped ``quote`` in ``line`` at or after ``start``, or -1."""
+    """Index of the first unescaped ``quote`` in ``line`` at or after ``start``, or -1.
+
+    A doubled quote escapes itself (SQL, TOML literal), as the canonical
+    close search reads it; an empty literal is two quotes from the opener.
+    """
     index = start
     while index < len(line):
         if line[index] == "\\":
             index += 2
             continue
         if line[index] == quote:
+            if line.startswith(quote * 2, index):
+                index += 2
+                continue
             return index
         index += 1
     return -1

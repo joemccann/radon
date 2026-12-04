@@ -750,3 +750,26 @@ def test_follow_apostrophe_after_a_prose_colon_on_a_redacted_line_holds_nothing(
     assert "opaquevalue" not in (out[0] or "")
     assert out[1] == "next harmless"
     assert out[2] == "also fine"
+
+
+@pytest.mark.parametrize("quote", ['"', "'"])
+def test_follow_doubled_quote_inside_a_held_value_is_not_its_close(logd, quote):
+    # The tokenizer reads a doubled quote as an escaped quote (SQL, TOML
+    # literal), so the value is still open after it; the follower must not
+    # release the continuation there and stream it as plain text.
+    scrubber = logd.LineScrubber({})
+    lines = [f"API_TOKEN={quote}opaquevalue111\n", f"opaque{quote}{quote}value222\n", f"{quote}{quote}opaquevalue333\n", f"opaquevalue444{quote}\n", "next harmless\n"]
+    out = [scrubber.feed(line) for line in lines]
+    joined = "\n".join(line for line in out if line is not None)
+    assert "opaque" not in joined
+    assert "next harmless" in joined
+
+
+@pytest.mark.parametrize("quote", ['"', "'"])
+def test_follow_empty_literal_after_a_redacted_name_holds_nothing(logd, quote):
+    # An empty literal is a closed value, not a doubled escape.
+    scrubber = logd.LineScrubber({})
+    out = [scrubber.feed(line) for line in (f"API_TOKEN=opaquevalue111 note={quote}{quote}\n", "next harmless\n", "also fine\n")]
+    assert "opaquevalue" not in (out[0] or "")
+    assert out[1] == "next harmless"
+    assert out[2] == "also fine"
