@@ -356,16 +356,31 @@ def _closes_quote(line: str, quote: str) -> bool:
     return _quote_index(line, quote) >= 0
 
 
+def _credential_key(line: str, end: int) -> bool:
+    """Whether the key ending at ``end`` (before its separator) names a credential."""
+    stop = end
+    while stop > 0 and line[stop - 1] in " \t":
+        stop -= 1
+    if stop > 0 and line[stop - 1] in _QUOTES:
+        stop -= 1
+    start = stop
+    while start > 0 and (line[start - 1].isalnum() or line[start - 1] in "_-"):
+        start -= 1
+    return _ASSIGN_NAME.search(line[start:stop]) is not None
+
+
 def _opened_quote(line: str) -> str | None:
     """The quote a value on ``line`` opens and does not close, or None.
 
     Every assignment on the line is walked in order and the quote still open
     at the line end wins. A value may chain closed literals and unquoted runs
     before the open quote; a quote inside a word that started unquoted counts
-    only for a shell assignment (``=``), never for prose after a colon.
+    for a shell assignment (``=``) and for a colon under a credential name
+    (``password: pre"...``), never for prose after any other colon.
     """
     position = 0
     while (separator := _ASSIGNMENT.search(line, position)) is not None:
+        in_word = separator.group()[0] == "=" or _credential_key(line, separator.start())
         index = separator.end()
         prefix = _STRING_PREFIX.match(line, index)
         if prefix is not None:
@@ -376,12 +391,16 @@ def _opened_quote(line: str) -> str | None:
             if char == "\\":
                 index += 2
             elif char in _QUOTES:
-                if unquoted and separator.group()[0] != "=":
+                if unquoted and not in_word:
                     break
                 close = _quote_index(line, char, index + 1)
                 if close < 0:
                     return char
                 index = close + 1
+            elif unquoted and not in_word and char in "=:":
+                # Prose, not a value: a separator inside this word
+                # (`note: password: pre"...`) starts its own assignment.
+                break
             else:
                 unquoted = True
                 index += 1

@@ -724,3 +724,29 @@ def test_follow_apostrophe_in_prose_after_a_redacted_line_holds_nothing(logd):
     assert "opaquevalue" not in (out[0] or "")
     assert out[1] == "next harmless"
     assert out[2] == "also fine"
+
+
+@pytest.mark.parametrize("header", ['note: password: prefix"opaquevalue111', 'Password: abc\'opaquevalue111', '"api_key": pre`opaquevalue111'])
+def test_follow_hides_a_colon_separated_value_whose_quote_opens_inside_the_word(logd, header):
+    # A credential header may use a colon, and its value may start unquoted
+    # before opening a quote. The tokenizer reads that quoted part to its
+    # real close across lines, so the follower holds the same lines; the
+    # key's name, not the separator, decides that the word is a value.
+    quote = header[-15]
+    scrubber = logd.LineScrubber({})
+    lines = [header + "\n", "opaquevalue222\n", "opaquevalue333\n", f"opaquevalue444{quote}\n", "next harmless\n"]
+    out = [scrubber.feed(line) for line in lines]
+    joined = "\n".join(line for line in out if line is not None)
+    assert "opaquevalue" not in joined
+    assert "next harmless" in joined
+
+
+def test_follow_apostrophe_after_a_prose_colon_on_a_redacted_line_holds_nothing(logd):
+    # The same colon shape under a name that is not a credential is prose:
+    # a redacted credential earlier on the line does not make `error: can't`
+    # a value.
+    scrubber = logd.LineScrubber({})
+    out = [scrubber.feed(line) for line in ("password: opaquevalue111 error: can't open\n", "next harmless\n", "also fine\n")]
+    assert "opaquevalue" not in (out[0] or "")
+    assert out[1] == "next harmless"
+    assert out[2] == "also fine"
