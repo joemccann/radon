@@ -865,3 +865,16 @@ def test_follow_begin_marker_inside_a_held_value_does_not_release_its_prefix(log
     joined = "\n".join(line for line in out if line is not None)
     assert "opaquevalue" not in joined
     assert "next harmless" in joined
+
+
+def test_follow_reads_a_line_without_its_nul_bytes_like_the_scrub_does(logd):
+    # scrub_line drops NUL bytes before matching. The follower's own block
+    # and quote detection must see the same text, or a marker split by a
+    # NUL is redacted on its line while its body streams.
+    scrubber = logd.LineScrubber({})
+    marker = "-----{} RSA PRIVATE KEY-----\n"
+    lines = [marker.format("BEG\x00IN"), "opaquebody111\n", "opaquebody222\n", marker.format("END"), "next harmless\n"]
+    out = [scrubber.feed(line) for line in lines]
+    joined = "\n".join(line for line in out if line is not None)
+    assert "opaquebody" not in joined
+    assert "next harmless" in joined

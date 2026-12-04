@@ -500,6 +500,8 @@ class LineScrubber:
         return self._line(line)
 
     def _line(self, line: str) -> str | None:
+        # scrub_line drops NUL bytes before matching; detect on the same text.
+        line = line.replace("\x00", "")
         if self.in_block is not None:
             if self.in_block.search(line):
                 self.in_block = None
