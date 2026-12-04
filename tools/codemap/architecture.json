@@ -1,12 +1,12 @@
 {
-  "generated_at": "2026-12-03T10:00:10Z",
-  "node_count": 4464,
-  "edge_count": 9081,
+  "generated_at": "2026-12-04T10:00:08Z",
+  "node_count": 4470,
+  "edge_count": 9093,
   "areas": {
-    "web": 2450,
+    "web": 2454,
     "site": 134,
     "scripts": 1657,
-    "cloud": 180,
+    "cloud": 182,
     "lib": 25,
     "tests": 15,
     "tools": 3
@@ -60,7 +60,7 @@
     {
       "id": "web/tests",
       "area": "web",
-      "count": 1191
+      "count": 1195
     },
     {
       "id": "site/app",
@@ -285,7 +285,7 @@
     {
       "id": "cloud/tests",
       "area": "cloud",
-      "count": 155
+      "count": 157
     },
     {
       "id": "lib/tools",
@@ -317,14 +317,14 @@
     {
       "id": "web/lib/types.ts",
       "area": "web",
-      "in": 312,
+      "in": 314,
       "out": 1,
       "test": false
     },
     {
       "id": "web/lib/pricesProtocol.ts",
       "area": "web",
-      "in": 209,
+      "in": 212,
       "out": 0,
       "test": false
     },
@@ -443,7 +443,7 @@
     {
       "id": "web/lib/positionUtils.ts",
       "area": "web",
-      "in": 64,
+      "in": 67,
       "out": 2,
       "test": false
     },
@@ -583,7 +583,7 @@
     {
       "id": "web/components/PositionTable.tsx",
       "area": "web",
-      "in": 25,
+      "in": 26,
       "out": 17,
       "test": false
     },
