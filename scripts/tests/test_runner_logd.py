@@ -826,3 +826,15 @@ def test_follow_drops_key_material_after_an_inline_begin_marker(logd):
     assert "MIIE" not in joined
     assert out[0] == "key=[redacted key block]"
     assert "next harmless" in joined
+
+
+def test_follow_line_that_closes_one_value_and_opens_another_holds_the_second(logd):
+    # The closing line of a held value is absorbed by the context; when
+    # that same line opens another quoted value, its quote must still be
+    # tracked so the second value's continuation is held too.
+    scrubber = logd.LineScrubber({})
+    lines = ["API_TOKEN='opaquevalue111\n", "opaquevalue222\n", "opaquevalue333' GH_TOKEN='opaquevalue444\n", "opaquevalue555\n", "opaquevalue666'\n", "next harmless\n"]
+    out = [scrubber.feed(line) for line in lines]
+    joined = "\n".join(line for line in out if line is not None)
+    assert "opaquevalue" not in joined
+    assert "next harmless" in joined

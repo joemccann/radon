@@ -542,13 +542,23 @@ class LineScrubber:
                 del self.recent[:-2]
             self.absorbing = absorbed
             if absorbed:
+                # An absorbed line is inside a value, and may still open the
+                # next one (`...tail' NEXT='head`): track that quote too.
+                self._track(line, previous)
                 return None
             emitted = scrub_line(delta, self.env)
-        self.open_quote = _opened_quote(line, previous) if emitted != line else None
-        self.pinned = 1 if self.open_quote is None or _opened_quote(line) is not None else 2
+        if emitted != line:
+            self._track(line, previous)
+        else:
+            self.open_quote = None
         self.held = 0
         self.held_bytes = 0
         return emitted
+
+    def _track(self, line: str, previous: str) -> None:
+        """Record the quote ``line`` leaves open, and how many lines opened it."""
+        self.open_quote = _opened_quote(line, previous)
+        self.pinned = 1 if self.open_quote is None or _opened_quote(line) is not None else 2
 
     def _quote_released(self, line: str) -> bool:
         if self.held_bytes >= self.CONTEXT_BYTES:
