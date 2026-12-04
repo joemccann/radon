@@ -503,9 +503,16 @@ class LineScrubber:
         # scrub_line drops NUL bytes before matching; detect on the same text.
         line = line.replace("\x00", "")
         if self.in_block is not None:
-            if self.in_block.search(line):
-                self.in_block = None
-            return None
+            end = self.in_block.search(line)
+            if end is None:
+                return None
+            self.in_block = None
+            # Text after the END marker is log text again. Nothing of the
+            # block may stream, so a line that is only the marker is dropped.
+            rest = line[end.end() :]
+            if not rest.strip():
+                return None
+            return self._with_context(rest)
         begin = _BLOCK_BEGIN.search(line)
         if begin is not None:
             end = _block_end(begin.group("label"))

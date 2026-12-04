@@ -878,3 +878,16 @@ def test_follow_reads_a_line_without_its_nul_bytes_like_the_scrub_does(logd):
     joined = "\n".join(line for line in out if line is not None)
     assert "opaquebody" not in joined
     assert "next harmless" in joined
+
+
+def test_follow_tracks_a_value_opened_after_a_key_block_end_marker(logd):
+    # Text after the END marker on its line is ordinary log text again: a
+    # quoted value opened there is held like any other.
+    scrubber = logd.LineScrubber({})
+    marker = "-----{} RSA PRIVATE KEY-----"
+    lines = [marker.format("BEGIN") + "\n", "opaquebody111\n", marker.format("END") + " API_TOKEN='opaquevalue111\n", "opaquevalue222\n", "opaquevalue333'\n", "next harmless\n"]
+    out = [scrubber.feed(line) for line in lines]
+    joined = "\n".join(line for line in out if line is not None)
+    assert "opaquebody" not in joined
+    assert "opaquevalue" not in joined
+    assert "next harmless" in joined
