@@ -494,8 +494,9 @@ class LineScrubber:
         if begin is not None:
             end = _block_end(begin.group("label"))
             if not end.search(line):
+                # The marker and anything after it on its line are the block.
                 self.in_block = end
-                return scrub_line(_BLOCK_BEGIN.sub("[redacted key block]", line), self.env)
+                return scrub_line(line[: begin.start()] + "[redacted key block]", self.env)
         return self._with_context(line)
 
     def _with_context(self, line: str) -> str | None:

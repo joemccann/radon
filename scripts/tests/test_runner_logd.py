@@ -812,3 +812,17 @@ def test_follow_key_block_ends_only_at_its_own_end_marker(logd):
     assert "CERTIFICATE" not in joined
     assert "next harmless" in joined
 
+
+def test_follow_drops_key_material_after_an_inline_begin_marker(logd):
+    # Serialized output may carry the BEGIN marker and the start of the key
+    # body on one line. Only the text before the marker may stream; the
+    # marker and everything after it is the block.
+    scrubber = logd.LineScrubber({})
+    marker = "-----{} RSA PRIVATE KEY-----"
+    lines = ["key=" + marker.format("BEGIN") + "MIIEopaquebody111\n", "opaquebody222\n", marker.format("END") + "\n", "next harmless\n"]
+    out = [scrubber.feed(line) for line in lines]
+    joined = "\n".join(line for line in out if line is not None)
+    assert "opaquebody" not in joined
+    assert "MIIE" not in joined
+    assert out[0] == "key=[redacted key block]"
+    assert "next harmless" in joined
