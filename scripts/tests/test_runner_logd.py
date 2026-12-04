@@ -724,3 +724,170 @@ def test_follow_apostrophe_in_prose_after_a_redacted_line_holds_nothing(logd):
     assert "opaquevalue" not in (out[0] or "")
     assert out[1] == "next harmless"
     assert out[2] == "also fine"
+
+
+@pytest.mark.parametrize("header", ['note: password: prefix"opaquevalue111', 'Password: abc\'opaquevalue111', '"api_key": pre`opaquevalue111'])
+def test_follow_hides_a_colon_separated_value_whose_quote_opens_inside_the_word(logd, header):
+    # A credential header may use a colon, and its value may start unquoted
+    # before opening a quote. The tokenizer reads that quoted part to its
+    # real close across lines, so the follower holds the same lines; the
+    # key's name, not the separator, decides that the word is a value.
+    quote = header[-15]
+    scrubber = logd.LineScrubber({})
+    lines = [header + "\n", "opaquevalue222\n", "opaquevalue333\n", f"opaquevalue444{quote}\n", "next harmless\n"]
+    out = [scrubber.feed(line) for line in lines]
+    joined = "\n".join(line for line in out if line is not None)
+    assert "opaquevalue" not in joined
+    assert "next harmless" in joined
+
+
+def test_follow_apostrophe_after_a_prose_colon_on_a_redacted_line_holds_nothing(logd):
+    # The same colon shape under a name that is not a credential is prose:
+    # a redacted credential earlier on the line does not make `error: can't`
+    # a value.
+    scrubber = logd.LineScrubber({})
+    out = [scrubber.feed(line) for line in ("password: opaquevalue111 error: can't open\n", "next harmless\n", "also fine\n")]
+    assert "opaquevalue" not in (out[0] or "")
+    assert out[1] == "next harmless"
+    assert out[2] == "also fine"
+
+
+@pytest.mark.parametrize("quote", ['"', "'"])
+def test_follow_doubled_quote_inside_a_held_value_is_not_its_close(logd, quote):
+    # The tokenizer reads a doubled quote as an escaped quote (SQL, TOML
+    # literal), so the value is still open after it; the follower must not
+    # release the continuation there and stream it as plain text.
+    scrubber = logd.LineScrubber({})
+    lines = [f"API_TOKEN={quote}opaquevalue111\n", f"opaque{quote}{quote}value222\n", f"{quote}{quote}opaquevalue333\n", f"opaquevalue444{quote}\n", "next harmless\n"]
+    out = [scrubber.feed(line) for line in lines]
+    joined = "\n".join(line for line in out if line is not None)
+    assert "opaque" not in joined
+    assert "next harmless" in joined
+
+
+@pytest.mark.parametrize("quote", ['"', "'"])
+def test_follow_empty_literal_after_a_redacted_name_holds_nothing(logd, quote):
+    # An empty literal is a closed value, not a doubled escape.
+    scrubber = logd.LineScrubber({})
+    out = [scrubber.feed(line) for line in (f"API_TOKEN=opaquevalue111 note={quote}{quote}\n", "next harmless\n", "also fine\n")]
+    assert "opaquevalue" not in (out[0] or "")
+    assert out[1] == "next harmless"
+    assert out[2] == "also fine"
+
+
+@pytest.mark.parametrize("header, opener", [("const token =", "`"), ("password:", '  "'), ("API_TOKEN=", "'")])
+def test_follow_holds_a_quoted_value_that_opens_on_the_line_after_its_header(logd, header, opener):
+    # The tokenizer lets the value start on the line after its separator
+    # (a JavaScript initializer broken before the literal, a YAML value on
+    # its own line). The opening line carries no separator of its own, so
+    # the quote it opens must be tracked from the header's separator.
+    quote = opener[-1]
+    scrubber = logd.LineScrubber({})
+    lines = [header + "\n", f"{opener}opaquevalue111\n", "opaquevalue222\n", "opaquevalue333\n", f"opaquevalue444{quote}\n", "next harmless\n"]
+    out = [scrubber.feed(line) for line in lines]
+    joined = "\n".join(line for line in out if line is not None)
+    assert "opaquevalue" not in joined
+    assert "next harmless" in joined
+
+
+def test_follow_prose_after_a_bare_separator_line_holds_nothing(logd):
+    # A line ending in a separator followed by prose with an apostrophe is
+    # not a value: nothing is held.
+    scrubber = logd.LineScrubber({})
+    out = [scrubber.feed(line) for line in ("API_TOKEN=opaquevalue111 then:\n", "we can't continue\n", "next harmless\n")]
+    assert "opaquevalue" not in (out[0] or "")
+    assert out[1] == "we can't continue"
+    assert out[2] == "next harmless"
+
+
+def test_follow_key_block_ends_only_at_its_own_end_marker(logd):
+    # An armored block may carry a comment naming another END marker; only
+    # the END of the label that opened the block releases suppression.
+    scrubber = logd.LineScrubber({})
+    marker = "-----{} PGP PRIVATE KEY BLOCK-----\n"
+    lines = [marker.format("BEGIN"), "Comment: -----END CERTIFICATE-----\n", "\n", "opaquebody111\n", "opaquebody222\n", marker.format("END"), "next harmless\n"]
+    out = [scrubber.feed(line) for line in lines]
+    joined = "\n".join(line for line in out if line is not None)
+    assert "opaquebody" not in joined
+    assert "CERTIFICATE" not in joined
+    assert "next harmless" in joined
+
+
+def test_follow_drops_key_material_after_an_inline_begin_marker(logd):
+    # Serialized output may carry the BEGIN marker and the start of the key
+    # body on one line. Only the text before the marker may stream; the
+    # marker and everything after it is the block.
+    scrubber = logd.LineScrubber({})
+    marker = "-----{} RSA PRIVATE KEY-----"
+    lines = ["key=" + marker.format("BEGIN") + "MIIEopaquebody111\n", "opaquebody222\n", marker.format("END") + "\n", "next harmless\n"]
+    out = [scrubber.feed(line) for line in lines]
+    joined = "\n".join(line for line in out if line is not None)
+    assert "opaquebody" not in joined
+    assert "MIIE" not in joined
+    assert out[0] == "key=[redacted key block]"
+    assert "next harmless" in joined
+
+
+def test_follow_line_that_closes_one_value_and_opens_another_holds_the_second(logd):
+    # The closing line of a held value is absorbed by the context; when
+    # that same line opens another quoted value, its quote must still be
+    # tracked so the second value's continuation is held too.
+    scrubber = logd.LineScrubber({})
+    lines = ["API_TOKEN='opaquevalue111\n", "opaquevalue222\n", "opaquevalue333' GH_TOKEN='opaquevalue444\n", "opaquevalue555\n", "opaquevalue666'\n", "next harmless\n"]
+    out = [scrubber.feed(line) for line in lines]
+    joined = "\n".join(line for line in out if line is not None)
+    assert "opaquevalue" not in joined
+    assert "next harmless" in joined
+
+
+@pytest.mark.parametrize("header, opener", [('token = "opaquevalue000" +', '    "'), ('token = "" + ', "`"), ("token = ''", "    + '")])
+def test_follow_holds_a_concatenated_literal_that_continues_the_value(logd, header, opener):
+    # The tokenizer joins literals concatenated with `+`, on one line or
+    # across a line break; the follower must track the open quote of the
+    # literal the concatenation introduces.
+    quote = opener[-1]
+    scrubber = logd.LineScrubber({})
+    inline = header.endswith(" ")
+    lines = ([header + opener + "opaquevalue111\n"] if inline else [header + "\n", f"{opener}opaquevalue111\n"]) + ["opaquevalue222\n", "opaquevalue333\n", f"opaquevalue444{quote}\n", "next harmless\n"]
+    out = [scrubber.feed(line) for line in lines]
+    joined = "\n".join(line for line in out if line is not None)
+    assert "opaquevalue" not in joined
+    assert "next harmless" in joined
+
+
+def test_follow_begin_marker_inside_a_held_value_does_not_release_its_prefix(logd):
+    # A key block may start on a line inside a held quoted value; the text
+    # before the marker is still the value and stays held.
+    scrubber = logd.LineScrubber({})
+    marker = "-----{} CERTIFICATE-----\n"
+    lines = ["API_TOKEN='opaquevalue111\n", "opaquevalue222 " + marker.format("BEGIN"), "opaquevalue333\n", marker.format("END"), "opaquevalue444'\n", "next harmless\n"]
+    out = [scrubber.feed(line) for line in lines]
+    joined = "\n".join(line for line in out if line is not None)
+    assert "opaquevalue" not in joined
+    assert "next harmless" in joined
+
+
+def test_follow_reads_a_line_without_its_nul_bytes_like_the_scrub_does(logd):
+    # scrub_line drops NUL bytes before matching. The follower's own block
+    # and quote detection must see the same text, or a marker split by a
+    # NUL is redacted on its line while its body streams.
+    scrubber = logd.LineScrubber({})
+    marker = "-----{} RSA PRIVATE KEY-----\n"
+    lines = [marker.format("BEG\x00IN"), "opaquebody111\n", "opaquebody222\n", marker.format("END"), "next harmless\n"]
+    out = [scrubber.feed(line) for line in lines]
+    joined = "\n".join(line for line in out if line is not None)
+    assert "opaquebody" not in joined
+    assert "next harmless" in joined
+
+
+def test_follow_tracks_a_value_opened_after_a_key_block_end_marker(logd):
+    # Text after the END marker on its line is ordinary log text again: a
+    # quoted value opened there is held like any other.
+    scrubber = logd.LineScrubber({})
+    marker = "-----{} RSA PRIVATE KEY-----"
+    lines = [marker.format("BEGIN") + "\n", "opaquebody111\n", marker.format("END") + " API_TOKEN='opaquevalue111\n", "opaquevalue222\n", "opaquevalue333'\n", "next harmless\n"]
+    out = [scrubber.feed(line) for line in lines]
+    joined = "\n".join(line for line in out if line is not None)
+    assert "opaquebody" not in joined
+    assert "opaquevalue" not in joined
+    assert "next harmless" in joined
