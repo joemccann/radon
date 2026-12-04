@@ -838,3 +838,30 @@ def test_follow_line_that_closes_one_value_and_opens_another_holds_the_second(lo
     joined = "\n".join(line for line in out if line is not None)
     assert "opaquevalue" not in joined
     assert "next harmless" in joined
+
+
+@pytest.mark.parametrize("header, opener", [('token = "opaquevalue000" +', '    "'), ('token = "" + ', "`"), ("token = ''", "    + '")])
+def test_follow_holds_a_concatenated_literal_that_continues_the_value(logd, header, opener):
+    # The tokenizer joins literals concatenated with `+`, on one line or
+    # across a line break; the follower must track the open quote of the
+    # literal the concatenation introduces.
+    quote = opener[-1]
+    scrubber = logd.LineScrubber({})
+    inline = header.endswith(" ")
+    lines = ([header + opener + "opaquevalue111\n"] if inline else [header + "\n", f"{opener}opaquevalue111\n"]) + ["opaquevalue222\n", "opaquevalue333\n", f"opaquevalue444{quote}\n", "next harmless\n"]
+    out = [scrubber.feed(line) for line in lines]
+    joined = "\n".join(line for line in out if line is not None)
+    assert "opaquevalue" not in joined
+    assert "next harmless" in joined
+
+
+def test_follow_begin_marker_inside_a_held_value_does_not_release_its_prefix(logd):
+    # A key block may start on a line inside a held quoted value; the text
+    # before the marker is still the value and stays held.
+    scrubber = logd.LineScrubber({})
+    marker = "-----{} CERTIFICATE-----\n"
+    lines = ["API_TOKEN='opaquevalue111\n", "opaquevalue222 " + marker.format("BEGIN"), "opaquevalue333\n", marker.format("END"), "opaquevalue444'\n", "next harmless\n"]
+    out = [scrubber.feed(line) for line in lines]
+    joined = "\n".join(line for line in out if line is not None)
+    assert "opaquevalue" not in joined
+    assert "next harmless" in joined

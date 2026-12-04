@@ -379,7 +379,9 @@ def _credential_key(line: str, end: int) -> bool:
     return _ASSIGN_NAME.search(line[start:stop]) is not None
 
 
-_TRAILING_SEPARATOR = re.compile(r"[=:][ \t]*$")
+_TRAILING_SEPARATOR = re.compile(r"(?:[=:]|\+)[ \t]*$")
+# Explicit concatenation joins the next literal to the value (`"" + \`...`).
+_CONCAT = re.compile(r"[ \t]*\+[ \t]*(?=(?:[rRbBuUfF]{1,2}|\$)?[\"'`])")
 
 
 def _walk_value(line: str, index: int, in_word: bool) -> tuple[int, str | None]:
@@ -393,7 +395,15 @@ def _walk_value(line: str, index: int, in_word: bool) -> tuple[int, str | None]:
     if prefix is not None:
         index = prefix.end()
     unquoted = False
-    while index < len(line) and line[index] not in _WORD_END:
+    while index < len(line):
+        if line[index] in _WORD_END:
+            joined = _CONCAT.match(line, index) if not unquoted else None
+            if joined is None:
+                break
+            index = joined.end()
+            prefix = _STRING_PREFIX.match(line, index)
+            if prefix is not None:
+                index = prefix.end()
         char = line[index]
         if char == "\\":
             index += 2
@@ -424,9 +434,13 @@ def _opened_quote(line: str, previous: str = "") -> str | None:
     """
     position = 0
     head = _TRAILING_SEPARATOR.search(previous)
-    if head is not None:
-        in_word = head.group()[0] == "=" or _credential_key(previous, head.start())
-        position, quote = _walk_value(line, len(line) - len(line.lstrip(" \t")), in_word)
+    lead = _CONCAT.match(line) if previous else None
+    if head is not None or lead is not None:
+        # The value continues from the previous line: after its trailing
+        # separator or `+`, or through a `+` that opens this line.
+        in_word = head is None or head.group()[0] in "=+" or _credential_key(previous, head.start())
+        start = lead.end() if lead is not None else len(line) - len(line.lstrip(" \t"))
+        position, quote = _walk_value(line, start, in_word)
         if quote is not None:
             return quote
     while (separator := _ASSIGNMENT.search(line, position)) is not None:
@@ -494,9 +508,11 @@ class LineScrubber:
         if begin is not None:
             end = _block_end(begin.group("label"))
             if not end.search(line):
-                # The marker and anything after it on its line are the block.
+                # The marker and anything after it on its line are the block;
+                # the text before it is still a held value when one is open.
                 self.in_block = end
-                return scrub_line(line[: begin.start()] + "[redacted key block]", self.env)
+                prefix = "" if self.open_quote is not None else line[: begin.start()]
+                return scrub_line(prefix + "[redacted key block]", self.env)
         return self._with_context(line)
 
     def _with_context(self, line: str) -> str | None:
