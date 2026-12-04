@@ -325,8 +325,11 @@ def _send(sock: socket.socket, socket_path: str, loop: str, line: str, env: dict
     return True
 
 
-_BLOCK_BEGIN = re.compile(r"-----BEGIN [A-Z0-9 ]+-----")
-_BLOCK_END = re.compile(r"-----END [A-Z0-9 ]+-----")
+_BLOCK_BEGIN = re.compile(r"-----BEGIN (?P<label>[A-Z0-9 ]+)-----")
+
+
+def _block_end(label: str) -> "re.Pattern[str]":
+    return re.compile(rf"-----END {re.escape(label)}-----")
 
 
 # The value grammar the canonical tokenizer reads (credential_redaction
@@ -376,42 +379,61 @@ def _credential_key(line: str, end: int) -> bool:
     return _ASSIGN_NAME.search(line[start:stop]) is not None
 
 
-def _opened_quote(line: str) -> str | None:
+_TRAILING_SEPARATOR = re.compile(r"[=:][ \t]*$")
+
+
+def _walk_value(line: str, index: int, in_word: bool) -> tuple[int, str | None]:
+    """Walk the value word at ``index``: ``(end, open quote or None)``.
+
+    A quote inside a word that started unquoted counts only when the word
+    is a value (``in_word``); in prose the word ends there, and a separator
+    inside a prose word ends it too so that it starts its own assignment.
+    """
+    prefix = _STRING_PREFIX.match(line, index)
+    if prefix is not None:
+        index = prefix.end()
+    unquoted = False
+    while index < len(line) and line[index] not in _WORD_END:
+        char = line[index]
+        if char == "\\":
+            index += 2
+        elif char in _QUOTES:
+            if unquoted and not in_word:
+                break
+            close = _quote_index(line, char, index + 1)
+            if close < 0:
+                return index, char
+            index = close + 1
+        elif unquoted and not in_word and char in "=:":
+            break
+        else:
+            unquoted = True
+            index += 1
+    return index, None
+
+
+def _opened_quote(line: str, previous: str = "") -> str | None:
     """The quote a value on ``line`` opens and does not close, or None.
 
     Every assignment on the line is walked in order and the quote still open
     at the line end wins. A value may chain closed literals and unquoted runs
     before the open quote; a quote inside a word that started unquoted counts
     for a shell assignment (``=``) and for a colon under a credential name
-    (``password: pre"...``), never for prose after any other colon.
+    (``password: pre"...``), never for prose after any other colon. When
+    ``previous`` ends in a separator, the line may start with that value.
     """
     position = 0
+    head = _TRAILING_SEPARATOR.search(previous)
+    if head is not None:
+        in_word = head.group()[0] == "=" or _credential_key(previous, head.start())
+        position, quote = _walk_value(line, len(line) - len(line.lstrip(" \t")), in_word)
+        if quote is not None:
+            return quote
     while (separator := _ASSIGNMENT.search(line, position)) is not None:
         in_word = separator.group()[0] == "=" or _credential_key(line, separator.start())
-        index = separator.end()
-        prefix = _STRING_PREFIX.match(line, index)
-        if prefix is not None:
-            index = prefix.end()
-        unquoted = False
-        while index < len(line) and line[index] not in _WORD_END:
-            char = line[index]
-            if char == "\\":
-                index += 2
-            elif char in _QUOTES:
-                if unquoted and not in_word:
-                    break
-                close = _quote_index(line, char, index + 1)
-                if close < 0:
-                    return char
-                index = close + 1
-            elif unquoted and not in_word and char in "=:":
-                # Prose, not a value: a separator inside this word
-                # (`note: password: pre"...`) starts its own assignment.
-                break
-            else:
-                unquoted = True
-                index += 1
-        position = index
+        position, quote = _walk_value(line, separator.end(), in_word)
+        if quote is not None:
+            return quote
     return None
 
 
@@ -435,13 +457,18 @@ class LineScrubber:
 
     def __init__(self, env: dict) -> None:
         self.env = env
-        self.in_block = False
+        # The END pattern of the key block being dropped, or None.
+        self.in_block: re.Pattern[str] | None = None
         self.pending = ""
+        self.previous = ""
         self.recent: list[str] = []
         self.absorbing = False
         # The quote a redacted line opened and did not close, and how many
         # lines have been held back for it since.
         self.open_quote: str | None = None
+        # How many lines open the held value: its header line too when the
+        # quote opened on the line after it.
+        self.pinned = 1
         self.held = 0
         self.held_bytes = 0
 
@@ -459,13 +486,16 @@ class LineScrubber:
         return self._line(line)
 
     def _line(self, line: str) -> str | None:
-        if self.in_block:
-            if _BLOCK_END.search(line):
-                self.in_block = False
+        if self.in_block is not None:
+            if self.in_block.search(line):
+                self.in_block = None
             return None
-        if _BLOCK_BEGIN.search(line) and not _BLOCK_END.search(line):
-            self.in_block = True
-            return scrub_line(_BLOCK_BEGIN.sub("[redacted key block]", line), self.env)
+        begin = _BLOCK_BEGIN.search(line)
+        if begin is not None:
+            end = _block_end(begin.group("label"))
+            if not end.search(line):
+                self.in_block = end
+                return scrub_line(_BLOCK_BEGIN.sub("[redacted key block]", line), self.env)
         return self._with_context(line)
 
     def _with_context(self, line: str) -> str | None:
@@ -477,6 +507,7 @@ class LineScrubber:
         earlier output) is dropped.
         """
         scrub = _load_scrubber()
+        previous, self.previous = self.previous, line
         before = "".join(self.recent)
         self.recent.append(line + "\n")
         self._trim()
@@ -494,7 +525,7 @@ class LineScrubber:
                 self.held += 1
                 self.held_bytes += len(line) + 1
                 if not self.absorbing:
-                    del self.recent[:-2]
+                    del self.recent[: -(self.pinned + 1)]
                 self.absorbing = True
                 return None
         if scrub is None or not before:
@@ -512,7 +543,8 @@ class LineScrubber:
             if absorbed:
                 return None
             emitted = scrub_line(delta, self.env)
-        self.open_quote = _opened_quote(line) if emitted != line else None
+        self.open_quote = _opened_quote(line, previous) if emitted != line else None
+        self.pinned = 1 if self.open_quote is None or _opened_quote(line) is not None else 2
         self.held = 0
         self.held_bytes = 0
         return emitted
@@ -529,10 +561,11 @@ class LineScrubber:
         if not self.absorbing:
             del self.recent[: -self.CONTEXT_LINES]
             return
+        pinned = self.pinned if self.open_quote is not None else 1
         if len(self.recent) > self.CONTEXT_LINES:
-            del self.recent[1 : -(self.CONTEXT_LINES - 1)]
-        while len(self.recent) > 2 and sum(map(len, self.recent)) > self.CONTEXT_BYTES:
-            del self.recent[1]
+            del self.recent[pinned : -(self.CONTEXT_LINES - pinned)]
+        while len(self.recent) > pinned + 1 and sum(map(len, self.recent)) > self.CONTEXT_BYTES:
+            del self.recent[pinned]
 
 
 def follow(file_path: Path, socket_path: str, loop: str) -> int:

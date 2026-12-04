@@ -773,3 +773,42 @@ def test_follow_empty_literal_after_a_redacted_name_holds_nothing(logd, quote):
     assert "opaquevalue" not in (out[0] or "")
     assert out[1] == "next harmless"
     assert out[2] == "also fine"
+
+
+@pytest.mark.parametrize("header, opener", [("const token =", "`"), ("password:", '  "'), ("API_TOKEN=", "'")])
+def test_follow_holds_a_quoted_value_that_opens_on_the_line_after_its_header(logd, header, opener):
+    # The tokenizer lets the value start on the line after its separator
+    # (a JavaScript initializer broken before the literal, a YAML value on
+    # its own line). The opening line carries no separator of its own, so
+    # the quote it opens must be tracked from the header's separator.
+    quote = opener[-1]
+    scrubber = logd.LineScrubber({})
+    lines = [header + "\n", f"{opener}opaquevalue111\n", "opaquevalue222\n", "opaquevalue333\n", f"opaquevalue444{quote}\n", "next harmless\n"]
+    out = [scrubber.feed(line) for line in lines]
+    joined = "\n".join(line for line in out if line is not None)
+    assert "opaquevalue" not in joined
+    assert "next harmless" in joined
+
+
+def test_follow_prose_after_a_bare_separator_line_holds_nothing(logd):
+    # A line ending in a separator followed by prose with an apostrophe is
+    # not a value: nothing is held.
+    scrubber = logd.LineScrubber({})
+    out = [scrubber.feed(line) for line in ("API_TOKEN=opaquevalue111 then:\n", "we can't continue\n", "next harmless\n")]
+    assert "opaquevalue" not in (out[0] or "")
+    assert out[1] == "we can't continue"
+    assert out[2] == "next harmless"
+
+
+def test_follow_key_block_ends_only_at_its_own_end_marker(logd):
+    # An armored block may carry a comment naming another END marker; only
+    # the END of the label that opened the block releases suppression.
+    scrubber = logd.LineScrubber({})
+    marker = "-----{} PGP PRIVATE KEY BLOCK-----\n"
+    lines = [marker.format("BEGIN"), "Comment: -----END CERTIFICATE-----\n", "\n", "opaquebody111\n", "opaquebody222\n", marker.format("END"), "next harmless\n"]
+    out = [scrubber.feed(line) for line in lines]
+    joined = "\n".join(line for line in out if line is not None)
+    assert "opaquebody" not in joined
+    assert "CERTIFICATE" not in joined
+    assert "next harmless" in joined
+
