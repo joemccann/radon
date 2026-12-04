@@ -121,4 +121,58 @@ describe("PERF-078 newsfeed upsert statement budget", () => {
 
     expect(upserts).toEqual([["stored-1"]]);
   });
+
+  it("retries every stored post when a dirty write coincides with one new post", async () => {
+    // T-622: the unchanged-dirty test only counts calls. Narrowing the
+    // recovery to "full feed only when nothing else changed" keeps that
+    // count and the clean-cycle budget green, and drops the rows the
+    // failed write may not have landed.
+    const { runScrapeCycle } = await import("../../scripts/newsfeed/cycle.js");
+    const { mergePosts } = await import("../../scripts/newsfeed/store.js");
+
+    const stored = [storedPost(0), storedPost(1), storedPost(2)];
+    const fresh = {
+      id: "fresh-1",
+      title: "Fresh post",
+      content: "new body",
+      timestamp: "2026-12-02T15:00:00.000Z",
+      images: [] as string[],
+    };
+    const upserts: string[][] = [];
+    const state = { dbDirty: true, mediaDirty: false };
+
+    await runScrapeCycle({
+      cycleStartIso: "2026-12-02T15:00:00.000Z",
+      loadExistingPosts: async () => stored.map((post) => ({ ...post })),
+      scrapePosts: async () => ({ items: [fresh] }),
+      mergePosts,
+      hydrateLocalImages: async () => false,
+      persistPosts: async () => ({ archived: false }),
+      pushMedia: async () => ({ ok: true, transferred: 0 }),
+      upsertPosts: async (posts: Array<{ id: string }>) => {
+        upserts.push(posts.map((post) => post.id));
+      },
+      hydrateTagsDual: async () => false,
+      recordServiceHealth: async () => {},
+      buildTextTagger: () => null,
+      buildVisionTagger: () => null,
+      onNewTags: async () => [],
+      loadDeliveryState: async () => ({ ...state }),
+      saveDeliveryState: async (next: typeof state) => {
+        Object.assign(state, next);
+      },
+      paths: {
+        dataDir: "/tmp/newsfeed-upsert-budget",
+        archiveDir: "/tmp/newsfeed-upsert-budget/archive",
+        mediaDir: "/tmp/newsfeed-upsert-budget/media",
+        postsFile: "/tmp/newsfeed-upsert-budget/posts.json",
+        projectRoot: "/tmp/newsfeed-upsert-budget",
+        publicRoot: "/tmp/newsfeed-upsert-budget/public",
+      },
+    });
+
+    expect(upserts).toHaveLength(1);
+    expect(upserts[0].slice().sort()).toEqual(["fresh-1", "stored-0", "stored-1", "stored-2"]);
+    expect(state.dbDirty).toBe(false);
+  });
 });
