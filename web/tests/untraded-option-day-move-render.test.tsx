@@ -14,7 +14,22 @@ import type { PortfolioPosition } from "../lib/types";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("../components/InstrumentDetailModal", () => ({ default: () => null }));
-afterEach(cleanup);
+afterEach(() => {
+  vi.useRealTimers();
+  cleanup();
+});
+
+// PositionTable masks ib_daily_pnl off the wall clock on weekends and holidays.
+// The fixture names Thursday 2026-12-03. Without this pin the traded case
+// reads the machine date and, on a Saturday, asserts Thursday's IB figure
+// against the close-based fallback.
+const TRADING_DAY = "2026-12-03T15:00:00Z";
+
+function renderTable(volume: number) {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date(TRADING_DAY));
+  render(<PositionTable positions={[iwo]} prices={{ [KEY]: quote({ volume }) }} columnVisibility={columns} />);
+}
 
 const KEY = optionKey({ symbol: "IWO", expiry: "20261218", strike: 380, right: "C" });
 const iwo: PortfolioPosition = {
@@ -42,14 +57,14 @@ const columns = { ...POSITION_COLUMN_DEFAULTS, today_pnl: true, daily_chg: true 
 
 describe("PositionTable — untraded option day move", () => {
   it("renders — with the no-market flag", () => {
-    render(<PositionTable positions={[iwo]} prices={{ [KEY]: quote() }} columnVisibility={columns} />);
+    renderTable(0);
     const cell = screen.getByTestId("position-cell-today-pnl");
     expect(cell.textContent).toBe("—");
     expect(cell.getAttribute("title")).toBe(NO_MARKET_DAY_MOVE_TITLE);
   });
 
   it("a traded contract renders IB's daily P&L without the flag", () => {
-    render(<PositionTable positions={[iwo]} prices={{ [KEY]: quote({ volume: 5 }) }} columnVisibility={columns} />);
+    renderTable(5);
     const cell = screen.getByTestId("position-cell-today-pnl");
     expect(cell.textContent).toBe("+$9,597");
     expect(cell.getAttribute("title")).toBeNull();

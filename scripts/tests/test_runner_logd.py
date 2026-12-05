@@ -891,3 +891,42 @@ def test_follow_tracks_a_value_opened_after_a_key_block_end_marker(logd):
     assert "opaquebody" not in joined
     assert "opaquevalue" not in joined
     assert "next harmless" in joined
+
+
+@pytest.mark.parametrize(
+    "header",
+    [
+        'token = "" /* note */ + "',
+        'token = "" + /* note */ "',
+        'token = "" /* note */ "',
+        "password: '' /* note */ + '",
+        'token = "" /* say "hi" */ + "',
+        "token = '' /* a */ + /* b */ `",
+        'API_TOKEN="" /* note */ + r"',
+    ],
+)
+def test_follow_holds_a_quote_opened_after_a_block_comment_in_the_gap(logd, header):
+    # The canonical tokenizer joins a literal after a block comment in the
+    # concatenation gap. The follower must track that quote, or the body on
+    # the next lines streams while the comment-free concat cases stay green.
+    quote = header[-1]
+    scrubber = logd.LineScrubber({})
+    lines = [header + "\n", "opaquevalue111\n", "opaquevalue222\n", f"opaquevalue333{quote}\n", "next harmless\n"]
+    out = [scrubber.feed(line) for line in lines]
+    joined = "\n".join(line for line in out if line is not None)
+    assert "opaquevalue" not in joined
+    assert "next harmless" in joined
+
+
+def test_follow_closed_quote_after_a_block_comment_does_not_hold_prose(logd):
+    # A quote that closes on the header, comment or not, is not an open
+    # value. The next line is prose and must stream, apostrophe included.
+    scrubber = logd.LineScrubber({})
+    out = [scrubber.feed(line) for line in (
+        'token = "" /* note */ + "opaquevalue111"\n',
+        "we can't continue\n",
+        "next harmless\n",
+    )]
+    assert "opaquevalue" not in (out[0] or "")
+    assert out[1] == "we can't continue"
+    assert out[2] == "next harmless"
