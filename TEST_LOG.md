@@ -1526,3 +1526,10 @@ Per-finding pre-commit focused gates passed 133 (T-538), 361 (T-540), 8 (T-541) 
 | ID | Status | Evidence |
 |---|---|---|
 | T-621 | DONE | Ignoring `new_quantity`: 2 failed / 7 passed (`100.0 == 40`, covered 40 placed 60, `/tmp/t621-red.log`). Zero-quantity guard removed: 1 failed / 1 passed, placed `0.0` (`/tmp/t621-red-qty.log`). Restored product source. Green 9 passed (`/tmp/t621-green.log`); file 56 passed (`/tmp/t621-focused.log`). Product source unchanged. Closing rounds: pytest r1 20,466 passed / 11 skipped; r2/r3 credentials xdist flake then serial 11 passed. Vitest 11,758 passed / 21 skipped / 1,230 files each round. Cloud 58 failed / 4,333 passed / 23 skipped each round, 0 added / 0 removed against `f75115fea`. |
+
+## 2026-12-05
+
+| ID | Status | Evidence |
+|---|---|---|
+| T-626 | DONE | Block comment in a concatenation gap streamed the secret: 7 failed / 1 passed (`/tmp/t626-red.log`). Gap walk skips the comment. Green 8 passed (`/tmp/t626-green.log`); file 76 passed ×3 and under `-n auto`. Closing rounds: pytest r1/r3 credentials xdist flake then serial 11 passed; r2 also a publisher connection refusal that passed alone. Vitest 11,777 passed / 21 skipped / 1,234 files each round. Cloud 58 failed / 4,352 passed / 23 skipped each round, 0 added / 0 removed against `5e947c387`. |
+| T-627 | DONE | Saturday wall clock rendered `+$9,600` instead of `+$9,597`: 1 failed / 1 passed (`/tmp/vitest-1-serial.log`). Saturday pin of the fixed file fails the same way (`/tmp/t627-pin-red.log`). Pinned Thursday 2026-12-03. Green 2 passed ×3. Product source unchanged. Closing rounds: same as T-626. |
