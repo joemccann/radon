@@ -14,7 +14,19 @@ import type { PortfolioPosition } from "../lib/types";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("../components/InstrumentDetailModal", () => ({ default: () => null }));
-afterEach(cleanup);
+afterEach(() => {
+  vi.useRealTimers();
+  cleanup();
+});
+
+// PositionTable masks ib_daily_pnl outside a US session. A wall-clock
+// Saturday renders the quote fallback (+$9,600) instead of IB's +$9,597.
+const FRIDAY_RTH = "2026-08-21T18:30:00Z"; // Fri 14:30 ET
+
+function duringSession(): void {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date(FRIDAY_RTH));
+}
 
 const KEY = optionKey({ symbol: "IWO", expiry: "20261218", strike: 380, right: "C" });
 const iwo: PortfolioPosition = {
@@ -42,6 +54,7 @@ const columns = { ...POSITION_COLUMN_DEFAULTS, today_pnl: true, daily_chg: true 
 
 describe("PositionTable — untraded option day move", () => {
   it("renders — with the no-market flag", () => {
+    duringSession();
     render(<PositionTable positions={[iwo]} prices={{ [KEY]: quote() }} columnVisibility={columns} />);
     const cell = screen.getByTestId("position-cell-today-pnl");
     expect(cell.textContent).toBe("—");
@@ -49,6 +62,7 @@ describe("PositionTable — untraded option day move", () => {
   });
 
   it("a traded contract renders IB's daily P&L without the flag", () => {
+    duringSession();
     render(<PositionTable positions={[iwo]} prices={{ [KEY]: quote({ volume: 5 }) }} columnVisibility={columns} />);
     const cell = screen.getByTestId("position-cell-today-pnl");
     expect(cell.textContent).toBe("+$9,597");
