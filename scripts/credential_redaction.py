@@ -191,11 +191,14 @@ def _redact_block_scalar(text: str) -> str:
 
 _SPECIFIC_SCRUB_PATTERNS = [
     # PEM / OpenSSH / PGP private-key blocks span lines; a block cut off
-    # before its END line is redacted to the end of the text.
+    # before its END line is redacted to the end of the text. The block
+    # closes only at the END marker carrying its own label (the streaming
+    # scrubber's rule): an END line with another label is body text, and
+    # closing there left the body lines after it in the output.
     (
         re.compile(
-            r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----"
-            r"(?:.*?-----END (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----|.*)",
+            r"-----BEGIN (?P<pem_label>(?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?)-----"
+            r"(?:.*?-----END (?P=pem_label)-----|.*)",
             re.S,
         ),
         "[redacted-private-key]",
@@ -991,7 +994,10 @@ def find_credential_shapes(text: str) -> list[str]:
     matched value, so the result is safe to log.
     """
     found: list[str] = []
-    if _SECRET_BLOCK_SCALAR_RE.search(text or ""):
+    # NUL bytes split a marker without changing what a reader sees; drop them
+    # before matching, as `scrub_credential_text` and the streaming scrubber do.
+    text = (text or "").replace("\x00", "")
+    if _SECRET_BLOCK_SCALAR_RE.search(text):
         found.append(_BLOCK_SCALAR_LABEL)
     # Detection has to cover every shape redaction covers, or the two drift
     # and the publication gate approves what the scrubber would have hidden.
@@ -1012,6 +1018,9 @@ def find_credential_shapes(text: str) -> list[str]:
 
 def scrub_credential_text(value: Any) -> Any:
     if isinstance(value, str):
+        # A NUL byte inside a marker or a key would hide the shape from every
+        # rule below while leaving the value readable; drop them first.
+        value = value.replace("\x00", "")
         value = _redact_block_scalar(value)
         value = _redact_triple_quoted(value)
         for pattern, repl in _SECRET_SCRUB_PATTERNS:
