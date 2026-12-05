@@ -26,6 +26,26 @@ def _db(db: Optional[Any] = None) -> Any:
 # to a full scan + filesort that grows with trade history.
 JOURNAL_EFFECTIVE_ORDER_SQL = "COALESCE(filled_at, written_at) ASC, trade_id ASC"
 
+# Entry-date maps need ticker, date, structure, and the contract key. The
+# payload also carries notes, costs, and IB identity. json_extract keeps those
+# off the Hrana response. ORDER BY stays the expression index.
+JOURNAL_ENTRY_DATE_SQL = (
+    "SELECT "
+    "json_extract(payload, '$.ticker'), "
+    "json_extract(payload, '$.symbol'), "
+    "json_extract(payload, '$.date'), "
+    "json_extract(payload, '$.filled_at'), "
+    "json_extract(payload, '$.time'), "
+    "json_extract(payload, '$.structure'), "
+    "json_extract(payload, '$.right'), "
+    "json_extract(payload, '$.expiry'), "
+    "json_extract(payload, '$.expiration'), "
+    "json_extract(payload, '$.strike'), "
+    "json_extract(payload, '$.contract'), "
+    "filled_at "
+    f"FROM journal ORDER BY {JOURNAL_EFFECTIVE_ORDER_SQL}"
+)
+
 
 def _cell(row: Any, idx: int, name: str | None = None) -> Any:
     if isinstance(row, dict):
@@ -338,6 +358,19 @@ def read_next_journal_numeric_id(db: Optional[Any] = None) -> int:
         return 1
 
 
+def _contract_object(raw: Any) -> dict[str, Any]:
+    """json_extract returns a nested object as text. Callers expect a dict."""
+    if isinstance(raw, dict):
+        return raw
+    if not isinstance(raw, str) or not raw:
+        return {}
+    try:
+        parsed = json.loads(raw)
+    except json.JSONDecodeError:
+        return {}
+    return parsed if isinstance(parsed, dict) else {}
+
+
 def read_journal_entry_date_maps(
     db: Optional[Any] = None,
 ) -> tuple[dict[str, str], dict[str, str]]:
@@ -348,18 +381,30 @@ def read_journal_entry_date_maps(
     `contract_dates` is keyed by `TICKER|YYYY-MM-DD|R|strike` and keeps the
     earliest matching fill date, preserving the existing per-contract entry-date
     invariant for multi-leg options.
+
+    The SELECT extracts those fields on the server. Portfolio sync calls this
+    every minute of the extended session, and the unused payload (notes, costs,
+    IB identity) must not cross Hrana.
     """
-    rows = _db(db).execute(
-        f"SELECT payload, filled_at FROM journal ORDER BY {JOURNAL_EFFECTIVE_ORDER_SQL}"
-    ).fetchall()
+    rows = _db(db).execute(JOURNAL_ENTRY_DATE_SQL).fetchall()
     structure_dates: dict[str, str] = {}
     contract_dates: dict[str, str] = {}
 
     for row in rows:
-        payload = _json_payload(_cell(row, 0, "payload"))
-        if payload is None:
-            continue
-        filled_at = _cell(row, 1, "filled_at")
+        payload = {
+            "ticker": _cell(row, 0),
+            "symbol": _cell(row, 1),
+            "date": _cell(row, 2),
+            "filled_at": _cell(row, 3),
+            "time": _cell(row, 4),
+            "structure": _cell(row, 5),
+            "right": _cell(row, 6),
+            "expiry": _cell(row, 7),
+            "expiration": _cell(row, 8),
+            "strike": _cell(row, 9),
+            "contract": _contract_object(_cell(row, 10)),
+        }
+        filled_at = _cell(row, 11, "filled_at")
         raw_ticker = str(payload.get("ticker") or payload.get("symbol") or "").strip().upper()
         ticker = _underlying_ticker(raw_ticker)
         date = (
