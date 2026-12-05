@@ -1105,3 +1105,9 @@ Exact-head CI repair (2026-10-07): initial scripts-df gate reported 1 failed / 1
 | ID | Status | Red / green evidence | Change |
 |---|---|---|---|
 | REL-339 / R-750 | DONE | RED 3 failed serially in `TestOvernightModify` (replacement `totalQuantity` 100.0 after a 40-share fill; still-listed `Cancelled` row also placed 100; unreadable executions exited 0 and transmitted). GREEN 7 passed in that class; focused 134 passed across order-manage, halt/throttle bounds, funnel limits, and close-exemption broker book. Permanent drills that still exist: 112 passed, 1 warning. | Overnight cancel-and-replace sizes the new order from the settled fill count. A `Cancelled` row still on the snapshot is read the same way. An unreadable book does not transmit. No catch was widened and no retry was added. |
+
+## Nightly remediation 2026-12-05
+
+| ID | Status | Red / green evidence | Change |
+|---|---|---|---|
+| REL-340 / R-751 | DONE | RED 1 failed in `test_follow_releases_the_log_after_an_unclosed_key_block_at_the_byte_bound` (`next harmless` absent; joined was only `[redacted key block]`). GREEN 1 passed there; focused 69 passed in `scripts/tests/test_runner_logd.py`. Catalog parity and the order-limit funnel: 53 passed, 1 warning. Permanent drills that still exist: 112 passed, 1 warning. | An unclosed key block releases after `CONTEXT_BYTES`, the same bound as an unclosed quote. The body already dropped stays dropped, including the line that crosses the bound. A short block still waits for its own END. No catch was widened and no retry was added. |

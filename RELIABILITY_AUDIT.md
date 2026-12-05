@@ -3382,3 +3382,19 @@ Inherited operator-only items remain: NF-1 (live bankroll admission), NF-4 (lega
 Standing sweeps HOLD: halt and limits at `scripts/clients/ib_client.py:689-742` and `:792-848`, wire `placeOrder` at `:742` and `:848`. `_NON_IDEMPOTENT_IB_SCRIPTS` is still `{"ib_place_order.py"}` at `scripts/api/server.py:6273`. Recovery does not re-run a script. `upsert_daemon_state` still calls `_hrana_execute` at `scripts/db/writer.py:2719-2732`. The exit-order handler and its ack-poll were removed in `11d42dd11` (before this cursor) with the dormant placer; this range adds no exit placer. `yield-curve` and `portfolio-archive` remain in both watchdog catalogs (`scripts/watchdog/services.py`). No new `service_health` writer in the range. Permanent drills that still exist: 112 passed, 1 warning. `test_exit_orders_ack.py` and `test_exit_orders_guard_durability.py` are not in the tree.
 
 Audited through: 2a015754805a6322bd0253dd39eb3f66713fe420 on 2026-12-02 — 1 new finding
+
+## Delta audit 2026-12-05
+
+Trusted cursor `3199addd1001c712aebeb14438042e54b4631470` (rolling issue #81, 2026-12-04) through `5e947c387c0532b87b66585b5971434c6dcb495f`: 9 commits, 3 paths. No open `reliability/` PR. Highest IDs before tonight: R-750 / REL-339. Codemap `generated_at` 2026-12-03T10:00:10Z has `scripts/runner/runner_logd.py` with no incoming edge. `rg` callers: `scripts/runner/run_loop.sh`, `scripts/runner/install.sh`, `scripts/tests/test_runner_logd.py`, and `scripts/tests/test_runner_run_loop.py` (copies the file).
+
+| ID | Sev | Where | Finding |
+|---|---|---|---|
+| R-751 / REL-340 | P2 | `scripts/runner/runner_logd.py` `LineScrubber._line` | DONE. The quote path releases an unclosed value at `CONTEXT_BYTES` so a stray quote cannot swallow the run log. The key-block path rewritten in this range drops every later line until its own END marker and has no byte bound. A BEGIN without that END (a truncated dump, or a marker in command output) leaves the off-host log store silent for the rest of the run. Acceptance: a BEGIN followed by more than `CONTEXT_BYTES` of body, then `next harmless`, emits `[redacted key block]` and `next harmless`, and does not emit the body token. A short block still waits for its own END. RED 1 failed (`next harmless` absent; only `[redacted key block]` emitted). GREEN 1 passed; focused 69 passed. |
+
+Reviewed and not filed: the matching-END rule still holds inside the window (a foreign END does not release a short block). Same-line BEGIN and END still go through `scrub_line`. The follower's quote bound is unchanged. No placement, halt, limit, or `service_health` writer is in the range. REL-021b remainder and NF-1/NF-3/NF-4 have no new changed-surface instance. NF-2 has no new unfiltered full-table journal read.
+
+Inherited operator-only items remain: NF-1 (live bankroll admission), NF-4 (legacy Flex reconstruction), REL-087 / R-232 (container lifecycle design), REL-261 / R-682 (recover original task before reuse).
+
+Standing sweeps HOLD: halt and limits at `scripts/clients/ib_client.py:689-742` and `:792-848`, wire `placeOrder` at `:742` and `:848`. `_NON_IDEMPOTENT_IB_SCRIPTS` is still `{"ib_place_order.py"}` at `scripts/api/server.py:6273` (used at `:6308` and `:6390`). Recovery rewrites the error and does not re-run the script (`:6414-6441`). `upsert_daemon_state` still calls `_hrana_execute` at `scripts/db/writer.py:2719-2743`. The exit-order handler and its ack-poll stay removed; this range adds no exit placer. No new `service_health` writer. Catalog parity and the order-limit funnel: 53 passed, 1 warning. Permanent drills that still exist: 112 passed, 1 warning. `test_exit_orders_ack.py` and `test_exit_orders_guard_durability.py` are not in the tree.
+
+Audited through: 5e947c387c0532b87b66585b5971434c6dcb495f on 2026-12-05 — 1 new finding
