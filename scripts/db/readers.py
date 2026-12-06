@@ -26,6 +26,26 @@ def _db(db: Optional[Any] = None) -> Any:
 # to a full scan + filesort that grows with trade history.
 JOURNAL_EFFECTIVE_ORDER_SQL = "COALESCE(filled_at, written_at) ASC, trade_id ASC"
 
+# Entry-date maps need ticker, date, structure, and the contract key. The
+# payload also carries notes, costs, and IB identity. json_extract keeps those
+# off the Hrana response. ORDER BY stays the expression index.
+JOURNAL_ENTRY_DATE_SQL = (
+    "SELECT "
+    "json_extract(payload, '$.ticker'), "
+    "json_extract(payload, '$.symbol'), "
+    "json_extract(payload, '$.date'), "
+    "json_extract(payload, '$.filled_at'), "
+    "json_extract(payload, '$.time'), "
+    "json_extract(payload, '$.structure'), "
+    "json_extract(payload, '$.right'), "
+    "json_extract(payload, '$.expiry'), "
+    "json_extract(payload, '$.expiration'), "
+    "json_extract(payload, '$.strike'), "
+    "json_extract(payload, '$.contract'), "
+    "filled_at "
+    f"FROM journal ORDER BY {JOURNAL_EFFECTIVE_ORDER_SQL}"
+)
+
 
 def _cell(row: Any, idx: int, name: str | None = None) -> Any:
     if isinstance(row, dict):
@@ -139,46 +159,110 @@ def read_portfolio_positions(db: Optional[Any] = None) -> list[dict[str, Any]]:
     return [p for p in positions if isinstance(p, dict)] if isinstance(positions, list) else []
 
 
+# One row per instance, via idx_position_instance_events_latest. A full
+# history read ships every fill on the every-minute portfolio sync.
+LATEST_POSITION_EVENT_SQL = """
+SELECT e.event_id AS event_id,
+       e.instance_id AS instance_id,
+       e.effective_at AS effective_at,
+       e.after_legs AS after_legs,
+       i.account_id AS account_id
+FROM position_instances AS i
+JOIN position_instance_events AS e
+  ON e.event_id = (
+    SELECT event_id
+    FROM position_instance_events
+    WHERE instance_id = i.instance_id
+    ORDER BY effective_at DESC, event_id DESC
+    LIMIT 1
+  )
+"""
+
+# Latest qualifying observation per instance. Filters match the previous
+# full-table scan so a newer void or zero-amount row cannot hide an older basis.
+LATEST_POSITION_OBSERVATION_SQL = """
+SELECT o.observation_id AS observation_id,
+       o.instance_id AS instance_id,
+       o.through_event_id AS through_event_id,
+       o.amount AS amount,
+       o.currency AS currency,
+       o.evidence AS evidence
+FROM position_instances AS i
+JOIN position_capital_observations AS o
+  ON o.observation_id = (
+    SELECT observation_id
+    FROM position_capital_observations
+    WHERE instance_id = i.instance_id
+      AND status = 'VALID'
+      AND quality = 'observed'
+      AND amount > 0
+      AND json_type(evidence) = 'object'
+    ORDER BY recorded_at DESC, observation_id DESC
+    LIMIT 1
+  )
+"""
+
+# Three params per root. Stays under SQLite's variable limit and Hrana's
+# statement budget when many open positions share one sync.
+_CORRECTION_ROOT_CHUNK = 80
+
+
+def _exec_correction_root(exec_id: str) -> str:
+    root, separator, _suffix = exec_id.rpartition(".")
+    return root if separator else exec_id
+
+
+def _correction_counts_for_roots(
+    target: Any,
+    pairs: Sequence[tuple[str, str]],
+) -> dict[tuple[str, str], int]:
+    """Count facts whose correction root is one of ``pairs``.
+
+    The range is ``exec_id = root`` or ``root || '.' <= exec_id < root || '/'``
+    so the primary key ``(account_id, exec_id)`` can seek. ``/`` is the byte
+    after ``.``. Rows with a longer dotted id are grouped by their own root
+    and do not inflate the requested count.
+    """
+    unique = list(dict.fromkeys(pair for pair in pairs if pair[0] and pair[1]))
+    counts: dict[tuple[str, str], int] = {}
+    for start in range(0, len(unique), _CORRECTION_ROOT_CHUNK):
+        chunk = unique[start:start + _CORRECTION_ROOT_CHUNK]
+        clauses: list[str] = []
+        params: list[str] = []
+        for account_id, root in chunk:
+            clauses.append(
+                "(account_id = ? AND ("
+                "exec_id = ? OR (exec_id >= ? AND exec_id < ?)"
+                "))"
+            )
+            params.extend((account_id, root, root + ".", root + "/"))
+        sql = (
+            "SELECT account_id, exec_id FROM position_execution_facts WHERE "
+            + " OR ".join(clauses)
+        )
+        for row in target.execute(sql, tuple(params)).fetchall():
+            account_id = str(_cell(row, 0, "account_id") or "")
+            exec_id = str(_cell(row, 1, "exec_id") or "")
+            key = (account_id, _exec_correction_root(exec_id))
+            counts[key] = counts.get(key, 0) + 1
+    return counts
+
+
 def read_active_position_return_capital(db: Optional[Any] = None) -> list[dict[str, Any]]:
     """Read active v2 bases whose observation covers the latest event.
 
     Missing migrations, closed episodes, stale observations, and malformed
-    evidence all fail closed by returning no basis for that instance.
+    evidence all fail closed by returning no basis for that instance. History
+    stays in Turso: one latest event and one latest observation per instance,
+    and execution facts only for those observations' correction roots.
     """
     try:
         target = _db(db)
-        instance_rows = target.execute(
-            """
-            SELECT instance_id, account_id
-            FROM position_instances
-            """
-        ).fetchall()
-        event_rows = target.execute(
-            """
-            SELECT event_id, instance_id, effective_at, after_legs
-            FROM position_instance_events
-            ORDER BY effective_at ASC, event_id ASC
-            """
-        ).fetchall()
-        observation_rows = target.execute(
-            """
-            SELECT observation_id, instance_id, through_event_id, amount,
-                   currency, evidence, recorded_at
-            FROM position_capital_observations
-            WHERE status = 'VALID' AND quality = 'observed' AND amount > 0
-            ORDER BY recorded_at ASC, observation_id ASC
-            """
-        ).fetchall()
-        execution_rows = target.execute(
-            "SELECT account_id, exec_id FROM position_execution_facts"
-        ).fetchall()
+        event_rows = target.execute(LATEST_POSITION_EVENT_SQL).fetchall()
+        observation_rows = target.execute(LATEST_POSITION_OBSERVATION_SQL).fetchall()
     except Exception:  # noqa: BLE001 — table may not exist pre-migration
         return []
 
-    accounts = {
-        str(_cell(row, 0, "instance_id")): str(_cell(row, 1, "account_id") or "")
-        for row in instance_rows or []
-    }
     latest_events: dict[str, dict[str, Any]] = {}
     for row in event_rows or []:
         instance_id = str(_cell(row, 1, "instance_id") or "")
@@ -190,6 +274,7 @@ def read_active_position_return_capital(db: Optional[Any] = None) -> list[dict[s
             "event_id": str(_cell(row, 0, "event_id") or ""),
             "effective_at": str(_cell(row, 2, "effective_at") or ""),
             "legs": legs if isinstance(legs, dict) else {},
+            "account_id": str(_cell(row, 4, "account_id") or ""),
         }
 
     latest_observations: dict[str, dict[str, Any]] = {}
@@ -210,14 +295,21 @@ def read_active_position_return_capital(db: Optional[Any] = None) -> list[dict[s
             "evidence": evidence,
         }
 
-    correction_counts: dict[tuple[str, str], int] = {}
-    for row in execution_rows or []:
-        account_id = str(_cell(row, 0, "account_id") or "")
-        exec_id = str(_cell(row, 1, "exec_id") or "")
-        root, separator, _suffix = exec_id.rpartition(".")
-        correction_root = root if separator else exec_id
-        key = (account_id, correction_root)
-        correction_counts[key] = correction_counts.get(key, 0) + 1
+    roots: list[tuple[str, str]] = []
+    for instance_id, event in latest_events.items():
+        if not event["legs"]:
+            continue
+        observation = latest_observations.get(instance_id)
+        if not observation or observation["through_event_id"] != event["event_id"]:
+            continue
+        account_id = event["account_id"]
+        for exec_id in observation["evidence"].get("exec_ids", []):
+            if isinstance(exec_id, str) and exec_id:
+                roots.append((account_id, _exec_correction_root(exec_id)))
+    try:
+        correction_counts = _correction_counts_for_roots(target, roots)
+    except Exception:  # noqa: BLE001 — facts table may not exist pre-migration
+        return []
 
     try:
         from ..position_return_capital import build_return_capital_payload
@@ -232,21 +324,18 @@ def read_active_position_return_capital(db: Optional[Any] = None) -> list[dict[s
         if not observation or observation["through_event_id"] != event["event_id"]:
             continue
         evidence = observation["evidence"]
-        account_id = accounts.get(instance_id) or ""
+        account_id = event["account_id"]
         if any(
-            correction_counts.get(
-                (account_id, exec_id.rpartition(".")[0] if "." in exec_id else exec_id),
-                0,
-            ) > 1
+            correction_counts.get((account_id, _exec_correction_root(exec_id)), 0) > 1
             for exec_id in evidence.get("exec_ids", [])
-            if isinstance(exec_id, str)
+            if isinstance(exec_id, str) and exec_id
         ):
             continue
         payload = build_return_capital_payload(
             amount=observation["amount"],
             instance={
                 "instance_id": instance_id,
-                "account_id": accounts.get(instance_id),
+                "account_id": account_id,
                 "legs": event["legs"],
             },
             observation={
@@ -259,7 +348,7 @@ def read_active_position_return_capital(db: Optional[Any] = None) -> list[dict[s
             continue
         result.append({
             "instance_id": instance_id,
-            "account_id": accounts.get(instance_id),
+            "account_id": account_id,
             "legs": event["legs"],
             "payload": payload,
         })
@@ -338,6 +427,19 @@ def read_next_journal_numeric_id(db: Optional[Any] = None) -> int:
         return 1
 
 
+def _contract_object(raw: Any) -> dict[str, Any]:
+    """json_extract returns a nested object as text. Callers expect a dict."""
+    if isinstance(raw, dict):
+        return raw
+    if not isinstance(raw, str) or not raw:
+        return {}
+    try:
+        parsed = json.loads(raw)
+    except json.JSONDecodeError:
+        return {}
+    return parsed if isinstance(parsed, dict) else {}
+
+
 def read_journal_entry_date_maps(
     db: Optional[Any] = None,
 ) -> tuple[dict[str, str], dict[str, str]]:
@@ -348,18 +450,30 @@ def read_journal_entry_date_maps(
     `contract_dates` is keyed by `TICKER|YYYY-MM-DD|R|strike` and keeps the
     earliest matching fill date, preserving the existing per-contract entry-date
     invariant for multi-leg options.
+
+    The SELECT extracts those fields on the server. Portfolio sync calls this
+    every minute of the extended session, and the unused payload (notes, costs,
+    IB identity) must not cross Hrana.
     """
-    rows = _db(db).execute(
-        f"SELECT payload, filled_at FROM journal ORDER BY {JOURNAL_EFFECTIVE_ORDER_SQL}"
-    ).fetchall()
+    rows = _db(db).execute(JOURNAL_ENTRY_DATE_SQL).fetchall()
     structure_dates: dict[str, str] = {}
     contract_dates: dict[str, str] = {}
 
     for row in rows:
-        payload = _json_payload(_cell(row, 0, "payload"))
-        if payload is None:
-            continue
-        filled_at = _cell(row, 1, "filled_at")
+        payload = {
+            "ticker": _cell(row, 0),
+            "symbol": _cell(row, 1),
+            "date": _cell(row, 2),
+            "filled_at": _cell(row, 3),
+            "time": _cell(row, 4),
+            "structure": _cell(row, 5),
+            "right": _cell(row, 6),
+            "expiry": _cell(row, 7),
+            "expiration": _cell(row, 8),
+            "strike": _cell(row, 9),
+            "contract": _contract_object(_cell(row, 10)),
+        }
+        filled_at = _cell(row, 11, "filled_at")
         raw_ticker = str(payload.get("ticker") or payload.get("symbol") or "").strip().upper()
         ticker = _underlying_ticker(raw_ticker)
         date = (
