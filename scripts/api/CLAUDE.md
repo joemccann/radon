@@ -97,6 +97,13 @@ missing, empty, or error rows still go live.
 UW `get_short_data` fee overlay (PERF-024). Merge after both complete;
 source priority stays IB then UW.
 
+`GET /options/expirations` and `GET /options/chain` share one
+`OptionSecdefCache` snapshot per underlying for 60 seconds
+(`scripts/api/option_secdef.py`). A later read drops every snapshot whose
+TTL has elapsed, so a symbol viewed once does not pin its strike book for
+the life of the worker (PERF-082). Failures are not stored. The TTL is not
+extended.
+
 `GET /index-options/chain` serves `data/index_options_chain_{SYMBOL}_{YYYYMMDD}.json`
 when `as_of_date` is the current ET day and the file carries contracts, and
 only then spawns `ib_chain.py`. Listed index-option books do not change
