@@ -3,6 +3,8 @@
 Expirations and every strike list on a chain page are slices of the same
 reqSecDefOptParams result. A short TTL covers that page, including the
 staggered expiry prefetch, without pinning a subprocess slot per expiry.
+An expired snapshot is dropped on the next read so a symbol viewed once
+does not pin its strike book for the life of the process (PERF-082).
 """
 
 from __future__ import annotations
@@ -36,6 +38,7 @@ class OptionSecdefCache:
 
     async def get(self, symbol: str, loader: Loader) -> dict:
         key = symbol.upper()
+        self._drop_expired()
         fresh = self._fresh(key)
         if fresh is not None:
             return fresh
@@ -44,6 +47,17 @@ class OptionSecdefCache:
             task = asyncio.create_task(self._load(key, loader))
             self._inflight[key] = task
         return await asyncio.shield(task)
+
+    def _drop_expired(self) -> None:
+        """Drop rows `_fresh` already refuses. The next read is the sweep."""
+        now = self._clock()
+        expired = [
+            stored_key
+            for stored_key, (stored_at, _payload) in self._stored.items()
+            if now - stored_at >= self.ttl_s
+        ]
+        for stored_key in expired:
+            self._stored.pop(stored_key, None)
 
     def _fresh(self, key: str) -> dict | None:
         row = self._stored.get(key)

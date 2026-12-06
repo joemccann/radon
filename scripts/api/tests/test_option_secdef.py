@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import sys
 from pathlib import Path
 from unittest.mock import patch
@@ -79,6 +80,66 @@ def test_a_failed_load_is_not_cached():
         loaded = await once()
         assert loaded["symbol"] == "VIX"
         assert calls == 2
+
+    asyncio.run(run())
+
+
+def _strike_book(symbol: str) -> dict:
+    """Index-sized book: one expiry, 180 strikes. Compact JSON is the byte counter."""
+    return {
+        "symbol": symbol,
+        "expirations": ["20261218"],
+        "by_expiry": {
+            "20261218": {
+                "exchange": "CBOE",
+                "multiplier": "100",
+                "strikes": [float(i) for i in range(180)],
+            },
+        },
+    }
+
+
+def _expired_snapshot_bytes(cache: OptionSecdefCache, now: float) -> tuple[int, int]:
+    expired = [
+        payload
+        for _key, (stored_at, payload) in cache._stored.items()
+        if now - stored_at >= cache.ttl_s
+    ]
+    nbytes = sum(len(json.dumps(payload, separators=(",", ":"))) for payload in expired)
+    return len(expired), nbytes
+
+
+def test_expired_strike_books_are_dropped_on_the_next_read():
+    """PERF-082: a later read must release strike books whose TTL has elapsed.
+
+    The API process does not restart between deploys. `_fresh` already
+    refuses an expired row, but the row stayed in `_stored` for the process
+    lifetime. One subsequent get must drop every expired book and keep a
+    snapshot that is still inside the TTL.
+    """
+    now = {"t": 0.0}
+    calls = []
+
+    async def loader(symbol: str) -> dict:
+        calls.append(symbol)
+        return _strike_book(symbol)
+
+    async def run():
+        cache = OptionSecdefCache(ttl_s=60, clock=lambda: now["t"])
+        for i in range(8):
+            await cache.get(f"OLD{i}", loader)
+        now["t"] = 30.0
+        await cache.get("WARM", loader)
+        now["t"] = 60.0
+        await cache.get("FRESH", loader)
+        expired_count, expired_bytes = _expired_snapshot_bytes(cache, now["t"])
+        assert expired_count == 0, (
+            f"retained {expired_count} expired snapshots ({expired_bytes} compact bytes)"
+        )
+        assert expired_bytes == 0
+        assert set(cache._stored) == {"WARM", "FRESH"}
+        assert calls.count("WARM") == 1
+        assert calls.count("FRESH") == 1
 
     asyncio.run(run())
 
