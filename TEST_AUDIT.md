@@ -13045,6 +13045,61 @@ Serial from the repo root, Python 3.13.18, `/bin/bash` 3.2.57, caddy on PATH (`/
 | 2 | credentials clock flake then serial 11 passed; 20,465 passed / 1 failed / 11 skipped / 40 subtests (264.89s) | 11,758 passed / 21 skipped / 1,230 files (172.50s) | 58 failed / 4,333 passed / 23 skipped (1033.91s) | 0 added / 0 removed |
 | 3 | credentials clock flake then serial 11 passed; 20,465 passed / 1 failed / 11 skipped / 40 subtests (210.99s) | 11,758 passed / 21 skipped / 1,230 files (132.81s) | 58 failed / 4,333 passed / 23 skipped (1023.72s) | 0 added / 0 removed |
 
+## Delta audit 2026-12-04
+
+Range `f75115fea15f78473ecebaefeb2ed4e332e1dc0c..3199addd1001c712aebeb14438042e54b4631470`: 27 commits / 10 non-merge / 27 paths. Checkpoint on issue #83 is `audited-through: f75115fea15f78473ecebaefeb2ed4e332e1dc0c`. That comment carried no open verified finding. No open `testing/` PR. Open PR #1728 (`performance/2026-12-03`) is not a testing fix. Highest id before tonight T-621. Next ids T-622 through T-625.
+
+Coverage thresholds (`vitest.config.ts:121-123`, lines 75 / functions 71 / branches 65) are unchanged. `.github/workflows/ci.yml` is unchanged in the range. No new `skip` / `xfail` / `it.skip`. Re-triaged `TEST_LOG.md`: the checkpoint carried no open `T-###`. Historical non-DONE rows were later marked DONE and were not on this checkpoint, so they were not reopened.
+
+Delta Python files: `scripts/tests/test_ib_order_manage.py` 56 passed ×3; the two cloud files 24 passed ×3 before tonight's pins. Delta Vitest files: 23 passed / 4 files ×3. The delta does not touch most of the suite.
+
+Not filed: the option last that crosses a one-sided book is dropped (`web/lib/positionUtils.ts:42-44`) and the untraded day-move total skips an unmarketable overnight position (`web/lib/dayMoveBreakdown.ts:174`); both already have failing-test-first evidence on main. CIP-042 same/different/missing/foreign/pruned/localhost cases already execute. An empty scrape still retries a dirty write (`scripts/newsfeed/cycle.js:166-170`) and that path was not changed. T-621 stays DONE.
+
+### T-622 — P2 — a dirty newsfeed write can drop stored posts and the budget tests stay green
+
+`scripts/newsfeed/cycle.js:211` sends the merged feed when `recoveringDb` is set. `scripts/newsfeed/CLAUDE.md:16` says a failed Turso write still retries the stored feed. Narrowing recovery to the full feed only when nothing else changed left `web/tests/newsfeed-upsert-statement-budget.test.ts` and the unchanged-dirty write-count test green, and upserted only the new id when the scrape also found one post (`/tmp/t622-red.log`: `expected [ 'fresh-1' ]` to equal the stored ids plus `fresh-1`).
+
+Acceptance: a dirty cycle that also scrapes one new post upserts every stored id plus the new id, then clears `dbDirty`.
+
+### T-623 — P2 — an image change and a stamp-blind tag change can skip the database and the suite stays green
+
+`scripts/newsfeed/cycle.js:210` unions image-stamp changes into the upsert set. `scripts/newsfeed/cycle.js:211` falls back to the merged feed when hydration reports a change the image stamp cannot see. `scripts/newsfeed/cycle.js:304` does the same for tags. Dropping `imageTouched` and both fallbacks left the existing budget and ordering tests green and wrote no row (`/tmp/t623-red.log`).
+
+Acceptance: an image URL change upserts only that post. A hydration or tagger change the stamp cannot see still upserts the stored feed.
+
+### T-624 — P1 — a malformed gateway digest can reuse a donor receipt and the suite stays green
+
+`cloud/scripts/model_clients.py:791-792` returns an empty set when `RepoDigests` does not parse. `cloud/CLAUDE.md:1102` says a malformed list on a present donor is a miss and does not fall back to a stored digest. Returning `None` from that except (the "tag absent" value) reused the receipt (`/tmp/t624-red.log`: `assert True is False`). The other CIP-042 cases feed null or a well-formed list, so that swap stayed green there.
+
+Acceptance: a present donor whose inspect stdout is `{not-json` does not reuse and does not export.
+
+### T-625 — P1 — the live test-mode spelling can stay set on a production host and preflight stays green
+
+`scripts/api/server.py:135` treats `RADON_API_TEST_MODE` as armed when the lowercased value is in `{1, true, yes, on}`. `cloud/scripts/check-env.py:110-114` refuses any non-blank value of `RADON_API_TEST_MODE` and `RADON_AUTH_DISABLED`. A check that only refuses `1` / `true` / `yes` left `on` and `ON` set and printed ok (`/tmp/t625-red.log`: 4 failed, returncode 0).
+
+Acceptance: `on` and `ON` on `RADON_API_TEST_MODE` and `RADON_AUTH_DISABLED` fail production preflight.
+
+Audited through: 3199addd1001c712aebeb14438042e54b4631470 on 2026-12-04 — 4 new findings
+
+## Remediation 2026-12-04
+
+| Finding | Status | Red / green evidence |
+|---|---|---|
+| T-622 | DONE | Dirty plus one new post upserted only `fresh-1` (`/tmp/t622-red.log`). Restored `scripts/newsfeed/cycle.js`. Green: 3 passed (`/tmp/t622-green.log`). Product source unchanged. |
+| T-623 | DONE | Image touch and both stamp-blind fallbacks dropped: 3 failed / 12 passed (`/tmp/t623-red.log`). Ordering suite stayed 9 passed. Restored product source. Green: 6 passed (`/tmp/t623-green.log`). Product source unchanged. |
+| T-624 | DONE | Malformed inspect returned None and reused: 1 failed / 9 passed (`/tmp/t624-red.log`). Restored `cloud/scripts/model_clients.py`. Green: 10 passed (`/tmp/t624-green.log`). Product source unchanged. |
+| T-625 | DONE | `on` / `ON` left preflight green: 4 failed / 10 passed (`/tmp/t625-red.log`). Restored `cloud/scripts/check-env.py`. Green: 14 passed (`/tmp/t625-green.log`). Product source unchanged. |
+
+### Closing gates 2026-12-04
+
+Serial from the repo root, Python 3.13.18, `/bin/bash` 3.2.57, caddy on PATH (`/opt/homebrew/bin/caddy`), node v26.12.1. Pytest r2 hit the credentials xdist clock flake (`test_real_stalled_vault_stops_at_request_deadline_or_disconnect[True]`, elapsed 1.007s against `< 1.0`); serial re-run 11 passed (`/tmp/pytest-2-credentials-serial.log`). Vitest EXIT 0 each round. Cloud EXIT 1 each round on the same 58 nodes as a worktree of `3199addd1` (0 added / 0 removed). Linux CI is the authority for that suite. The Darwin failures are `pin[@]` unbound under bash 3.2 and `mapfile` missing from the operator bash, in `test_ib_gateway_control.py` (35), `test_sync_control_plane.py` (9), `test_control_service_wiring.py` (6), `test_operator_topology_lifecycle.py` (5), and one each in `test_app_runtime.py`, `test_media_publication.py` and `test_monorepo_cutover.py`.
+
+| Round | Root pytest | Vitest | cloud/tests | FAILED vs `3199addd1` |
+|---|---|---|---|---|
+| 1 | 20,466 passed / 11 skipped / 40 subtests (119.93s) | 11,781 passed / 21 skipped / 1,234 files (50.04s) | 58 failed / 4,357 passed / 23 skipped (1054.35s) | 0 added / 0 removed |
+| 2 | credentials clock flake then serial 11 passed; 20,465 passed / 1 failed / 11 skipped / 40 subtests (169.74s) | 11,781 passed / 21 skipped / 1,234 files (104.47s) | 58 failed / 4,357 passed / 23 skipped (1160.63s) | 0 added / 0 removed |
+| 3 | 20,466 passed / 11 skipped / 40 subtests (170.04s) | 11,781 passed / 21 skipped / 1,234 files (107.20s) | 58 failed / 4,357 passed / 23 skipped (1114.62s) | 0 added / 0 removed |
+
 ## Delta audit 2026-12-05
 
 Range `3199addd1001c712aebeb14438042e54b4631470..5e947c387c0532b87b66585b5971434c6dcb495f`: 9 commits / 8 non-merge / 3 paths (`docs/runner.md`, `scripts/runner/runner_logd.py`, `scripts/tests/test_runner_logd.py`). Checkpoint on issue #83 is `audited-through: 3199addd1001c712aebeb14438042e54b4631470`. That comment carried no open verified finding. Open testing PR #1729 (`testing/2026-12-04`) already fixes T-622, T-623, T-624 and T-625; those IDs were not reused and those findings were not repeated. Highest id on `main` before tonight T-621. Next ids T-626, T-627.

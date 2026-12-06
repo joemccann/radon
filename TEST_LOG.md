@@ -1527,6 +1527,15 @@ Per-finding pre-commit focused gates passed 133 (T-538), 361 (T-540), 8 (T-541) 
 |---|---|---|
 | T-621 | DONE | Ignoring `new_quantity`: 2 failed / 7 passed (`100.0 == 40`, covered 40 placed 60, `/tmp/t621-red.log`). Zero-quantity guard removed: 1 failed / 1 passed, placed `0.0` (`/tmp/t621-red-qty.log`). Restored product source. Green 9 passed (`/tmp/t621-green.log`); file 56 passed (`/tmp/t621-focused.log`). Product source unchanged. Closing rounds: pytest r1 20,466 passed / 11 skipped; r2/r3 credentials xdist flake then serial 11 passed. Vitest 11,758 passed / 21 skipped / 1,230 files each round. Cloud 58 failed / 4,333 passed / 23 skipped each round, 0 added / 0 removed against `f75115fea`. |
 
+## 2026-12-04
+
+| ID | Status | Evidence |
+|---|---|---|
+| T-622 | DONE | Dirty plus one new post upserted only `fresh-1` (`/tmp/t622-red.log`). Restored `scripts/newsfeed/cycle.js`. Green 3 passed (`/tmp/t622-green.log`). Product source unchanged. Closing rounds: pytest r1 20,466 passed / 11 skipped; r2 credentials xdist flake then serial 11 passed; r3 20,466 passed / 11 skipped. Vitest 11,781 passed / 21 skipped / 1,234 files each round. Cloud 58 failed / 4,357 passed / 23 skipped each round, 0 added / 0 removed against `3199addd1`. |
+| T-623 | DONE | Image touch and both stamp-blind fallbacks dropped: 3 failed / 12 passed (`/tmp/t623-red.log`). Ordering suite stayed 9 passed. Restored product source. Green 6 passed (`/tmp/t623-green.log`). Product source unchanged. Closing rounds: same as T-622. |
+| T-624 | DONE | Malformed inspect returned None and reused: 1 failed / 9 passed (`/tmp/t624-red.log`). Restored `cloud/scripts/model_clients.py`. Green 10 passed (`/tmp/t624-green.log`). Product source unchanged. Closing rounds: same as T-622. |
+| T-625 | DONE | `on` / `ON` left preflight green: 4 failed / 10 passed (`/tmp/t625-red.log`). Restored `cloud/scripts/check-env.py`. Green 14 passed (`/tmp/t625-green.log`). Product source unchanged. Closing rounds: same as T-622. |
+
 ## 2026-12-05
 
 | ID | Status | Evidence |

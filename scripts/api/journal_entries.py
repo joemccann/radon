@@ -36,21 +36,26 @@ _REDACTIONS: tuple[tuple[re.Pattern, str], ...] = (
     (re.compile(r"\bsk-[A-Za-z0-9_-]{16,}"), "sk-[REDACTED]"),
     # JWTs of any length (a short one slips under the long-token rules).
     (re.compile(r"\beyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}(?:\.[A-Za-z0-9_-]*)?"), "[REDACTED]"),
-    # scheme://user:password@host
-    (re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://[^/\s:@]+:)[^/\s@]+@"), r"\1[REDACTED]@"),
+    # scheme://user:password@host (scheme bounded so a long token is not
+    # rescanned from every word boundary)
+    (re.compile(r"(?i)\b([a-z][a-z0-9+.-]{0,63}://[^/\s:@]+:)[^/\s@]+@"), r"\1[REDACTED]@"),
     (
         re.compile(r'(?i)("[A-Za-z0-9_.-]*' + _SECRET_NAME + r'[A-Za-z0-9_]*"\s*:\s*")([^"]*)(")'),
         r"\1[REDACTED]\3",
     ),
     # `password: x`, `x-api-key: x`, `'api_key': 'x'` (headers, dict reprs).
     # The name must END in the secret word, so `KeyError: '...'` survives.
+    # Both keyed forms start only at a token start (or at a quote) so a long
+    # unbroken token is scanned once, not once per offset (quadratic on a
+    # 4 KiB line).
     (
-        re.compile(r"""(?i)((?<![A-Za-z0-9])['"]?[A-Za-z0-9_.-]*""" + _SECRET_NAME
-                   + r"""['"]?\s*:\s*['"]?)([^\s'",;&}]+)"""),
+        re.compile(r"""(?i)((?:(?<![A-Za-z0-9_.-])['"]?|(?<![A-Za-z0-9])['"])[A-Za-z0-9_.-]*"""
+                   + _SECRET_NAME + r"""['"]?\s*:\s*['"]?)([^\s'",;&}]+)"""),
         r"\1[REDACTED]",
     ),
     (
-        re.compile(r"(?i)([A-Za-z0-9_.-]*" + _SECRET_NAME + r"[A-Za-z0-9_]*=)([^\s&;,\"']+)"),
+        re.compile(r"(?i)((?<![A-Za-z0-9_.-])[A-Za-z0-9_.-]*" + _SECRET_NAME
+                   + r"[A-Za-z0-9_]*=)([^\s&;,\"']+)"),
         r"\1[REDACTED]",
     ),
     # 41+ hex chars: keys and digests. A 40-char git SHA and a 32-char page id

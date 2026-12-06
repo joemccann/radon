@@ -459,6 +459,17 @@ line here whenever you ship a security fix.**
   template literals included.
   (`scripts/tests/test_credential_redaction_value_tokenizer.py`)
 
+- **A redaction regex over attacker-shaped text starts each token once.** The
+  journal redaction in `scripts/api/journal_entries.py` runs over every log
+  line an anonymous request can plant. A keyed pattern whose prefix class is
+  wider than its lookbehind (or has none) restarts at every offset of a long
+  unbroken token and is quadratic in the line; a 4 KiB line cost seconds in
+  the operator log view. Every pattern that begins with an open-ended
+  character class anchors on a lookbehind that excludes that same class, or
+  bounds the class, and the regression times each adversarial token shape
+  at the redaction window.
+  (`scripts/tests/test_control_service.py::TestRedaction`)
+
 - **The diagnostic capture redacts env files fail closed.** systemd
   `EnvironmentFile`, python-dotenv and Next.js dotenv each have their own
   quoting, escape, separator and continuation grammar; mirroring them in
@@ -541,7 +552,12 @@ line here whenever you ship a security fix.**
   Tests: `scripts/tests/test_security_report_redaction.py`.
   The canonical scrubber `scripts/credential_redaction.py` and the public
   issue/PR sanitizer also redact multi-line private-key blocks, including a
-  block cut off before its END line, and both cover cookie headers,
+  block cut off before its END line. A block closes only at the END marker
+  that carries its own label, the rule the streaming log scrubber applies: an
+  END line with another label is body text, so the lines after it stay inside
+  the redaction. Both drop NUL bytes before matching, as the streaming scrubber
+  does, so a marker or key split by a NUL is still the same shape to the
+  redactor and the detector. Both cover cookie headers,
   session/CSRF keys and U, DU and F IB account ids. Cookie coverage is not just
   the raw `Set-Cookie: ...` header line: `cookie` is a credential key name in
   its own right, so a serialized header (`{"Cookie": "..."}`, a dict dump, an

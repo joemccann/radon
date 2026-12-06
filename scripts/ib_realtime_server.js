@@ -694,13 +694,27 @@ loadCloseCache();
  */
 const optionSessionCache = new Map();
 
+// One formatter, and one Eastern date per UTC minute. Midnight Eastern is a
+// UTC minute boundary in both standard and daylight time, so a minute never
+// holds two Eastern dates. Quote timestamps are not derived from this cache.
+let etDateFormat = null;
+let etDateMinute = Number.NaN;
+let etDateValue = "";
+
 function etDateString(date = new Date()) {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "America/New_York",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(date);
+  const minute = Math.floor(date.getTime() / 60_000);
+  if (minute === etDateMinute) return etDateValue;
+  if (etDateFormat === null) {
+    etDateFormat = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "America/New_York",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    });
+  }
+  etDateValue = etDateFormat.format(date);
+  etDateMinute = minute;
+  return etDateValue;
 }
 
 function positiveSessionPrice(value) {
