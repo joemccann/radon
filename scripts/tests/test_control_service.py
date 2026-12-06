@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -563,6 +564,26 @@ class TestRedaction:
     def test_parsed_entries_are_redacted(self):
         entries, _ = serve.parse_journal_json(_jline(1_000_000, "auth Bearer abcdefghijklmnop"), limit=300)
         assert "abcdefghijklmnop" not in entries[0]["message"]
+
+    @pytest.mark.parametrize("unit", ["x", "a-", "a.b_", "a.", "-a", "a+", "a_", "a/", "'a", '"a', "a:", "a="])
+    def test_long_single_token_redacts_in_linear_time(self, unit):
+        # A journal line that is one long token (no secret in it) must be
+        # scanned once, not once per offset: the operator log view runs this
+        # over every line an anonymous request can plant.
+        width = serve.journal_entries._REDACT_WINDOW_CHARS
+        text = (unit * width)[:width]
+        started = time.perf_counter()
+        assert serve.redact_secrets(text) == text
+        assert time.perf_counter() - started < 0.25
+
+    @pytest.mark.parametrize("text,secret", [
+        ("--client-secret=" + _FAKE_A, _FAKE_A),
+        ("cfg.api_key=" + _FAKE_B, _FAKE_B),
+        ("x&access_key=" + _FAKE_C, _FAKE_C),
+    ], ids=["dashed", "dotted", "query"])
+    def test_keyed_values_inside_a_token_still_redact(self, text, secret):
+        out = serve.redact_secrets(text)
+        assert secret not in out and "[REDACTED]" in out
 
 
 def _short_socket_dir() -> str:

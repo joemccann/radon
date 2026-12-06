@@ -702,3 +702,35 @@ def test_a_json_serialized_inside_a_string_is_redacted_and_detected():
         out = scrub_credential_text(text)
         assert "NOTREALOPAQUE9ABCDEF" not in out, out
         assert find_secret_assignments(text), text
+
+
+def test_private_key_block_closes_only_at_its_own_end_label():
+    """A key block ends at the END marker carrying ITS label (the streaming
+    scrubber's rule since #1731). An END line with another label is body text,
+    so the lines after it are still the key and never reach the output."""
+    from credential_redaction import find_credential_shapes
+
+    block = _pem_block("OPENSSH PRIVATE KEY")
+    opener, rest = block.split("\n", 1)
+    body, closer = rest.rsplit("\n", 1)
+    foreign_closer = _pem_block("PRIVATE KEY").rsplit("\n", 1)[1]
+    text = f"before\n{opener}\n{body}\n{foreign_closer}\n{body}\n{closer}\nafter"
+    scrubbed = scrub_credential_text(text)
+    assert "NOTREAL" not in scrubbed and "END PRIVATE" not in scrubbed, scrubbed
+    assert scrubbed == "before\n[redacted-private-key]\nafter"
+    assert find_credential_shapes(text) == ["[redacted-private-key]"]
+
+
+def test_private_key_block_with_nul_in_its_markers_is_redacted():
+    """NUL bytes inside a marker are dropped before matching, as the streaming
+    scrubber does, so a split `BE\\x00GIN` still opens a block."""
+    from credential_redaction import find_credential_shapes
+
+    block = _pem_block("RSA PRIVATE KEY")
+    split = block.replace("-----BEGIN", "-----BE\x00GIN").replace("PRIVATE KEY-----", "PRIVATE\x00 KEY-----")
+    text = f"before\n{split}\nafter"
+    scrubbed = scrub_credential_text(text)
+    assert "NOTREAL" not in scrubbed and "\x00" not in scrubbed, scrubbed
+    assert scrubbed == "before\n[redacted-private-key]\nafter"
+    assert find_credential_shapes(text) == ["[redacted-private-key]"]
+    assert scrub_credential_text({"k": [split]}) == {"k": ["[redacted-private-key]"]}

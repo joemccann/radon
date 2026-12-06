@@ -68,8 +68,11 @@ class TestExecutionSeamProductionInterlock:
         result = _run_check_env(tmp_path, _valid_assignments())
         assert result.returncode == 0, result.stdout + result.stderr
 
+    # T-625: server.py treats RADON_API_TEST_MODE "on" / "ON" as armed.
+    # A check that only refuses the original 1/true/yes list stays green
+    # and leaves that spelling set on a production host.
     @pytest.mark.parametrize("key", SEAM_KEYS)
-    @pytest.mark.parametrize("value", ["1", "true", "yes"])
+    @pytest.mark.parametrize("value", ["1", "true", "yes", "on", "ON"])
     def test_armed_seam_fails_production_preflight(
         self, tmp_path: Path, key: str, value: str
     ) -> None:
