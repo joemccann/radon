@@ -195,6 +195,10 @@ The relay prunes expired contract closes at startup and on the first cache
 access/write of each Eastern day, then persists the reduced cache. Today's
 expiry remains available through the session. Late ticks cannot resurrect
 expired keys; expiry comparison uses Eastern dates, not the host timezone.
+The Eastern date for that comparison is formatted once per UTC minute.
+Midnight Eastern is a UTC minute boundary in both standard and daylight time,
+so the cached date cannot span two sessions. Quote timestamps are not taken
+from this cache.
 
 ## Final broker halt admission (REL-304 / R-723)
 

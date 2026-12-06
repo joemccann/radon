@@ -169,6 +169,20 @@ def test_localhost_prefixed_donor_digest_still_matches(tmp_path, monkeypatch):
     assert _reuse(api, root, exports) is True
 
 
+def test_malformed_repo_digest_on_a_present_donor_does_not_use_the_receipt(tmp_path, monkeypatch):
+    """T-624: a present donor with a malformed RepoDigests list is a miss.
+
+    The except branch must return an empty set, not None. None is "tag
+    absent" and falls back to the stored digest. The other cases in this
+    file feed null or a well-formed list, so that swap stays green.
+    """
+    api, root, exports = _seed(tmp_path, digests=[DIGEST])
+    monkeypatch.setattr(api.subprocess, "run", _engine(donor_raw="{not-json"))
+    monkeypatch.setattr(api, "export_from_image", lambda *args, **kwargs: pytest.fail("export"))
+    assert _reuse(api, root, exports) is False
+    assert not (root / NEW).exists()
+
+
 def test_install_records_inspected_repo_digests(tmp_path):
     api = module()
     root = tmp_path / "clients"

@@ -458,7 +458,9 @@ class LineScrubber:
     fragment without its newline is held until the line completes (flush
     releases it at stop). A key printed one line at a time never shows BEGIN
     and END to the same scrub call: inside a block every line is dropped
-    until its END.
+    until its own END. An unclosed block releases after ``CONTEXT_BYTES``,
+    the same bound as an unclosed quote, so a BEGIN without its END cannot
+    swallow the run log. The body already dropped stays dropped.
     """
 
     # Enough for a block body padded with blank lines. While the context is
@@ -485,6 +487,9 @@ class LineScrubber:
         self.pinned = 1
         self.held = 0
         self.held_bytes = 0
+        # Bytes dropped inside the current key block. An unclosed block
+        # releases at CONTEXT_BYTES so the rest of the run log still streams.
+        self.block_bytes = 0
 
     def feed(self, fragment: str) -> str | None:
         self.pending += fragment
@@ -505,8 +510,16 @@ class LineScrubber:
         if self.in_block is not None:
             end = self.in_block.search(line)
             if end is None:
+                self.block_bytes += len(line) + 1
+                if self.block_bytes < self.CONTEXT_BYTES:
+                    return None
+                # The line that crosses the bound is still body and stays
+                # dropped. The next line is log text again.
+                self.in_block = None
+                self.block_bytes = 0
                 return None
             self.in_block = None
+            self.block_bytes = 0
             # Text after the END marker is log text again. Nothing of the
             # block may stream, so a line that is only the marker is dropped.
             rest = line[end.end() :]
@@ -520,6 +533,7 @@ class LineScrubber:
                 # The marker and anything after it on its line are the block;
                 # the text before it is still a held value when one is open.
                 self.in_block = end
+                self.block_bytes = 0
                 prefix = "" if self.open_quote is not None else line[: begin.start()]
                 return scrub_line(prefix + "[redacted key block]", self.env)
         return self._with_context(line)
