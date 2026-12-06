@@ -891,3 +891,20 @@ def test_follow_tracks_a_value_opened_after_a_key_block_end_marker(logd):
     assert "opaquebody" not in joined
     assert "opaquevalue" not in joined
     assert "next harmless" in joined
+
+
+def test_follow_releases_the_log_after_an_unclosed_key_block_at_the_byte_bound(logd):
+    # A BEGIN without its own END must not swallow the run log for good.
+    # The body that fits in the window stays dropped; the next line after
+    # the byte bound is ordinary log text again. R-751 / REL-340.
+    scrubber = logd.LineScrubber({})
+    token = "M" * 1024
+    unit = len(token) + 1
+    count = (logd.LineScrubber.CONTEXT_BYTES + unit - 1) // unit
+    lines = ["-----BEGIN RSA PRIVATE KEY-----\n"] + [f"{token}\n" for _ in range(count)] + ["next harmless\n"]
+    out = [scrubber.feed(line) for line in lines]
+    joined = "\n".join(line for line in out if line is not None)
+    assert out[0] == "[redacted key block]"
+    assert token not in joined
+    assert "BEGIN" not in joined
+    assert "next harmless" in joined
