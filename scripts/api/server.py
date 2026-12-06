@@ -5099,6 +5099,53 @@ def _index_options_chain_cache_path(symbol_upper: str, expiry: str) -> Path:
     return DATA_DIR / f"index_options_chain_{symbol_upper}_{expiry}.json"
 
 
+# Same cap as the price-history cache. Listed books are one file per
+# symbol and expiry and were never deleted (PERF-083).
+_INDEX_OPTIONS_CHAIN_MAX_FILES = 500
+_INDEX_OPTIONS_CHAIN_PREFIX = "index_options_chain_"
+
+
+def _prune_index_options_chain_files(
+    data_dir: Path, *, max_files: int = _INDEX_OPTIONS_CHAIN_MAX_FILES
+) -> int:
+    """Delete the oldest chain files once the prefix exceeds `max_files`.
+
+    Only `index_options_chain_*.json` in this directory. Other names stay,
+    including a last-good file that a failed live fetch still serves.
+    Called after a successful write, not on a same-day hit, so the ticket
+    poll does not scan the directory (PERF-058).
+    """
+    ranked: list[tuple[float, str, Path]] = []
+    try:
+        entries = list(data_dir.iterdir())
+    except OSError:
+        return 0
+    for path in entries:
+        name = path.name
+        if not (
+            name.startswith(_INDEX_OPTIONS_CHAIN_PREFIX) and name.endswith(".json")
+        ):
+            continue
+        try:
+            if not path.is_file():
+                continue
+            ranked.append((path.stat().st_mtime, name, path))
+        except OSError:
+            continue
+    overflow = len(ranked) - max_files
+    if overflow <= 0:
+        return 0
+    ranked.sort()
+    deleted = 0
+    for _mtime, _name, path in ranked[:overflow]:
+        try:
+            path.unlink()
+            deleted += 1
+        except OSError:
+            continue
+    return deleted
+
+
 def _is_fresh_index_options_cache(
     cached: Optional[dict], *, symbol_upper: str, expiry: str
 ) -> bool:
@@ -5143,7 +5190,8 @@ async def index_options_chain(symbol: str, expiry: str = ""):
     immediately (PERF-058). On a cold/cross-day miss we run the
     subprocess; if that fails we serve the last good cache (flagged
     stale) rather than surfacing a timeout to the order ticket. Only
-    502 when there is no cache at all.
+    502 when there is no cache at all. A successful write keeps the
+    newest 500 chain files (PERF-083).
     """
     from clients.contract_resolver import supports_index_options
 
@@ -5187,6 +5235,7 @@ async def index_options_chain(symbol: str, expiry: str = ""):
             try:
                 from utils.atomic_io import atomic_save
                 atomic_save(str(cache_path), stamped)
+                _prune_index_options_chain_files(cache_path.parent)
             except Exception:
                 pass
         return stamped

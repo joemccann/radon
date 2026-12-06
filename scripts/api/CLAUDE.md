@@ -109,7 +109,9 @@ when `as_of_date` is the current ET day and the file carries contracts, and
 only then spawns `ib_chain.py`. Listed index-option books do not change
 intra-session (PERF-058, same rule as `/futures/chain`). A cross-day or
 empty cache still goes live; a failed live fetch still falls back to the
-last good file flagged `stale`.
+last good file flagged `stale`. A successful live write keeps the newest
+500 `index_options_chain_*.json` files and does not touch any other name
+in `data/` (PERF-083). A same-day hit does not prune.
 
 `scripts/api/subprocess.py` exposes `run_script(name, args, timeout)` and `run_script_raw(...)`:
 
