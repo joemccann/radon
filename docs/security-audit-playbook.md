@@ -459,6 +459,17 @@ line here whenever you ship a security fix.**
   template literals included.
   (`scripts/tests/test_credential_redaction_value_tokenizer.py`)
 
+- **A redaction regex over attacker-shaped text starts each token once.** The
+  journal redaction in `scripts/api/journal_entries.py` runs over every log
+  line an anonymous request can plant. A keyed pattern whose prefix class is
+  wider than its lookbehind (or has none) restarts at every offset of a long
+  unbroken token and is quadratic in the line; a 4 KiB line cost seconds in
+  the operator log view. Every pattern that begins with an open-ended
+  character class anchors on a lookbehind that excludes that same class, or
+  bounds the class, and the regression times each adversarial token shape
+  at the redaction window.
+  (`scripts/tests/test_control_service.py::TestRedaction`)
+
 - **The diagnostic capture redacts env files fail closed.** systemd
   `EnvironmentFile`, python-dotenv and Next.js dotenv each have their own
   quoting, escape, separator and continuation grammar; mirroring them in
