@@ -384,6 +384,40 @@ _TRAILING_SEPARATOR = re.compile(r"(?:[=:]|\+)[ \t]*$")
 _CONCAT = re.compile(r"[ \t]*\+[ \t]*(?=(?:[rRbBuUfF]{1,2}|\$)?[\"'`])")
 
 
+def _literal_after_gap(line: str, index: int) -> int | None:
+    """Index of the next literal after whitespace, block comments, and one ``+``.
+
+    The canonical tokenizer joins ``"" /* note */ + "..."`` and
+    ``"" /* note */ "..."``. A line comment ends the gap. An unclosed block
+    comment has no literal on this line. A quote inside the comment is not
+    the literal.
+    """
+    saw_plus = False
+    while index < len(line):
+        if line[index] in " \t":
+            index += 1
+            continue
+        if line.startswith("/*", index):
+            close = line.find("*/", index + 2)
+            if close < 0:
+                return None
+            index = close + 2
+            continue
+        if line.startswith("//", index):
+            return None
+        if line[index] == "+" and not saw_plus:
+            saw_plus = True
+            index += 1
+            continue
+        prefix = _STRING_PREFIX.match(line, index)
+        if prefix is not None:
+            index = prefix.end()
+        if index < len(line) and line[index] in _QUOTES:
+            return index
+        return None
+    return None
+
+
 def _walk_value(line: str, index: int, in_word: bool) -> tuple[int, str | None]:
     """Walk the value word at ``index``: ``(end, open quote or None)``.
 
@@ -397,13 +431,12 @@ def _walk_value(line: str, index: int, in_word: bool) -> tuple[int, str | None]:
     unquoted = False
     while index < len(line):
         if line[index] in _WORD_END:
-            joined = _CONCAT.match(line, index) if not unquoted else None
-            if joined is None:
+            # A block comment in the gap hides the next literal from a
+            # whitespace-only `+` match, and the body on the next lines streams.
+            nxt = _literal_after_gap(line, index) if not unquoted else None
+            if nxt is None:
                 break
-            index = joined.end()
-            prefix = _STRING_PREFIX.match(line, index)
-            if prefix is not None:
-                index = prefix.end()
+            index = nxt
         char = line[index]
         if char == "\\":
             index += 2
@@ -429,7 +462,8 @@ def _opened_quote(line: str, previous: str = "") -> str | None:
     at the line end wins. A value may chain closed literals and unquoted runs
     before the open quote; a quote inside a word that started unquoted counts
     for a shell assignment (``=``) and for a colon under a credential name
-    (``password: pre"...``), never for prose after any other colon. When
+    (``password: pre"...``), never for prose after any other colon. A block
+    comment in the concatenation gap does not hide the quote after it. When
     ``previous`` ends in a separator, the line may start with that value.
     """
     position = 0

@@ -1535,3 +1535,10 @@ Per-finding pre-commit focused gates passed 133 (T-538), 361 (T-540), 8 (T-541) 
 | T-623 | DONE | Image touch and both stamp-blind fallbacks dropped: 3 failed / 12 passed (`/tmp/t623-red.log`). Ordering suite stayed 9 passed. Restored product source. Green 6 passed (`/tmp/t623-green.log`). Product source unchanged. Closing rounds: same as T-622. |
 | T-624 | DONE | Malformed inspect returned None and reused: 1 failed / 9 passed (`/tmp/t624-red.log`). Restored `cloud/scripts/model_clients.py`. Green 10 passed (`/tmp/t624-green.log`). Product source unchanged. Closing rounds: same as T-622. |
 | T-625 | DONE | `on` / `ON` left preflight green: 4 failed / 10 passed (`/tmp/t625-red.log`). Restored `cloud/scripts/check-env.py`. Green 14 passed (`/tmp/t625-green.log`). Product source unchanged. Closing rounds: same as T-622. |
+
+## 2026-12-05
+
+| ID | Status | Evidence |
+|---|---|---|
+| T-626 | DONE | Block comment in a concatenation gap streamed the secret: 7 failed / 1 passed (`/tmp/t626-red.log`). Gap walk skips the comment. Green 8 passed (`/tmp/t626-green.log`); file 76 passed ×3 and under `-n auto`. Closing rounds: pytest r1/r3 credentials xdist flake then serial 11 passed; r2 also a publisher connection refusal that passed alone. Vitest 11,777 passed / 21 skipped / 1,234 files each round. Cloud 58 failed / 4,352 passed / 23 skipped each round, 0 added / 0 removed against `5e947c387`. |
+| T-627 | DONE | Saturday wall clock rendered `+$9,600` instead of `+$9,597`: 1 failed / 1 passed (`/tmp/vitest-1-serial.log`). Saturday pin of the fixed file fails the same way (`/tmp/t627-pin-red.log`). Pinned Thursday 2026-12-03. Green 2 passed ×3. Product source unchanged. Closing rounds: same as T-626. |

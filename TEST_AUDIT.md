@@ -13099,3 +13099,44 @@ Serial from the repo root, Python 3.13.18, `/bin/bash` 3.2.57, caddy on PATH (`/
 | 1 | 20,466 passed / 11 skipped / 40 subtests (119.93s) | 11,781 passed / 21 skipped / 1,234 files (50.04s) | 58 failed / 4,357 passed / 23 skipped (1054.35s) | 0 added / 0 removed |
 | 2 | credentials clock flake then serial 11 passed; 20,465 passed / 1 failed / 11 skipped / 40 subtests (169.74s) | 11,781 passed / 21 skipped / 1,234 files (104.47s) | 58 failed / 4,357 passed / 23 skipped (1160.63s) | 0 added / 0 removed |
 | 3 | 20,466 passed / 11 skipped / 40 subtests (170.04s) | 11,781 passed / 21 skipped / 1,234 files (107.20s) | 58 failed / 4,357 passed / 23 skipped (1114.62s) | 0 added / 0 removed |
+
+## Delta audit 2026-12-05
+
+Range `3199addd1001c712aebeb14438042e54b4631470..5e947c387c0532b87b66585b5971434c6dcb495f`: 9 commits / 8 non-merge / 3 paths (`docs/runner.md`, `scripts/runner/runner_logd.py`, `scripts/tests/test_runner_logd.py`). Checkpoint on issue #83 is `audited-through: 3199addd1001c712aebeb14438042e54b4631470`. That comment carried no open verified finding. Open testing PR #1729 (`testing/2026-12-04`) already fixes T-622, T-623, T-624 and T-625; those IDs were not reused and those findings were not repeated. Highest id on `main` before tonight T-621. Next ids T-626, T-627.
+
+Coverage thresholds (`vitest.config.ts:121-123`, lines 75 / functions 71 / branches 65) are unchanged. `.github/workflows/ci.yml` is unchanged in the range. No new `skip` / `xfail` / `it.skip`. `scripts/tests/test_runner_logd.py` is collected by the rest shard (`ci.yml:427`, `test_ru*.py`). Re-triaged `TEST_LOG.md`: the checkpoint carried no open `T-###`. The last non-DONE rows for T-488 and T-490 are the 2026-09 operator actions and were not on this checkpoint or the last five nights, so they were not reopened.
+
+The delta does not touch most of the suite. After the fix, `scripts/tests/test_runner_logd.py` was 76 passed ×3 (`/tmp/delta-logd-1.log` through `-3`). The standing full gates are the closing rounds below.
+
+Not filed: a triple-quoted value with an interior quote, a heredoc, a YAML block scalar, and a backslash continuation were held by the follower when the canonical scrubber hides them. A no-space `""/* say "hi" */` shape that the canonical scrubber also leaves in the text is not a follower-only gap.
+
+### T-626 — P1 — a block comment in a concatenation gap streams the rest of the secret
+
+`scripts/credential_redaction.py:385-389` skips a block comment between concatenated literals and keeps the quote after it. Before the fix, `scripts/runner/runner_logd.py` stopped the value walk at the whitespace before that comment, so the quote on the header was not tracked. `scripts/tests/test_runner_logd.py:844` covers a comment-free `+` and stayed green while `token = "" /* note */ + "` streamed `NOTREALOPAQUE9` on the next line (`/tmp/t626-red.log`, 7 failed / 1 passed). The canonical scrubber hides that text.
+
+Acceptance: a credential header whose concatenation gap contains a block comment, and whose quote opens on that line and closes later, does not stream the body. A quote that already closed on the header does not hold the next prose line.
+
+### T-627 — P2 — the traded-option day figure trusts the wall clock
+
+`web/components/PositionTable.tsx:669-675` masks `ib_daily_pnl` when the wall clock is not a US session. `web/tests/untraded-option-day-move-render.test.tsx` asserted `+$9,597` with no pinned date. On Saturday 2026-12-05 the mask dropped the broker figure and the close-based fallback rendered `+$9,600` (`/tmp/vitest-1-serial.log`, 1 failed / 1 passed). The product mask is the contract already pinned by `position-table-day-pnl-non-trading-day.test.tsx`.
+
+Acceptance: the traded case is pinned to Thursday 2026-12-03 and reads `+$9,597`. A Saturday clock on that same assertion fails, so the pin is what holds it.
+
+Audited through: 5e947c387c0532b87b66585b5971434c6dcb495f on 2026-12-05 — 2 new findings
+
+## Remediation 2026-12-05
+
+| Finding | Status | Red / green evidence |
+|---|---|---|
+| T-626 | DONE | Comment gap streamed the body: 7 failed / 1 passed (`/tmp/t626-red.log`). `_literal_after_gap` (`scripts/runner/runner_logd.py:387`) skips the comment the way the canonical tokenizer does. Green: 8 passed (`/tmp/t626-green.log`); file 76 passed ×3 and under `-n auto` (`/tmp/t626-focused.log`). |
+| T-627 | DONE | Saturday clock: 1 failed / 1 passed, `+$9,600` vs `+$9,597` (`/tmp/vitest-1-serial.log`). A Saturday pin of the fixed file fails the same way (`/tmp/t627-pin-red.log`). Pinned `2026-12-03T15:00:00Z`. Green: 2 passed ×3 (`/tmp/t627-green.log`). Product source unchanged. |
+
+### Closing gates 2026-12-05
+
+Serial from the repo root, Python 3.13.18, `/bin/bash` 3.2.57, caddy on PATH (`/opt/homebrew/bin/caddy`), node v26.12.1. Pytest r1, r2 and r3 hit `test_real_stalled_vault_stops_at_request_deadline_or_disconnect[True]` under xdist (elapsed about 1.01s against a 1.0s bound). Serial re-run 11 passed (`/tmp/pytest-1-serial.log`, `/tmp/pytest-3-serial.log`); r2's serial pass of that file came after one more load miss, then the single test passed (`/tmp/pytest-2-cred.log`, 2 passed). R2 also failed `test_an_oversized_or_slow_request_answers_a_rejection_and_the_loop_lives` with `ConnectionRefusedError`; the file passed in the serial re-run. Vitest EXIT 0 each round. Cloud EXIT 1 each round on the same 58 nodes as a worktree of `5e947c387` (0 added / 0 removed). Linux CI is the authority for that suite. The Darwin failures are `pin[@]` unbound under bash 3.2, in `test_ib_gateway_control.py` (35), `test_sync_control_plane.py` (9), `test_control_service_wiring.py` (6), `test_operator_topology_lifecycle.py` (5), and one each in `test_app_runtime.py`, `test_media_publication.py` and `test_monorepo_cutover.py`.
+
+| Round | Root pytest | Vitest | cloud/tests | FAILED vs `5e947c387` |
+|---|---|---|---|---|
+| 1 | credentials clock flake then serial 11 passed; 20,494 passed / 1 failed / 11 skipped / 40 subtests (108.36s) | 11,777 passed / 21 skipped / 1,234 files (49.52s) | 58 failed / 4,352 passed / 23 skipped (1062.00s) | 0 added / 0 removed |
+| 2 | credentials clock flake and one publisher connection refusal, both green alone; 20,493 passed / 2 failed / 11 skipped / 40 subtests (272.29s) | 11,777 passed / 21 skipped / 1,234 files (146.38s) | 58 failed / 4,352 passed / 23 skipped (1038.29s) | 0 added / 0 removed |
+| 3 | credentials clock flake then serial 11 passed; 20,494 passed / 1 failed / 11 skipped / 40 subtests (183.01s) | 11,777 passed / 21 skipped / 1,234 files (104.72s) | 58 failed / 4,352 passed / 23 skipped (1127.75s) | 0 added / 0 removed |
