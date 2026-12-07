@@ -565,10 +565,17 @@ class LineScrubber:
             end = _block_end(begin.group("label"))
             if not end.search(line):
                 # The marker and anything after it on its line are the block;
-                # the text before it is still a held value when one is open.
+                # the text before it is still the value when a quote is held
+                # or the context is absorbing an indented body. Otherwise it
+                # is a line of its own to the canonical rules, which see the
+                # header before it (`password:` then an indented value).
                 self.in_block = end
                 self.block_bytes = 0
-                prefix = "" if self.open_quote is not None else line[: begin.start()]
+                prefix = line[: begin.start()]
+                if self.open_quote is not None or self.absorbing:
+                    prefix = ""
+                elif prefix.strip():
+                    prefix = self._with_context(prefix) or ""
                 return scrub_line(prefix + "[redacted key block]", self.env)
         return self._with_context(line)
 
