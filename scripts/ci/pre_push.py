@@ -366,7 +366,13 @@ def _tsc(
     run: Runner,
 ) -> bool:
     """True when tsc failed. The project lists only `files`, so a one-file
-    change does not typecheck the rest of web/."""
+    change does not typecheck the rest of web/. `next-env.d.ts` stays in the
+    program so `*.module.css` (declared by `types="next"`) still resolves
+    when `include` is emptied."""
+    if label == "web":
+        ambient = "web/next-env.d.ts"
+        if (root / ambient).is_file() and ambient not in files:
+            files = (*files, ambient)
     dest = root / "web" / "node_modules" / ".cache" / "radon-pre-push" / f"tsconfig.{label}.json"
     _write_tsconfig(dest, base, [root / path for path in files])
     try:
