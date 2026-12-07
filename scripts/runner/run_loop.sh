@@ -23,6 +23,14 @@ HOOK_SECS="${RADON_RUNNER_HOOK_SECS:-900}"
 AGENT_PID=""
 HOOK_PID=""
 PHASE=""
+POSTED_PHASES=""
+MARKERS_ARMED=""
+MARKERS_CLOSED=""
+PHASE_ENTERED=""
+PHASE_TREE=""
+PHASE_STATE=""
+PHASE_REASON=""
+PHASE_CHANGED=""
 # The runner, its hooks and helpers resolve binaries only from root- or
 # admin-owned directories; the bot's own CLI dirs go on the agent's PATH alone.
 RUNNER_PATH="${RADON_RUNNER_PATH:-/opt/homebrew/bin:/usr/bin:/bin}"
@@ -39,6 +47,7 @@ LOGD_SOCKET="${RADON_RUNNER_LOGD_SOCKET:-/Library/Radon/runner-logs/ingest.sock}
 LOGD_PID=""
 
 on_exit() {
+  close_open_phases
   stop_log_follow
   release_lock
 }
@@ -392,7 +401,14 @@ refuse() {
   notify "radon $LOOP: REFUSED" "$1"
   PHASE_REFUSED="${1:-refused}"
   PHASE_RC=2
-  post_phase_marker "${PHASE:-audit}" "REFUSED"
+  PHASE_STATE=""
+  PHASE_REASON=""
+  PHASE_CHANGED=""
+  PHASE_KILLED=""
+  local phase="${PHASE:-}"  # pragma: allowlist secret
+  [[ -n "$phase" ]] || phase="$(roster_first)"
+  post_phase_marker "$phase" "REFUSED"
+  close_open_phases
   exit 2
 }
 
@@ -744,7 +760,7 @@ run_hook() {
     export PATH="$RUNNER_PATH"
     export LOOP PHASE WORK LOOP_STATE BRANCH RUNNER_DIR REPO_URL KEEP_PATHS AGENT_UNSET \
       PHASE_RC PHASE_LOG PHASE_START_MARK PHASE_REFUSED PHASE_STATUS RUNNER_PYTHON \
-      PHASE_AUDITED_SHA PHASE_HOOK_REQUIRED PHASE_KILLED
+      PHASE_AUDITED_SHA PHASE_HOOK_REQUIRED PHASE_KILLED PHASE_CHANGED PHASE_REASON
     exec "$TIMEOUT_BIN" -k 10 "$HOOK_SECS" /bin/bash "$RUNNER_DIR/$1" ) > "$out_file" 2>> "$LOG" &
   HOOK_PID=$!
   wait "$HOOK_PID"
@@ -766,17 +782,51 @@ capture_audited_sha() {
   PHASE_AUDITED_SHA="$(git -C "$WORK" rev-parse HEAD 2>/dev/null || true)"
 }
 
+# HEAD and a dirty-file count, so a phase can be told from the one before it.
+tree_fingerprint() {
+  local head count  # pragma: allowlist secret
+  [[ -e "$WORK/.git" ]] || { printf ''; return 0; }
+  head="$(git -C "$WORK" rev-parse HEAD 2>/dev/null || true)"  # pragma: allowlist secret
+  count="$(git -C "$WORK" status --porcelain 2>/dev/null | wc -l | tr -d ' ')"
+  printf '%s %s' "$head" "$count"
+}
+
+snapshot_tree() {
+  PHASE_TREE="$(tree_fingerprint)"
+}
+
+tree_changed() {
+  [[ -e "$WORK/.git" ]] || return 1
+  [[ "$(tree_fingerprint)" != "${PHASE_TREE:-}" ]]
+}
+
+record_phase() {
+  local phase="$1"  # pragma: allowlist secret
+  case " ${POSTED_PHASES:-} " in
+    *" $phase "*) ;;
+    *) POSTED_PHASES="${POSTED_PHASES:-} $phase" ;;
+  esac
+}
+
 # Public dead-man line from the process exit. The agent does not write it.
-# Best-effort: a missing label, a hook that already printed marker_posted=1,
-# or a failed gh call does not change the phase result. A killed phase still
-# reaches this from the SIGTERM trap.
+# One attempt per phase. A hook that already printed marker_posted=1 counts
+# as that attempt. A failed gh call still counts, so the exit path does not
+# paper over it with a second skipped line; the digest then scores the gap.
 post_phase_marker() {
   local phase="$1" status="$2" body issue gh title
   [[ -n "${DEADMAN_LABEL:-}" ]] || { log "phase marker not posted: no DEADMAN_LABEL"; return 0; }
-  [[ -z "${MARKER_POSTED:-}" ]] || return 0
   phase="${phase:-audit}"
+  case " ${POSTED_PHASES:-} " in
+    *" $phase "*) return 0 ;;
+  esac
+  if [[ -n "${MARKER_POSTED:-}" ]]; then
+    record_phase "$phase"
+    MARKER_POSTED=""
+    return 0
+  fi
   body="$(phase_status_body "$LOOP" "$phase" "$status" || true)"
   [[ -n "$body" ]] || return 0
+  record_phase "$phase"
   gh="${RADON_RUNNER_GH:-}"
   [[ -n "$gh" ]] || gh="$(command -v gh || true)"
   [[ -n "$gh" && -n "${TIMEOUT_BIN:-}" ]] || { log "phase marker not posted: no gh"; return 0; }
@@ -794,7 +844,8 @@ post_phase_marker() {
   fi
   [[ "$issue" =~ ^[0-9]+$ ]] || { log "phase marker not posted: no issue"; return 0; }
   if "$TIMEOUT_BIN" 20 "$gh" issue comment "$issue" -R "$GH_REPO" --body "$body" >>"$LOG" 2>&1; then
-    MARKER_POSTED=1
+    # Do not set MARKER_POSTED here. That flag means the hook already posted
+    # this phase. Leaving it set swallows the next phase's comment.
     log "phase marker posted loop=$LOOP phase=$phase"
   else
     log "phase marker post failed"
@@ -802,10 +853,67 @@ post_phase_marker() {
   return 0
 }
 
+# Apply one planned row. Clears the kill/refuse flags so a skipped line is
+# not forced back to exit 1.
+post_planned_phase() {
+  local phase="$1" rc="$2" state="$3" reason="$4"  # pragma: allowlist secret
+  local saved_killed="${PHASE_KILLED:-}" saved_refused="${PHASE_REFUSED:-}"  # pragma: allowlist secret
+  PHASE_KILLED=""
+  PHASE_REFUSED=""
+  PHASE_RC="$rc"
+  PHASE_STATE="$state"
+  PHASE_REASON="$reason"
+  PHASE_CHANGED=""
+  PHASE_SKIPPED=""
+  MARKER_POSTED=""
+  [[ "$state" == skipped ]] && PHASE_SKIPPED=1
+  post_phase_marker "$phase" ""
+  PHASE_KILLED="$saved_killed"
+  PHASE_REFUSED="$saved_refused"
+  PHASE_STATE=""
+  PHASE_REASON=""
+  PHASE_SKIPPED=""
+}
+
+# Single-session loops: one process, three markers.
+post_session_markers() {
+  local rc="$1" changed="${2:-0}" published="${3:-0}"  # pragma: allowlist secret
+  local phase exit_code state reason  # pragma: allowlist secret
+  while IFS=$'\t' read -r phase exit_code state reason; do
+    [[ -n "$phase" ]] || continue
+    post_planned_phase "$phase" "$exit_code" "$state" "$reason"
+  done < <(session_phase_plan "$rc" "$changed" "$published")
+  MARKERS_CLOSED=1
+}
+
+# Phases that never posted. The one that had started and died without a
+# line is failed. The ones not entered are skipped.
+close_open_phases() {
+  [[ "${MARKERS_ARMED:-}" == 1 ]] || return 0
+  [[ "${MARKERS_CLOSED:-}" == 1 ]] && return 0
+  local phase  # pragma: allowlist secret
+  MARKERS_CLOSED=1
+  while IFS= read -r phase; do
+    [[ -n "$phase" ]] || continue
+    case " ${POSTED_PHASES:-} " in
+      *" $phase "*) continue ;;
+    esac
+    if [[ "$phase" == "${PHASE:-}" && -n "${PHASE_ENTERED:-}" ]]; then
+      post_planned_phase "$phase" 1 failed ""
+    else
+      post_planned_phase "$phase" 0 skipped not-started
+    fi
+  done < <(phase_roster)
+}
+
 finish_phase() {
   local out="" status="" pr="" report_url=""
   MARKER_POSTED=""
   PHASE_HOOK_REQUIRED=""
+  PHASE_STATE=""
+  PHASE_REASON=""
+  PHASE_CHANGED=""
+  tree_changed && PHASE_CHANGED=1
   if [[ -n "$POST_RUN" ]]; then
     run_hook "$POST_RUN"
     out="$HOOK_OUT"
@@ -832,6 +940,7 @@ finish_phase() {
   fi
   [[ -z "$PHASE_REFUSED" ]] || ANY_REFUSED=1
   [[ "$status" == OK* ]] || ANY_NOT_OK=1
+  [[ -n "$pr" ]] && PHASE_CHANGED=1
   notify "radon $LOOP $PHASE" "$status${pr:+ $pr}" "$report_url" "${report_url:+Open private report}"
   post_phase_marker "$PHASE" "$status"
 }
@@ -883,6 +992,7 @@ run_phases() {
     PHASE_KILLED=""
     PHASE_HOOK_REQUIRED=""
     MARKER_POSTED=""
+    PHASE_ENTERED=1
     log "phase $PHASE: budget ${TIMEOUT_SECS}s"
     if [[ -n "$PRE_RUN" ]]; then
       run_hook "$PRE_RUN"
@@ -896,6 +1006,7 @@ run_phases() {
       fi
     fi
     capture_audited_sha
+    snapshot_tree
     offset="$(wc -c < "$LOG" | tr -d ' ')"
     if [[ -z "$PHASE_REFUSED" ]]; then
       materialize_fastembed_wheel
@@ -907,6 +1018,7 @@ run_phases() {
     tail -c "+$((offset + 1))" "$LOG" > "$PHASE_LOG"
     finish_phase
   done
+  close_open_phases
   (( ANY_REFUSED )) && return 2
   (( ANY_NOT_OK )) && return 75
   return 0
@@ -931,7 +1043,21 @@ on_signal() {
     [[ -z "$HOOK_OUT" ]] || printf '%s\n' "$HOOK_OUT" >> "$LOG"
     MARKER_POSTED="$(hook_value "$HOOK_OUT" marker_posted)"
   fi
-  post_phase_marker "${PHASE:-audit}" "KILLED (SIG$1)"
+  if [[ -z "${PHASES:-}" ]]; then
+    local public changed=0 published=0  # pragma: allowlist secret
+    public="$(phase_status_exit "")"
+    tree_changed && changed=1
+    [[ -n "$(find_pr || true)" ]] && published=1  # pragma: allowlist secret
+    PHASE_KILLED=""
+    PHASE_REFUSED=""
+    post_session_markers "$public" "$changed" "$published"
+  else
+    PHASE_STATE=""
+    PHASE_REASON=""
+    PHASE_CHANGED=""
+    post_phase_marker "${PHASE:-$(roster_first)}" "KILLED (SIG$1)"
+    close_open_phases
+  fi
   exit 143
 }
 
@@ -943,6 +1069,7 @@ main() {
   # own environment, so it must be forked once they are there.
   start_log_follow
   acquire_lock
+  MARKERS_ARMED=1
   trap 'on_signal TERM' TERM
   trap 'on_signal INT' INT
   prune_logs
@@ -953,7 +1080,13 @@ main() {
     notify "radon $LOOP: FAILED" "could not clone $REPO_URL"
     PHASE_RC=70
     PHASE_AUDITED_SHA=""
-    post_phase_marker audit "GROUND TRUTH FAILED"
+    PHASE_STATE=""
+    PHASE_REASON=""
+    PHASE_CHANGED=""
+    PHASE_KILLED=""
+    PHASE_REFUSED=""
+    post_phase_marker "$(roster_first)" "GROUND TRUTH FAILED"
+    close_open_phases
     return 70
   fi
   if [[ -n "$PHASES" ]]; then
@@ -971,21 +1104,23 @@ main() {
   fi
   materialize_fastembed_wheel
   build_prompt
+  PHASE=audit
+  PHASE_ENTERED=1
   PHASE_STARTED_AT="$(date +%s)"
   rm -f "$RADON_RUNNER_PIDFILE"
   capture_audited_sha
+  snapshot_tree
   run_agents_in_order
   PHASE_RC="${AGENT_RC:-1}"
   [[ -z "${USED_AGENT:-}" ]] || PHASE_RC=0
-  local phase_word rc
-  if [[ "$PHASE_RC" == "$TIMED_OUT" ]]; then phase_word="TIMEOUT"
-  elif [[ "$PHASE_RC" == 0 ]]; then phase_word="OK"
-  elif [[ "$PHASE_RC" == 75 ]]; then phase_word="INCOMPLETE (exit 75)"
-  else phase_word="FAILED (exit $PHASE_RC)"; fi
+  local public changed=0 published=0 rc  # pragma: allowlist secret
+  public="$(phase_status_exit "")"
+  tree_changed && changed=1
   report
   rc=$?
   if [[ "$PHASE_RC" == 75 ]]; then rc=75; fi
-  post_phase_marker audit "$phase_word"
+  [[ -n "$(find_pr || true)" ]] && published=1  # pragma: allowlist secret
+  post_session_markers "$public" "$changed" "$published"
   return "$rc"
 }
 
