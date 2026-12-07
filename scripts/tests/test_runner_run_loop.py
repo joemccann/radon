@@ -36,7 +36,11 @@ eval "${!var:-exit 0}"
 GH_STUB = f"""#!/bin/bash
 printf '%s\\n' "$*" >> "$CALLS/gh.argv"
 case "$*" in
-  "pr list"*) echo "{PR_URL}" ;;
+  "pr list"*)
+    if [[ -n "${{STUB_PR_URL+x}}" ]]; then printf '%s\\n' "$STUB_PR_URL"
+    else printf '%s\\n' "{PR_URL}"
+    fi
+    ;;
   "issue list"*) echo "${{STUB_ISSUE:-81}}" ;;
   "issue comment"*) echo "https://github.com/stub/radon/issues/81#issuecomment-1" ;;
   "issue create"*) echo "https://github.com/stub/radon/issues/81" ;;
@@ -1707,6 +1711,112 @@ def test_fastembed_wheel_materialize_failure_still_starts_the_agent(rig):
     assert proc.returncode == 0, proc.stderr + rig.log()
     assert rig.called() == ["grok"]
     assert "fastembed wheel materialize failed" in rig.log()
+
+
+def _phase_comments(rig):
+    parts = _gh_argv(rig).split("issue comment ")
+    return [part for part in parts if "radon-phase" in part]
+
+
+def _one_phase(rig, phase):
+    hits = [part for part in _phase_comments(rig) if f"phase={phase} " in part]
+    assert len(hits) == 1, (phase, hits, _gh_argv(rig))
+    return hits[0]
+
+
+def test_a_clean_session_posts_every_phase(rig):
+    rig.configure(AGENTS="grok", DEADMAN_LABEL="testing-nightly", DEADMAN_TITLE="Nightly testing runner")
+    proc = rig.run(STUB_PR_URL="")
+    assert proc.returncode == 0, rig.log()
+    audit = _one_phase(rig, "audit")
+    assert "exit=0" in audit and "state=ran-no-change" in audit and "audited-through=" in audit
+    remediate = _one_phase(rig, "remediate")
+    assert "exit=0" in remediate and "state=ran-no-change" in remediate
+    deliver = _one_phase(rig, "deliver")  # pragma: allowlist secret
+    assert "exit=0" in deliver and "state=skipped" in deliver and "reason=nothing-to-publish" in deliver  # pragma: allowlist secret
+
+
+def test_a_commit_without_a_pr_marks_the_fix_up_changed_and_delivery_failed(rig):  # pragma: allowlist secret
+    rig.configure(AGENTS="grok", DEADMAN_LABEL="testing-nightly", DEADMAN_TITLE="Nightly testing runner")
+    proc = rig.run(
+        STUB_PR_URL="",
+        STUB_GROK="git -c user.email=t@t -c user.name=t commit --allow-empty -qm fix\nexit 0\n",
+    )
+    assert proc.returncode == 0, rig.log()
+    assert "state=ran-no-change" in _one_phase(rig, "audit")
+    assert "state=ran-changed" in _one_phase(rig, "remediate")
+    deliver = _one_phase(rig, "deliver")  # pragma: allowlist secret
+    assert "exit=1" in deliver and "state=failed" in deliver and "reason=no-pr" in deliver  # pragma: allowlist secret
+
+
+def test_a_timeout_posts_failed_and_skips_the_phases_it_did_not_reach(rig):
+    rig.configure(AGENTS="grok", DEADMAN_LABEL="testing-nightly", DEADMAN_TITLE="Nightly testing runner")
+    proc = rig.run(STUB_GROK="exit 124", STUB_PR_URL="")
+    assert proc.returncode == 1, rig.log()
+    audit = _one_phase(rig, "audit")
+    assert "exit=124" in audit and "state=failed" in audit
+    assert "state=skipped" in _one_phase(rig, "remediate") and "reason=not-started" in _one_phase(rig, "remediate")
+    assert "state=skipped" in _one_phase(rig, "deliver") and "reason=not-started" in _one_phase(rig, "deliver")  # pragma: allowlist secret
+
+
+def test_killing_the_agent_child_still_posts_a_failed_marker(rig, tmp_path):
+    rig.configure(AGENTS="grok", DEADMAN_LABEL="testing-nightly", DEADMAN_TITLE="Nightly testing runner")
+    marker = tmp_path / "agent.pid"
+    proc = rig.start(
+        STUB_PR_URL="",
+        STUB_GROK=(
+            "git -c user.email=t@t -c user.name=t commit --allow-empty -qm fix\n"
+            f"echo $$ > {marker}\n"
+            "sleep 300\n"
+        ),
+    )
+    try:
+        for _ in range(100):
+            if marker.exists() and marker.read_text().strip():
+                break
+            time.sleep(0.1)
+        assert marker.exists() and marker.read_text().strip(), rig.log()
+        os.kill(int(marker.read_text()), signal.SIGKILL)
+        proc.wait(timeout=30)
+    finally:
+        if proc.poll() is None:
+            proc.send_signal(signal.SIGKILL)
+            proc.wait(timeout=10)
+    assert proc.returncode not in (None, 0), rig.log()
+    audit = _one_phase(rig, "audit")
+    assert "exit=1" in audit and "state=failed" in audit
+    remediate = _one_phase(rig, "remediate")
+    assert "exit=1" in remediate and "state=failed" in remediate and "reason=session-incomplete" in remediate
+    deliver = _one_phase(rig, "deliver")  # pragma: allowlist secret
+    assert "state=skipped" in deliver and "reason=not-started" in deliver  # pragma: allowlist secret
+
+
+def test_sigterm_during_audit_skips_the_phases_that_never_started(rig, tmp_path):
+    rig.configure(
+        AGENTS="grok",
+        PHASES="audit:60 remediate:60 deliver:60",  # pragma: allowlist secret
+        DEADMAN_LABEL="testing-nightly",
+        DEADMAN_TITLE="Nightly testing runner",
+    )
+    marker = tmp_path / "agent.pid"
+    proc = rig.start(STUB_GROK=f"echo $$ > {marker}; sleep 300", STUB_PR_URL="")
+    try:
+        for _ in range(100):
+            if marker.exists() and marker.read_text().strip():
+                break
+            time.sleep(0.1)
+        proc.send_signal(signal.SIGTERM)
+        proc.wait(timeout=30)
+    finally:
+        if proc.poll() is None:
+            proc.send_signal(signal.SIGKILL)
+            proc.wait(timeout=10)
+    assert proc.returncode == 143, rig.log()
+    audit = _one_phase(rig, "audit")
+    assert "exit=1" in audit and "state=failed" in audit
+    assert "state=skipped" in _one_phase(rig, "remediate") and "reason=not-started" in _one_phase(rig, "remediate")
+    assert "state=skipped" in _one_phase(rig, "deliver") and "reason=not-started" in _one_phase(rig, "deliver")  # pragma: allowlist secret
+    assert rig.called() == ["grok"]
 
 
 def test_a_missing_dead_man_label_is_logged_not_silent(rig):
