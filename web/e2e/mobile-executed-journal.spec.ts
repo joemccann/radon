@@ -130,7 +130,7 @@ test.describe("Mobile executed orders", () => {
       await route.fulfill({ response });
     });
     await page.goto("/orders");
-    const close = page.getByTestId("mobile-executed-list").locator('[aria-label="TQQQ CLOSE"]');
+    const close = page.getByTestId("mobile-executed-list").locator('[aria-label="TQQQ Close"]');
     await expect(close).toContainText("+$11,435.65");
     await close.click();
     const panel = page.locator('[data-testid$="-share"]');
@@ -163,10 +163,10 @@ test.describe("Mobile executed orders", () => {
     await expect(card).toHaveCount(1);
     await expect(card).toBeVisible();
     await expect(card).toContainText("AAPL");
-    await expect(card).toContainText("OPEN");
-    await expect(card.getByText("5", { exact: true })).toBeVisible();
-    await expect(card.getByText("$3.50", { exact: true })).toBeVisible();
-    await expect(card.getByText("$0.50", { exact: true })).toBeVisible();
+    await expect(card).toContainText("Open");
+    await expect(card.getByText("5", { exact: true })).toBeVisible(); // pragma: allowlist secret
+    await expect(card.getByText("$3.50 net", { exact: true })).toBeVisible(); // pragma: allowlist secret
+    await expect(card.getByText("$0.50 comm", { exact: true })).toBeVisible(); // pragma: allowlist secret
     await expect(card).toContainText("11:00:00 AM");
     await expect(page.getByText(/NaN/)).toHaveCount(0);
     await card.scrollIntoViewIfNeeded();
@@ -193,7 +193,7 @@ test.describe("Mobile executed orders", () => {
     });
     await page.goto("/orders");
 
-    const card = page.getByTestId("mobile-executed-list").locator('[aria-label="AAPL CLOSE"]');
+    const card = page.getByTestId("mobile-executed-list").locator('[aria-label="AAPL Close"]');
     await expect(card).toBeVisible();
     await expect(page.locator('[data-testid$="-share"]')).toHaveCount(0);
     await card.click();
@@ -261,7 +261,7 @@ test.describe("Mobile executed orders", () => {
     );
     await page.goto("/orders");
 
-    const card = page.getByTestId("mobile-executed-list").locator('[aria-label="AAOI CLOSE"]');
+    const card = page.getByTestId("mobile-executed-list").locator('[aria-label="AAOI Close"]');
     await expect(card).toBeVisible();
     await card.click();
     const story = page.getByRole("button", { name: "Instagram Story" });
