@@ -307,7 +307,13 @@ export const DEMO_ROUTE_POLICY: Readonly<Record<string, DemoRoutePolicy>> = {
     POST: { mode: "external", sources: ["unusualwhales.com", YAHOO], note: "IB realtime first; unreachable on demo." },
   },
   "/api/risk-free-rate": { GET: { mode: "external", sources: ["fredgraph.csv"] } },
-  "/api/ticker/news": { GET: { mode: "external", sources: ["unusualwhales.com", YAHOO] } },
+  "/api/ticker/news": {
+    GET: {
+      mode: "external",
+      // Search host, not the chart host. The chart GET was unused (PERF-085).
+      sources: ["unusualwhales.com", "query2.finance.yahoo.com"],
+    },
+  },
   "/api/yield-curve/live": { GET: { mode: "external", sources: [YAHOO] } },
 
   "/api/gex/share/content": {
