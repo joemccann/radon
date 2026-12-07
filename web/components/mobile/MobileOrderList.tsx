@@ -431,11 +431,13 @@ export default function MobileOrderList({
 
   return (
     <>
-      <div className="m-sortbar" role="toolbar" aria-label="Sort orders">
+      <div className="m-order-sort" role="toolbar" aria-label="Sort orders">
+        <span className="m-order-sort__label">Sort</span>
         {ORDER_SORT_CHIPS.map(({ key, label }) => (
           <button
             key={key}
-            className={`m-chip${sortKey === key ? " m-chip--active" : ""}`}
+            className="m-order-sort__option"
+            aria-pressed={sortKey === key}
             onClick={() => setSortKey(key)}
             type="button"
           >
@@ -443,12 +445,17 @@ export default function MobileOrderList({
           </button>
         ))}
       </div>
-      <div className="mobile-card-list" data-testid="mobile-order-list">
+      <div className="mobile-card-list orders-mobile-list" data-testid="mobile-order-list">
         {sortRows(rows, sortKey).map((row) => {
           const pending = pendingFor(row, cancels, modifies);
           const session = classifyDisplayRowSession(row);
           const summary = rowSummary(row, pending, session);
           const action = rowAction(row);
+          const fillQty = row.kind === "combo"
+            ? comboFillQuantity(row.orders, row.totalQuantity)
+            : formatFillQuantity(row.order);
+          const typeLabel = row.kind === "combo" ? row.structure : row.order.orderType;
+          const tifLabel = row.kind === "combo" ? row.tif : row.order.tif;
           const intent = rowIntent(row, portfolioPositions);
           const tone = rowCardTone(intent, action, row.kind === "combo");
           const id = row.kind === "combo" ? row.id : `single-${row.order.permId}`;
@@ -461,11 +468,11 @@ export default function MobileOrderList({
                 onClick={() => setActiveIdentity(identityForRow(row))}
                 ariaLabel={summary.title}
               >
-                <div className="mobile-card__title-row">
-                  <div className="mobile-card__title">
+                <div className="m-order-row">
+                  <div className="m-order-main">
                     {row.kind === "single" ? (
                       <>
-                        <span>{row.order.contract.symbol}</span>
+                        <span className="m-order-symbol">{row.order.contract.symbol}</span>
                         <span
                           className={`m-order-side m-order-side--${action === "SELL" ? "sell" : "buy"}`}
                           data-testid="mobile-order-side"
@@ -474,20 +481,18 @@ export default function MobileOrderList({
                         </span>
                       </>
                     ) : (
-                      <span>{summary.title}</span>
+                      <span className="m-order-symbol">{summary.title}</span>
                     )}
                     {(pending.cancel || pending.modify) ? <Loader2 size={12} className="cancel-spinner" /> : null}
                   </div>
-                  <div className="mobile-card__pnl">
-                    <div className="mobile-card__pnl-value">{summary.price}</div>
-                  </div>
+                  <div className="m-order-price">{summary.price}</div>
                 </div>
-                <div className="mobile-card__chevron-row">
-                  <span className="mobile-card__subtitle">{summary.subtitle}</span>
-                  <span className="mobile-order-session-group">
-                    <StatusChip label={summary.status} tone={summary.statusTone} />
-                    <SessionWindowChip session={session} testId="mobile-order-session" />
-                  </span>
+                <div className="m-order-meta">
+                  <span className={fillQty.includes("/") ? "m-order-fill m-order-fill--partial" : "m-order-fill"}>{fillQty}</span>
+                  <span>{typeLabel}</span>
+                  {tifLabel ? <span>{tifLabel}</span> : null}
+                  <StatusChip label={summary.status} tone={summary.statusTone} />
+                  <SessionWindowChip session={session} testId="mobile-order-session" />
                 </div>
               </Card>
             </div>

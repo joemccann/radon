@@ -1026,6 +1026,7 @@ jobs:
           e2e/mobile-chain-ladder.spec.ts
           e2e/mobile-combo-instrument-switcher.spec.ts
           e2e/mobile-orders.spec.ts
+          e2e/mobile-orders-layout.spec.ts
           e2e/mobile-positions.spec.ts
           e2e/mobile-risk-reversal-quote-sign.spec.ts
           e2e/mobile-same-day-pnl-parity.spec.ts

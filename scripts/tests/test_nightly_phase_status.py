@@ -122,8 +122,8 @@ class TestFormat:
             loop="testing", phase="audit", exit_code=0, audited_through=SHA, timestamp=TS,
         )
         assert body == (
-            f"<!-- radon-phase loop=testing phase=audit exit=0 audited-through={SHA} ts={TS} -->\n"
-            f"radon-phase loop=testing phase=audit exit=0 audited-through={SHA} ts={TS}\n"
+            f"<!-- radon-phase loop=testing phase=audit exit=0 audited-through={SHA} ts={TS} state=ran-no-change -->\n"
+            f"radon-phase loop=testing phase=audit exit=0 audited-through={SHA} ts={TS} state=ran-no-change\n"
             f"audited-through: {SHA}\n"
         )
 
@@ -300,3 +300,139 @@ class TestUnreviewed:
             unreviewed_count="unknown", unreviewed_reason="checkpoint-not-ancestor",
         )
         assert nps.parse_unreviewed(body) == {"count": None, "since": "", "reason": "checkpoint-not-ancestor"}
+
+
+class TestState:
+    def test_a_marker_without_state_still_parses(self):
+        body = (
+            f"<!-- radon-phase loop=testing phase=audit exit=0 audited-through={SHA} ts={TS} -->\n"
+            f"radon-phase loop=testing phase=audit exit=0 audited-through={SHA} ts={TS}\n"
+        )
+        row = nps.parse_phase_status(body)
+        assert row["exit"] == 0
+        assert row["state"] == ""
+        assert row["reason"] == ""
+        assert row["audited_through"] == SHA
+
+    def test_explicit_state_and_reason_round_trip(self):
+        body = nps.format_phase_comment(
+            loop="reliability", phase="deliver", exit_code=0, timestamp=TS,  # pragma: allowlist secret
+            state="skipped", reason="nothing-to-publish",
+        )
+        row = nps.parse_phase_status(body)
+        assert row["state"] == "skipped"
+        assert row["reason"] == "nothing-to-publish"
+        assert row["exit"] == 0
+        assert "audited-through" not in body
+
+    def test_bash_skipped_body_matches_python(self):
+        script = f'. "{BASH_LIB}"\nphase_status_body "$1" "$2" "$3" "$4"\n'
+        env = {**os.environ, "PHASE_RC": "0", "PHASE_STATE": "skipped",
+               "PHASE_REASON": "not-started", "PHASE_REFUSED": "", "PHASE_AUDITED_SHA": "",
+               "PHASE_KILLED": "", "PHASE_HOOK_REQUIRED": "", "PHASE_CHANGED": ""}
+        proc = subprocess.run(
+            ["bash", "-c", script, "x", "testing", "remediate", "", TS],
+            capture_output=True, text=True, env=env, timeout=15, check=False,  # pragma: allowlist secret
+        )
+        assert proc.returncode == 0, proc.stderr
+        py = nps.format_phase_comment(
+            loop="testing", phase="remediate", exit_code=0, timestamp=TS,
+            state="skipped", reason="not-started",
+        )
+        assert proc.stdout == py
+
+    def test_refused_exit_is_skipped_with_a_reason(self):
+        body = nps.format_phase_comment(
+            loop="security", phase="audit", exit_code=2, timestamp=TS,
+        )
+        assert "exit=2" in body
+        assert "state=skipped" in body
+        assert "reason=gate-refused" in body
+
+
+class TestSessionPlan:
+    @pytest.mark.parametrize("rc,changed,published,expect", [
+        (0, False, False, [  # pragma: allowlist secret
+            ("audit", 0, "ran-no-change", ""),
+            ("remediate", 0, "ran-no-change", ""),
+            ("deliver", 0, "skipped", "nothing-to-publish"),  # pragma: allowlist secret
+        ]),
+        (0, True, False, [  # pragma: allowlist secret
+            ("audit", 0, "ran-no-change", ""),
+            ("remediate", 0, "ran-changed", ""),
+            ("deliver", 1, "failed", "no-pr"),  # pragma: allowlist secret
+        ]),
+        (0, True, True, [  # pragma: allowlist secret
+            ("audit", 0, "ran-no-change", ""),
+            ("remediate", 0, "ran-changed", ""),
+            ("deliver", 0, "ran-changed", ""),  # pragma: allowlist secret
+        ]),
+        (2, False, False, [  # pragma: allowlist secret
+            ("audit", 2, "skipped", "gate-refused"),
+            ("remediate", 0, "skipped", "not-started"),
+            ("deliver", 0, "skipped", "not-started"),  # pragma: allowlist secret
+        ]),
+        (124, False, False, [  # pragma: allowlist secret
+            ("audit", 124, "failed", ""),
+            ("remediate", 0, "skipped", "not-started"),
+            ("deliver", 0, "skipped", "not-started"),  # pragma: allowlist secret
+        ]),
+        (1, True, False, [  # pragma: allowlist secret
+            ("audit", 1, "failed", ""),
+            ("remediate", 1, "failed", "session-incomplete"),
+            ("deliver", 0, "skipped", "not-started"),  # pragma: allowlist secret
+        ]),
+    ])
+    def test_python_matches_the_shell_plan(self, rc, changed, published, expect):
+        rows = nps.session_phase_plan(rc, changed=changed, published=published)
+        assert [(r["phase"], r["exit"], r["state"], r["reason"]) for r in rows] == expect
+        script = f'. "{BASH_LIB}"\nsession_phase_plan "$1" "$2" "$3"\n'
+        proc = subprocess.run(
+            ["bash", "-c", script, "x", str(rc), "1" if changed else "0", "1" if published else "0"],
+            capture_output=True, text=True, timeout=15, check=False,  # pragma: allowlist secret
+        )
+        assert proc.returncode == 0, proc.stderr
+        shell_rows = []
+        for line in proc.stdout.splitlines():
+            phase, code, state, reason = (line.split("\t") + [""])[:4]
+            shell_rows.append((phase, int(code), state, reason))
+        assert shell_rows == expect
+
+
+class TestMissingMarker:
+    def test_a_loop_that_posted_nothing_is_failed(self):
+        rows = nps.account_phases("", loop="security")
+        assert [row["phase"] for row in rows] == ["audit", "remediate", "deliver"]  # pragma: allowlist secret
+        assert {row["exit"] for row in rows} == {1}
+        assert {row["state"] for row in rows} == {"failed"}
+        assert {row["source"] for row in rows} == {"missing"}
+
+    def test_a_missing_phase_beside_a_posted_one_is_incomplete(self):
+        audit = nps.format_phase_comment(
+            loop="reliability", phase="audit", exit_code=0, timestamp=TS,
+        )
+        rows = {row["phase"]: row for row in nps.account_phases(audit, loop="reliability")}
+        assert rows["audit"]["exit"] == 0
+        assert rows["audit"]["source"] == "marker"
+        assert rows["audit"]["state"] == "ran-no-change"
+        assert rows["remediate"]["exit"] == 75
+        assert rows["remediate"]["state"] == "failed"
+        assert rows["remediate"]["source"] == "missing"
+        assert rows["deliver"]["exit"] == 75  # pragma: allowlist secret
+        assert rows["deliver"]["reason"] == "no-marker"  # pragma: allowlist secret
+
+    def test_performance_with_no_marker_is_one_failed_phase(self):
+        rows = nps.account_phases([], loop="performance")
+        assert len(rows) == 1
+        assert rows[0]["phase"] == "perf"
+        assert rows[0]["exit"] == 1
+        assert rows[0]["state"] == "failed"
+
+    def test_roster_follows_each_loop_env(self):
+        loops = REPO / "scripts" / "runner" / "loops"
+        for path in sorted(loops.glob("*.env")):
+            spec = ""
+            for line in path.read_text().splitlines():
+                if line.startswith("PHASES="):
+                    spec = line.split("=", 1)[1].strip().strip('"')
+            assert nps.expected_phases(path.stem) == nps.expected_phases(path.stem, spec)
