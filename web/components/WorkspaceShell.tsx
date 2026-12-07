@@ -652,6 +652,7 @@ export default function WorkspaceShell({ section, tickerParam, initialPortfolio 
               portfolio={portfolio}
               portfolioLastSync={portfolioLastSync}
               orders={orders}
+              ordersError={activeSection === "orders" ? ordersError : null}
               prices={pricesForSections}
               depths={activeSection === "ticker-detail" ? depths : undefined}
               tape={activeSection === "ticker-detail" ? tape : undefined}
