@@ -380,17 +380,17 @@ def _credential_key(line: str, end: int) -> bool:
 
 
 _TRAILING_SEPARATOR = re.compile(r"(?:[=:]|\+)[ \t]*$")
-# Explicit concatenation joins the next literal to the value (`"" + \`...`).
-_CONCAT = re.compile(r"[ \t]*\+[ \t]*(?=(?:[rRbBuUfF]{1,2}|\$)?[\"'`])")
+# A comment after the separator does not end the value (`"" + // note`).
+_TRAILING_COMMENT = re.compile(r"(?:[ \t]//.*|/\*(?:(?!\*/).)*\*/[ \t]*)+$")
 
 
-def _literal_after_gap(line: str, index: int) -> int | None:
+def _literal_after_gap(line: str, index: int, *, concat: bool = False) -> int | None:
     """Index of the next literal after whitespace, block comments, and one ``+``.
 
     The canonical tokenizer joins ``"" /* note */ + "..."`` and
     ``"" /* note */ "..."``. A line comment ends the gap. An unclosed block
     comment has no literal on this line. A quote inside the comment is not
-    the literal.
+    the literal. With ``concat`` the gap must carry the ``+``.
     """
     saw_plus = False
     while index < len(line):
@@ -412,7 +412,7 @@ def _literal_after_gap(line: str, index: int) -> int | None:
         prefix = _STRING_PREFIX.match(line, index)
         if prefix is not None:
             index = prefix.end()
-        if index < len(line) and line[index] in _QUOTES:
+        if index < len(line) and line[index] in _QUOTES and (saw_plus or not concat):
             return index
         return None
     return None
@@ -467,13 +467,19 @@ def _opened_quote(line: str, previous: str = "") -> str | None:
     ``previous`` ends in a separator, the line may start with that value.
     """
     position = 0
+    previous = _TRAILING_COMMENT.sub("", previous)
     head = _TRAILING_SEPARATOR.search(previous)
-    lead = _CONCAT.match(line) if previous else None
+    lead = _literal_after_gap(line, 0, concat=True) if previous else None
     if head is not None or lead is not None:
         # The value continues from the previous line: after its trailing
-        # separator or `+`, or through a `+` that opens this line.
+        # separator or `+`, or through a `+` that opens this line, with
+        # block comments in either gap.
         in_word = head is None or head.group()[0] in "=+" or _credential_key(previous, head.start())
-        start = lead.end() if lead is not None else len(line) - len(line.lstrip(" \t"))
+        start = len(line) - len(line.lstrip(" \t"))
+        if lead is not None:
+            start = lead
+        elif head.group()[0] in "=+":
+            start = _literal_after_gap(line, start) or start
         position, quote = _walk_value(line, start, in_word)
         if quote is not None:
             return quote
