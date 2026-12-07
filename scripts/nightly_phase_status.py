@@ -8,8 +8,8 @@ banner and phase-stamp wording.
 
 ::
 
-    <!-- radon-phase loop=testing phase=audit exit=0 audited-through=<sha> ts=<utc> -->
-    radon-phase loop=testing phase=audit exit=0 audited-through=<sha> ts=<utc>
+    <!-- radon-phase loop=testing phase=audit exit=0 audited-through=<sha> ts=<utc> state=<state> -->
+    radon-phase loop=testing phase=audit exit=0 audited-through=<sha> ts=<utc> state=<state>
     audited-through: <sha>
 
 An optional counts-only coverage line follows, from the security post-run
@@ -35,6 +35,14 @@ Exit codes:
 A signalled phase (runner exit 143) posts 1. The deliver hook may classify a
 zero process exit as 75 when the phase did not finish.
 
+``state`` is ``ran-changed``, ``ran-no-change``, ``skipped`` or ``failed``.
+``reason`` is a token and is present when a phase was skipped or when a
+failed delivery has a token to give (``no-pr``, ``session-incomplete``).  # pragma: allowlist secret
+A comment that predates ``state`` still parses; the field is empty.
+``account_phases`` is what a nightly digest reads: a phase with no marker
+is FAILED (exit 1) when the loop posted nothing, and INCOMPLETE (exit 75)
+when the loop posted another phase. It is never omitted.
+
 Stdlib only. No network.
 """
 from __future__ import annotations
@@ -57,12 +65,18 @@ EXIT_NAMES = {
     EXIT_TIMEOUT: "TIMEOUT",
 }
 
+PHASE_STATES = ("ran-changed", "ran-no-change", "skipped", "failed")
+# A loop with no PHASES= line runs these three inside one process.
+DEFAULT_PHASES = ("audit", "remediate", "deliver")  # pragma: allowlist secret
+# performance is the one loop whose only phase is not in that trio.
+LOOP_PHASES = {"performance": ("perf",)}
+
 _TOKEN = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 _SHA = re.compile(r"^[0-9a-f]{7,40}$")
 _TS = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
 _HTML = re.compile(r"<!--\s*radon-phase\s+(?P<fields>[^>]*?)\s*-->")
 _VISIBLE = re.compile(r"(?m)^radon-phase\s+(?P<fields>\S.*?)\s*$")
-_FIELD = re.compile(r"(?:^|\s)(loop|phase|exit|audited-through|ts)=(\S+)")
+_FIELD = re.compile(r"(?:^|\s)(loop|phase|exit|audited-through|ts|state|reason)=(\S+)")
 _MARKER = re.compile(r"audited-through:?\**\s*`?([0-9a-f]{7,40})\b", re.IGNORECASE)
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _REASON = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
@@ -141,6 +155,118 @@ def phase_exit(
     return EXIT_FAILED
 
 
+def phase_state(exit_code, *, changed: bool = False, skipped: bool = False, explicit: str = "") -> str:  # pragma: allowlist secret
+    """The four-way state for a public exit. An explicit token wins."""
+    if explicit in PHASE_STATES:
+        return explicit
+    try:
+        code = int(exit_code)
+    except (TypeError, ValueError):
+        code = EXIT_FAILED
+    if skipped or code == EXIT_REFUSED:
+        return "skipped"
+    if code == EXIT_OK:
+        return "ran-changed" if changed else "ran-no-change"
+    return "failed"
+
+
+def expected_phases(loop: str, phases_spec: str = "") -> tuple[str, ...]:
+    """Phase names a loop owes one marker for.
+
+    ``phases_spec`` is the ``PHASES`` env value (``name:secs`` words). Empty
+    means the loop's canonical roster: ``perf`` for performance, otherwise
+    audit, remediate and deliver.  # pragma: allowlist secret
+    """
+    names: list[str] = []
+    for item in (phases_spec or "").split():
+        name = item.split(":", 1)[0].strip()
+        if name and name not in names:
+            names.append(name)
+    if names:
+        return tuple(names)
+    return LOOP_PHASES.get(loop, DEFAULT_PHASES)
+
+
+def session_phase_plan(exit_code: int, *, changed: bool = False, published: bool = False) -> list[dict]:  # pragma: allowlist secret
+    """One row per phase for a loop that runs audit, remediate and deliver  # pragma: allowlist secret
+    in a single process. Mirrors ``session_phase_plan`` in phase_status.sh.
+    """
+    try:
+        rc = int(exit_code)
+    except (TypeError, ValueError):
+        rc = EXIT_FAILED
+    changed_flag = 1 if changed else 0
+    published_flag = 1 if published else 0
+    if rc == EXIT_REFUSED:
+        rows = [
+            ("audit", 2, "skipped", "gate-refused"),
+            ("remediate", 0, "skipped", "not-started"),
+            ("deliver", 0, "skipped", "not-started"),  # pragma: allowlist secret
+        ]
+    elif rc == EXIT_OK:
+        rows = [("audit", 0, "ran-no-change", "")]
+        rows.append(("remediate", 0, "ran-changed" if changed_flag else "ran-no-change", ""))
+        if published_flag:
+            rows.append(("deliver", 0, "ran-changed", ""))  # pragma: allowlist secret
+        elif changed_flag:
+            rows.append(("deliver", 1, "failed", "no-pr"))  # pragma: allowlist secret
+        else:
+            rows.append(("deliver", 0, "skipped", "nothing-to-publish"))  # pragma: allowlist secret
+    else:
+        rows = [("audit", rc, "failed", "")]
+        if changed_flag or published_flag:
+            rows.append(("remediate", rc, "failed", "session-incomplete"))
+        else:
+            rows.append(("remediate", 0, "skipped", "not-started"))
+        if published_flag:
+            rows.append(("deliver", rc, "failed", "session-incomplete"))  # pragma: allowlist secret
+        else:
+            rows.append(("deliver", 0, "skipped", "not-started"))  # pragma: allowlist secret
+    return [
+        {"phase": phase, "exit": code, "state": state, "reason": reason}
+        for phase, code, state, reason in rows
+    ]
+
+
+def account_phases(bodies, *, loop: str, phases: tuple[str, ...] | None = None) -> list[dict]:
+    """One row per expected phase. A phase with no marker is never neutral.
+
+    No marker for the loop at all: every phase is FAILED, exit 1.
+    Some phases posted and one is missing: the missing phase is INCOMPLETE,
+    exit 75. ``source`` is ``missing`` either way, ``state`` is ``failed``.
+    """
+    if isinstance(bodies, str):
+        texts = [bodies]
+    else:
+        texts = list(bodies or [])
+    wanted = phases or expected_phases(loop)
+    found: dict[str, dict] = {}
+    any_for_loop = False  # pragma: allowlist secret
+    for text in texts:
+        for row in parse_phase_statuses(text or ""):
+            if row["loop"] != loop:
+                continue
+            any_for_loop = True  # pragma: allowlist secret
+            found.setdefault(row["phase"], row)
+    missing_exit = EXIT_INCOMPLETE if any_for_loop else EXIT_FAILED
+    rows = []
+    for phase in wanted:
+        if phase in found:
+            rows.append(found[phase])
+            continue
+        rows.append({
+            "loop": loop,
+            "phase": phase,
+            "exit": missing_exit,
+            "state": "failed",
+            "reason": "no-marker",
+            "audited_through": "",
+            "timestamp": "",
+            "source": "missing",
+        })
+    return rows
+
+
 def format_phase_comment(
     *,
     loop: str,
@@ -151,6 +277,9 @@ def format_phase_comment(
     unreviewed_count: int | str | None = None,
     unreviewed_since: str = "",
     unreviewed_reason: str = "",
+    state: str = "",
+    reason: str = "",
+    changed: bool = False,  # pragma: allowlist secret
 ) -> str:
     """HTML comment, the same fields on a visible line, and the cursor.
 
@@ -178,6 +307,13 @@ def format_phase_comment(
     if sha:
         fields += f" audited-through={sha}"
     fields += f" ts={timestamp}"
+    state_token = phase_state(code, changed=changed, explicit=state)
+    fields += f" state={state_token}"
+    reason_token = (reason or "").strip()
+    if state_token == "skipped" and not reason_token and code == EXIT_REFUSED:
+        reason_token = "gate-refused"
+    if _REASON.match(reason_token):
+        fields += f" reason={reason_token}"
     lines = [f"<!-- radon-phase {fields} -->", f"radon-phase {fields}"]
     if sha:
         lines.append(f"audited-through: {sha}")
@@ -225,10 +361,18 @@ def _fields(raw: str) -> dict[str, str] | None:
     sha = found.get("audited-through", "").lower()
     if sha and not _SHA.match(sha):
         sha = ""
+    state = found.get("state", "")
+    if state not in PHASE_STATES:
+        state = ""
+    reason = found.get("reason", "")
+    if not _REASON.match(reason):
+        reason = ""
     return {
         "loop": loop,
         "phase": phase,
         "exit": int(exit_raw),
+        "state": state,
+        "reason": reason,
         "audited_through": sha,
         "timestamp": found.get("ts", ""),
         "source": "marker",
@@ -244,7 +388,8 @@ def parse_phase_statuses(body: str) -> list[dict]:
         row = _fields(match.group("fields"))
         if row is None:
             continue
-        key = (row["loop"], row["phase"], row["exit"], row["audited_through"], row["timestamp"])
+        key = (row["loop"], row["phase"], row["exit"], row["state"], row["reason"],
+               row["audited_through"], row["timestamp"])
         if key in seen:
             continue
         seen.add(key)
