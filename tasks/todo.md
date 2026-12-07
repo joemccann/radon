@@ -1,3 +1,13 @@
+# Mobile Orders layout (2026-12-07)
+
+- [x] T1 depends_on: [] Failing layout test for the clipped filter, boxed sort, and price/status collision.
+- [x] T2 depends_on: [T1] Phone-only presentation. Same actions. Desktop header unchanged.
+- [ ] T3 depends_on: [T2] PR against main. Do not merge.
+
+## Review
+
+The open-order header was a nowrap flex, so the session counts clipped. The command strip, sort chips, and row badges were the same box.
+
 # Margin debt 15-month rate of change (2026-12-01)
 
 - [x] T1 depends_on: [] Confirm FINRA debit balances already live on the margin-debt snapshot. No second ingest.

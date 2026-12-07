@@ -56,7 +56,7 @@ export default function MobileExecutedList({ groups, shareDataFor }: MobileExecu
   }
 
   return (
-    <div className="mobile-card-list" data-testid="mobile-executed-list">
+    <div className="mobile-card-list orders-mobile-list" data-testid="mobile-executed-list">
       {groups.map((group) => {
         const isCancelled = group.fills[0]?.side === "CANCELLED";
         const pnl = fmtPnl(group.totalPnL);
@@ -66,8 +66,7 @@ export default function MobileExecutedList({ groups, shareDataFor }: MobileExecu
         const hasFillDetail = group.fills.length > 1;
         const canExpand = hasFillDetail || shareData != null;
         const cleanDescription = group.description.replace(/^(Opened|Closed)\s+\w+\s*/, "");
-        const pillLabel = isCancelled ? "CANCELLED" : group.isClosing ? "CLOSE" : "OPEN";
-        const pillClass = isCancelled ? "cancelled" : group.isClosing ? "distrib" : "accum";
+        const intentLabel = isCancelled ? "Cancelled" : group.isClosing ? "Close" : "Open";
 
         return (
           <div key={group.id}>
@@ -75,42 +74,28 @@ export default function MobileExecutedList({ groups, shareDataFor }: MobileExecu
             <Card
               tone={cardTone}
               testId={`mobile-executed-${group.id}`}
-              ariaLabel={`${group.symbol} ${pillLabel}`}
+              ariaLabel={`${group.symbol} ${intentLabel}`}
               onClick={canExpand ? () => setExpandedId(isExpanded ? null : group.id) : undefined}
               ariaExpanded={canExpand ? isExpanded : undefined}
             >
-              <div className="mobile-card__title-row">
-                <div className="mobile-card__title">
-                  <span>{group.symbol}</span>
-                  <span className={`pill ${pillClass}`}>{pillLabel}</span>
+              <div className="m-order-row">
+                <div className="m-order-main">
+                  <span className="m-order-symbol">{group.symbol}</span>
+                  <span className={`m-order-intent${isCancelled ? " m-order-intent--cancelled" : group.isClosing ? " m-order-intent--close" : ""}`}>{intentLabel}</span>
                   {isCancelled ? <XCircle size={12} className="cancelled-icon" /> : null}
                 </div>
-                <div className="mobile-card__pnl">
-                  <div className={`mobile-card__pnl-value mobile-card-row__value--${pnl.tone}`}>{pnl.text}</div>
-                </div>
+                <div className={`m-order-price mobile-card-row__value--${pnl.tone}`}>{pnl.text}</div>
               </div>
 
               {cleanDescription ? (
-                <div className="mobile-card__subtitle">{cleanDescription}</div>
+                <div className="m-order-note">{cleanDescription}</div>
               ) : null}
 
-              <div className="mobile-card__metrics">
-                <div className="mobile-card__metric">
-                  <span className="mobile-card__metric-label">Qty</span>
-                  <span className="mobile-card__metric-value">{group.totalQuantity}</span>
-                </div>
-                <div className="mobile-card__metric">
-                  <span className="mobile-card__metric-label">Net</span>
-                  <span className="mobile-card__metric-value">{group.netPrice != null ? fmtPrice(group.netPrice) : "--"}</span>
-                </div>
-                <div className="mobile-card__metric">
-                  <span className="mobile-card__metric-label">Comm</span>
-                  <span className="mobile-card__metric-value">{group.totalCommission !== 0 ? fmtPrice(group.totalCommission) : "--"}</span>
-                </div>
-              </div>
-
-              <div className="mobile-card__chevron-row">
-                <span className="mobile-card__subtitle">{formatExecutedFillTime(group.time)}</span>
+              <div className="m-order-meta">
+                <span className="m-order-fill">{group.totalQuantity}</span>
+                <span>{group.netPrice != null ? fmtPrice(group.netPrice) : "--"} net</span>
+                <span>{group.totalCommission !== 0 ? fmtPrice(group.totalCommission) : "--"} comm</span>
+                <span>{formatExecutedFillTime(group.time)}</span>
                 {canExpand ? (
                   <span className="mobile-card__chevron" aria-hidden>
                     {isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
