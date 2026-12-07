@@ -111,6 +111,7 @@ async function setupBaseMocks(page: Page) {
 }
 
 test.describe("Mobile executed orders", () => {
+  // Phone fill cards say Close / Open. Share and Story are unchanged.
   test("pictured TQQQ Story carries entry, exit and hold timing into the real PNG", async ({ page }, testInfo) => {
     await setupBaseMocks(page);
     await page.clock.setFixedTime(new Date("2026-10-13T17:00:00Z"));
