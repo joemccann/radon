@@ -1,11 +1,11 @@
 {
-  "generated_at": "2026-12-06T10:00:10Z",
-  "node_count": 4470,
+  "generated_at": "2026-12-07T10:00:08Z",
+  "node_count": 4474,
   "edge_count": 9093,
   "areas": {
-    "web": 2454,
+    "web": 2455,
     "site": 134,
-    "scripts": 1657,
+    "scripts": 1660,
     "cloud": 182,
     "lib": 25,
     "tests": 15,
@@ -60,7 +60,7 @@
     {
       "id": "web/tests",
       "area": "web",
-      "count": 1195
+      "count": 1196
     },
     {
       "id": "site/app",
@@ -115,7 +115,7 @@
     {
       "id": "scripts/api",
       "area": "scripts",
-      "count": 160
+      "count": 161
     },
     {
       "id": "scripts/backtest",
@@ -240,7 +240,7 @@
     {
       "id": "scripts/tests",
       "area": "scripts",
-      "count": 905
+      "count": 907
     },
     {
       "id": "scripts/trade_blotter",
