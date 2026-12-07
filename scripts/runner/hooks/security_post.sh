@@ -759,6 +759,8 @@ main() {
   echo "status=$status_line"
   if [[ -z "${PHASE_STATUS:-}" ]]; then publish_private_report; else REPORT_URL=""; fi
   pr="$(resolve_pr_url)"
+  # A published PR is a change even when this phase left HEAD where it found it.
+  [[ -z "$pr" ]] || PHASE_CHANGED=1
   compute_unreviewed
   drop_unproven_audited_sha
   report

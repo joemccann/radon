@@ -111,6 +111,7 @@ import {
   type OpenOrdersDensity,
 } from "@/lib/orders/ordersUx";
 import { formatRelativeTime } from "@/lib/adminFormat";
+import { ORDERS_SNAPSHOT_STALE_THRESHOLD_MS } from "@/lib/useSnapshotStaleness";
 import { computeLegImpliedValue, computeOrderImpliedValue } from "@/lib/impliedValue";
 import { useRiskFreeRate } from "@/lib/useRiskFreeRate";
 import { useColumnVisibility } from "@/lib/useColumnVisibility";
@@ -2370,10 +2371,12 @@ function OrdersSections({
   orders,
   prices,
   portfolio,
+  ordersError = null,
 }: {
   orders: OrdersData | null;
   prices?: Record<string, PriceData>;
   portfolio?: PortfolioData | null;
+  ordersError?: string | null;
 }) {
   const { pendingCancels, pendingModifies, cancelledOrders, requestCancel, requestModify, pushNotification } = useOrderActions();
   // T-462: the feed-disconnect arm of quoteSubmitGate is dead unless the
@@ -2681,6 +2684,33 @@ function OrdersSections({
   }, []);
 
   if (!orders) {
+    if (showMobileOrders) {
+      const failed = Boolean(ordersError);
+      return (
+        <div className="section" data-testid="orders-loading" data-state={failed ? "error" : "loading"}>
+          <div className="section-header">
+            <h2 className="section-title">
+              <ClipboardList size={14} />
+              Orders
+              <InfoTooltip text={SECTION_TOOLTIPS["Open Orders"]} />
+            </h2>
+            <span className="orders-mobile-state">{failed ? "Unavailable" : "Loading"}</span>
+          </div>
+          <div className="section-body p-6">
+            {failed ? (
+              <SectionEmptyState
+                icon={TriangleAlert}
+                headline="Orders unavailable"
+                secondary="The last read failed. Working orders stay hidden until a read succeeds."
+                testId="orders-mobile-error"
+              />
+            ) : (
+              <SpectralLoader label="Loading orders" />
+            )}
+          </div>
+        </div>
+      );
+    }
     return (
       <div className="section" data-testid="orders-loading">
         <div className="section-header">
@@ -2705,6 +2735,10 @@ function OrdersSections({
   const lastSyncLabel = orders.last_sync
     ? formatRelativeTime(orders.last_sync)
     : null;
+  const syncAgeMs = orders.last_sync ? Date.now() - Date.parse(orders.last_sync) : Number.POSITIVE_INFINITY;
+  const syncState = !lastSyncLabel || !Number.isFinite(syncAgeMs) || syncAgeMs > ORDERS_SNAPSHOT_STALE_THRESHOLD_MS
+    ? "stale"
+    : "fresh";
 
   return (
     <>
@@ -2739,7 +2773,8 @@ function OrdersSections({
         onClose={closeDialog}
       />
 
-      <div className="orders-command-strip" data-testid="orders-command-strip">
+      <div className={showMobileOrders ? "orders-page--phone" : undefined}>
+      <div className={`orders-command-strip${showMobileOrders ? " orders-command-strip--phone" : ""}`} data-testid="orders-command-strip">
         <span className="orders-command-strip__stat">
           <span className="orders-command-strip__label">Working</span>
           <span className="orders-command-strip__value">{openOrdersSummary.workingCount}</span>
@@ -2752,18 +2787,18 @@ function OrdersSections({
           <span className="orders-command-strip__label">Fills today</span>
           <span className="orders-command-strip__value">{positionGroups.length}</span>
         </span>
-        {lastSyncLabel && (
-          <span className="orders-command-strip__stat" title={orders.last_sync ?? undefined}>
+        {(lastSyncLabel || showMobileOrders) && (
+          <span className="orders-command-strip__stat" data-sync={syncState} title={orders.last_sync || undefined}>
             <span className="orders-command-strip__label">Last sync</span>
-            <span className="orders-command-strip__value">{lastSyncLabel}</span>
+            <span className="orders-command-strip__value">{lastSyncLabel ?? "unavailable"}</span>
           </span>
         )}
-        <span className="orders-command-strip__jumps">
+        <nav className="orders-command-strip__jumps" aria-label="Order sections">
           <a className="orders-command-strip__jump" href="#orders-open">Open</a>
           <a className="orders-command-strip__jump" href="#orders-executed">Executed</a>
           <a className="orders-command-strip__jump" href="#orders-historical">Historical</a>
           <a className="orders-command-strip__jump" href="#orders-cash">Cash</a>
-        </span>
+        </nav>
       </div>
 
       <div className="section" id="orders-open">
@@ -2773,8 +2808,27 @@ function OrdersSections({
             Open Orders
             <InfoTooltip text={SECTION_TOOLTIPS["Open Orders"]} />
           </h2>
+          {showMobileOrders ? (
+            <div className="orders-mobile-tools" data-testid="open-orders-tools">
+              <TableSearch
+                query={openFilter.query}
+                setQuery={openFilter.setQuery}
+                placeholder="Filter orders..."
+                resultCount={openFilter.filtered.length}
+                totalCount={openSort.sorted.length}
+                inputId="orders-open-filter"
+                inputRef={openOrdersFilterRef}
+              />
+              <p className="orders-mobile-counts">
+                <span>{openOrderRows.length} {openOrderRows.length === 1 ? "order" : "orders"}</span>
+                <span data-testid="open-orders-rth-count">{sessionCounts.rth} RTH</span>
+                <span data-testid="open-orders-ext-count" className={sessionCounts.ext > 0 ? "orders-mobile-counts__on" : undefined}>{sessionCounts.ext} EXT</span>
+                <span data-testid="open-orders-ovn-count" className={sessionCounts.ovn > 0 ? "orders-mobile-counts__on" : undefined}>{sessionCounts.ovn} OVN</span>
+              </p>
+            </div>
+          ) : (
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            {!showMobileOrders && bulkSelectedKeys.size > 0 && (
+            {bulkSelectedKeys.size > 0 && (
               <button
                 type="button"
                 className="btn-order-action btn-cancel"
@@ -2784,7 +2838,7 @@ function OrdersSections({
                 Cancel selected ({bulkSelectedKeys.size})
               </button>
             )}
-            {!showMobileOrders && openOrderRows.length > 0 && (
+            {openOrderRows.length > 0 && (
               <button
                 type="button"
                 className="btn-secondary orders-density-toggle"
@@ -2821,6 +2875,7 @@ function OrdersSections({
               {sessionCounts.ovn} OVN
             </span>
           </div>
+          )}
         </div>
         <div className="section-body">
           {openOrderRows.length === 0 ? (
@@ -3178,10 +3233,21 @@ function OrdersSections({
             Today&apos;s Executed Orders
             <InfoTooltip text={SECTION_TOOLTIPS["Today's Executed Orders"]} />
           </h2>
+          {showMobileOrders ? (
+            <div className="orders-mobile-tools" data-testid="executed-orders-tools">
+              <TableSearch query={execFilter.query} setQuery={execFilter.setQuery} placeholder="Filter fills..." resultCount={execFilter.filtered.length} totalCount={positionGroups.length} inputId="orders-executed-filter" />
+              <p className="orders-mobile-counts">
+                <span data-testid="executed-position-count">
+                  {positionGroups.length} {positionGroups.length === 1 ? "position" : "positions"}
+                </span>
+              </p>
+            </div>
+          ) : (
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <TableSearch query={execFilter.query} setQuery={execFilter.setQuery} placeholder="Filter fills..." resultCount={execFilter.filtered.length} totalCount={positionGroups.length} />
             <span className="pill neutral">{positionGroups.length} {positionGroups.length === 1 ? "POSITION" : "POSITIONS"}</span>
           </div>
+          )}
         </div>
         <div className="section-body">
           {positionGroups.length === 0 ? (
@@ -3308,6 +3374,7 @@ function OrdersSections({
       <HistoricalTradesSection defaultExpanded={openOrderRows.length === 0} />
 
       <CashFlowsSection />
+      </div>
     </>
   );
 }
@@ -3678,6 +3745,7 @@ type WorkspaceSectionsProps = {
   portfolio?: PortfolioData | null;
   portfolioLastSync?: string | null;
   orders?: OrdersData | null;
+  ordersError?: string | null;
   prices?: Record<string, PriceData>;
   depths?: Record<string, DepthBook>;
   tape?: Record<string, Trade[]>;
@@ -3686,7 +3754,7 @@ type WorkspaceSectionsProps = {
   marketState?: MarketState;
 };
 
-function WorkspaceSections({ section, portfolio, orders, prices, depths, tape, tickerParam, theme, marketState }: WorkspaceSectionsProps) {
+function WorkspaceSections({ section, portfolio, orders, ordersError, prices, depths, tape, tickerParam, theme, marketState }: WorkspaceSectionsProps) {
   switch (section) {
     case "dashboard":
       return null;
@@ -3704,7 +3772,7 @@ function WorkspaceSections({ section, portfolio, orders, prices, depths, tape, t
       // as it does for portfolio. No scanner/order bundle is needed here.
       return null;
     case "orders":
-      return <OrdersSections orders={orders ?? null} prices={prices} portfolio={portfolio} />;
+      return <OrdersSections orders={orders ?? null} ordersError={ordersError} prices={prices} portfolio={portfolio} />;
     case "scanner":
       return <ScannerSections />;
     case "discover":
