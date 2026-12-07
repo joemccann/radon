@@ -867,6 +867,66 @@ def test_follow_begin_marker_inside_a_held_value_does_not_release_its_prefix(log
     assert "next harmless" in joined
 
 
+@pytest.mark.parametrize("header", ["password: |\n", "password:\n"])
+def test_follow_begin_marker_inside_an_absorbed_value_does_not_release_its_prefix(logd, header):
+    # A key block may also start on an indented continuation line of a
+    # block-scalar or next-line value the context is absorbing. The text
+    # before the marker is still the value and stays dropped, as it does
+    # inside a held quoted value.
+    scrubber = logd.LineScrubber({})
+    marker = "-----{} CERTIFICATE-----\n"
+    lines = [header, "  opaquevalue111\n", "  opaquevalue222 " + marker.format("BEGIN"), "  opaquevalue333\n", marker.format("END"), "next harmless\n"]
+    out = [scrubber.feed(line) for line in lines]
+    joined = "\n".join(line for line in out if line is not None)
+    assert "opaquevalue" not in joined
+    assert "next harmless" in joined
+
+
+def test_follow_prose_before_an_inline_begin_marker_still_streams(logd):
+    # Outside a value, the text before an inline marker is log text and
+    # streams; only the block itself is redacted.
+    scrubber = logd.LineScrubber({})
+    marker = "-----{} CERTIFICATE-----\n"
+    lines = ["step one ok\n", "loading cert " + marker.format("BEGIN"), "opaquebody111\n", marker.format("END"), "next harmless\n"]
+    out = [scrubber.feed(line) for line in lines]
+    joined = "\n".join(line for line in out if line is not None)
+    assert "loading cert" in joined
+    assert "opaquebody" not in joined
+    assert "next harmless" in joined
+
+
+@pytest.mark.parametrize(
+    "gap",
+    [
+        ('password = "head"\n', "+ /* note */ `opaquevalue111\n"),
+        ('password = "head"\n', '+ /* note */ "opaquevalue111\n'),
+        ('password = "head"\n', '+ /* one */ /* two */ "opaquevalue111\n'),
+        ('password = "head" +\n', "/* note */ `opaquevalue111\n"),
+        ('password = "head"\n+ // note\n', "`opaquevalue111\n"),
+    ],
+)
+def test_follow_holds_a_literal_opened_after_a_comment_in_a_continuation_gap(logd, gap):
+    # The canonical rules join a literal that continues the value on the
+    # next line through a `+`, with block or line comments in the gap. The
+    # follower must track that quote too, or the body on the lines after
+    # it streams.
+    scrubber = logd.LineScrubber({})
+    header, opener = gap
+    lines = header.splitlines(keepends=True) + [opener, "opaquevalue222\n", "tail`\n" if "`" in opener else 'tail"\n', "next harmless\n"]
+    out = [scrubber.feed(line) for line in lines]
+    joined = "\n".join(line for line in out if line is not None)
+    assert "opaquevalue" not in joined
+    assert "next harmless" in joined
+
+
+def test_follow_comment_in_a_continuation_gap_does_not_hold_prose(logd):
+    # A `+` line whose literal closes, or that has no literal, is log text.
+    scrubber = logd.LineScrubber({})
+    lines = ["count = 1\n", '+ /* note */ "done" fine\n', "plain token here\n", "total = 2\n", "+ /* note */ 3\n", "next harmless\n"]
+    out = [scrubber.feed(line) for line in lines]
+    assert [line for line in out if line is not None] == [line.rstrip("\n") for line in lines]
+
+
 def test_follow_reads_a_line_without_its_nul_bytes_like_the_scrub_does(logd):
     # scrub_line drops NUL bytes before matching. The follower's own block
     # and quote detection must see the same text, or a marker split by a
