@@ -541,6 +541,13 @@ class TestRedaction:
         ("Authorization: Basic dXNlcjpwYXNzd29yZA==", "dXNlcjpwYXNzd29yZA=="),
         ("dsn postgres://admin:S3cretPw@db.host:5432/x", "S3cretPw"),
         ("jwt eyJhbGciOiJFZERTQSJ9.eyJpYXQiOjE3MH0.QWxhZGRpbg", "eyJpYXQiOjE3MH0"),
+        # Spaced assignment forms: shell traces, Python reprs, config echoes.
+        # The colon rule already tolerates whitespace; the `=` rule must too.
+        ("Authorization token = " + _FAKE_A, _FAKE_A),
+        ("password = correct-horse-battery", "correct-horse-battery"),
+        ("UW_TOKEN =" + _FAKE_HEX, _FAKE_HEX[:16]),
+        ("--client-secret= " + _FAKE_C, _FAKE_C),
+        ("cfg.api_key\t=\t" + _FAKE_B, _FAKE_B),
     ])
     def test_secrets_are_redacted(self, text, secret):
         out = serve.redact_secrets(text)
@@ -565,7 +572,7 @@ class TestRedaction:
         entries, _ = serve.parse_journal_json(_jline(1_000_000, "auth Bearer abcdefghijklmnop"), limit=300)
         assert "abcdefghijklmnop" not in entries[0]["message"]
 
-    @pytest.mark.parametrize("unit", ["x", "a-", "a.b_", "a.", "-a", "a+", "a_", "a/", "'a", '"a', "a:", "a="])
+    @pytest.mark.parametrize("unit", ["x", "a-", "a.b_", "a.", "-a", "a+", "a_", "a/", "'a", '"a', "a:", "a=", "a = ", "a =", " ="])
     def test_long_single_token_redacts_in_linear_time(self, unit):
         # A journal line that is one long token (no secret in it) must be
         # scanned once, not once per offset: the operator log view runs this
