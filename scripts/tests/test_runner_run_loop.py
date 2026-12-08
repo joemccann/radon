@@ -1736,6 +1736,23 @@ def test_a_clean_session_posts_every_phase(rig):
     assert "exit=0" in deliver and "state=skipped" in deliver and "reason=nothing-to-publish" in deliver  # pragma: allowlist secret
 
 
+def test_a_published_pr_with_no_commit_marks_delivery_changed(rig):
+    # find_pr returns a URL and the agent does not commit. Delivery is
+    # ran-changed. Audit and the fix-up stay ran-no-change: a PR is not a
+    # tree change. The no-PR case above stays green if the published
+    # assignment drops, and then delivery is skipped as nothing-to-publish.
+    rig.configure(AGENTS="grok", DEADMAN_LABEL="testing-nightly", DEADMAN_TITLE="Nightly testing runner")
+    proc = rig.run(STUB_PR_URL="https://github.com/stub/radon/pull/7")
+    assert proc.returncode == 0, rig.log()
+    audit = _one_phase(rig, "audit")
+    assert "exit=0" in audit and "state=ran-no-change" in audit, audit
+    remediate = _one_phase(rig, "remediate")
+    assert "exit=0" in remediate and "state=ran-no-change" in remediate, remediate
+    deliver = _one_phase(rig, "deliver")  # pragma: allowlist secret
+    assert "exit=0" in deliver and "state=ran-changed" in deliver, deliver  # pragma: allowlist secret
+    assert "nothing-to-publish" not in deliver  # pragma: allowlist secret
+
+
 def test_a_commit_without_a_pr_marks_the_fix_up_changed_and_delivery_failed(rig):  # pragma: allowlist secret
     rig.configure(AGENTS="grok", DEADMAN_LABEL="testing-nightly", DEADMAN_TITLE="Nightly testing runner")
     proc = rig.run(

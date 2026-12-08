@@ -469,6 +469,28 @@ def test_static_checks_run_before_pytest_on_changed_files(tmp_path: Path) -> Non
     )
 
 
+def test_web_typecheck_keeps_next_env_ambient_types(tmp_path: Path) -> None:
+    # T-630: the isolated tsconfig clears include, so CSS module types load
+    # only when next-env.d.ts is listed. The static-check test above never
+    # creates that file, so dropping the include stays green there.
+    repo = _repo(tmp_path)
+    _touch(repo, "web/next-env.d.ts", "web/tsconfig.json")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "ambient")
+    _git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+    _git(repo, "switch", "-q", "-c", "fix/x")
+    head = _commit(repo, "web/lib/chat.ts")
+    _executable(repo / "web/node_modules/.bin/tsc")
+    run = _ReadingRun()
+    assert _main(repo, f"refs/heads/fix/x {head} refs/heads/fix/x {ZERO}\n", run) == 0
+    projects = [json.loads(text) for text in run.projects]
+    assert len(projects) == 1, projects
+    names = [Path(path).name for path in projects[0]["files"]]
+    assert names.count("next-env.d.ts") == 1
+    assert "chat.ts" in names
+    assert projects[0]["include"] == []
+
+
 def test_oxlint_and_tsc_failures_block_the_push(tmp_path: Path, capsys) -> None:
     repo = _repo(tmp_path)
     _git(repo, "switch", "-q", "-c", "fix/x")
