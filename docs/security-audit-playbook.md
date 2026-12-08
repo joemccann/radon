@@ -467,7 +467,9 @@ line here whenever you ship a security fix.**
   the operator log view. Every pattern that begins with an open-ended
   character class anchors on a lookbehind that excludes that same class, or
   bounds the class, and the regression times each adversarial token shape
-  at the redaction window.
+  at the redaction window. Sibling keyed rules (`name: value`, `name=value`)
+  tolerate the same whitespace around their separator, so a shell trace or
+  repr that prints `name = value` is masked like the compact form.
   (`scripts/tests/test_control_service.py::TestRedaction`)
 
 - **The diagnostic capture redacts env files fail closed.** systemd
@@ -552,12 +554,16 @@ line here whenever you ship a security fix.**
   Tests: `scripts/tests/test_security_report_redaction.py`.
   The canonical scrubber `scripts/credential_redaction.py` and the public
   issue/PR sanitizer also redact multi-line private-key blocks, including a
-  block cut off before its END line. A block closes only at the END marker
-  that carries its own label, the rule the streaming log scrubber applies: an
-  END line with another label is body text, so the lines after it stay inside
-  the redaction. Both drop NUL bytes before matching, as the streaming scrubber
-  does, so a marker or key split by a NUL is still the same shape to the
-  redactor and the detector. Both cover cookie headers,
+  block cut off before its END line. In the canonical scrubber a block closes
+  only at the END marker that carries its own label, the rule the streaming
+  log scrubber applies: an END line with another label is body text, so the
+  lines after it stay inside the redaction. The scrubber and its detector
+  drop NUL bytes before matching, as the streaming log scrubber does, so a
+  marker or key split by a NUL is still the same shape to both. The public
+  issue/PR sanitizer (`scripts/nightly_issue_format.sanitize`, the sink
+  `scripts/github_pr_output.py` uses) closes at the first END line of any
+  private-key label, so the lines after a foreign END stay in the body, and
+  it does not drop NUL bytes before matching. Both cover cookie headers,
   session/CSRF keys and U, DU and F IB account ids. Cookie coverage is not just
   the raw `Set-Cookie: ...` header line: `cookie` is a credential key name in
   its own right, so a serialized header (`{"Cookie": "..."}`, a dict dump, an

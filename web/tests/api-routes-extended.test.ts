@@ -449,9 +449,7 @@ describe("GET /api/ticker/news — extended", () => {
   it("falls through to Yahoo when UW fails", async () => {
     // UW fetch fails
     mockFetch.mockResolvedValueOnce({ ok: false, json: async () => ({}) });
-    // Yahoo chart endpoint — triggers fallthrough to Yahoo search
-    mockFetch.mockResolvedValueOnce({ ok: false, json: async () => ({}) });
-    // Yahoo search endpoint
+    // Yahoo search endpoint (the chart host is not a news source)
     mockFetch.mockResolvedValueOnce({
       ok: true,
       json: async () => ({
@@ -477,13 +475,10 @@ describe("GET /api/ticker/news — extended", () => {
   });
 
   it("returns { data: [], source: 'none' } when all sources fail", async () => {
-    // UW fails
+    // UW fails, then Yahoo search fails. Extra mocks stay unused.
     mockFetch.mockResolvedValueOnce({ ok: false, json: async () => ({}) });
-    // Backend-owned UW attempt fails before Yahoo fallbacks.
     mockFetch.mockResolvedValueOnce({ ok: false, json: async () => ({}) });
-    // Yahoo chart fails
     mockFetch.mockResolvedValueOnce({ ok: false, json: async () => ({}) });
-    // Yahoo search fails
     mockFetch.mockResolvedValueOnce({ ok: false, json: async () => ({}) });
 
     const { GET } = await import("../app/api/ticker/news/route");
@@ -497,11 +492,9 @@ describe("GET /api/ticker/news — extended", () => {
 
   it("returns { data: [], source: 'none' } when governed UW and Yahoo fail", async () => {
     delete process.env.UW_TOKEN;
-    // Backend-owned UW attempt fails before Yahoo fallbacks.
+    // UW fails, then Yahoo search fails.
     mockFetch.mockResolvedValueOnce({ ok: false, json: async () => ({}) });
-    // Yahoo chart fails
     mockFetch.mockResolvedValueOnce({ ok: false, json: async () => ({}) });
-    // Yahoo search fails
     mockFetch.mockResolvedValueOnce({ ok: false, json: async () => ({}) });
 
     const { GET } = await import("../app/api/ticker/news/route");

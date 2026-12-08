@@ -116,27 +116,10 @@ async function fetchYahoo(
   limit: number,
   requestId: string,
 ): Promise<{ data: unknown[]; source: string } | null> {
-  try {
-    const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?modules=news`;
-    const res = await fetch(url, {
-      cache: "no-store",
-      headers: {
-        "User-Agent": "Mozilla/5.0",
-        Accept: "application/json",
-      },
-      signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS),
-    });
-
-    // Yahoo chart endpoint doesn't include news — try the search endpoint
-    if (!res.ok) {
-      return fetchYahooSearch(ticker, limit, requestId);
-    }
-
-    // If chart worked but no news, try search
-    return fetchYahooSearch(ticker, limit, requestId);
-  } catch {
-    return fetchYahooSearch(ticker, limit, requestId);
-  }
+  // The chart host does not carry headlines. Search is the Yahoo news
+  // source. A chart GET before it was a round-trip whose body was never
+  // read (PERF-085). UW remains the first source.
+  return fetchYahooSearch(ticker, limit, requestId);
 }
 
 async function fetchYahooSearch(

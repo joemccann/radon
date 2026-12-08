@@ -113,6 +113,26 @@ def read_latest_portfolio_snapshot(db: Optional[Any] = None) -> Optional[dict[st
     return _json_payload(_cell(rows[0], 0, "payload"))
 
 
+def read_recent_portfolio_snapshots(
+    limit: int = 32,
+    db: Optional[Any] = None,
+) -> list[dict[str, Any]]:
+    """Newest-first portfolio snapshots, up to ``limit`` rows.
+
+    Basis carry reads these to see a flat gap the single latest row hides.
+    """
+    rows = _db(db).execute(
+        "SELECT payload FROM portfolio_snapshots ORDER BY taken_at DESC LIMIT ?",
+        (int(limit),),
+    ).fetchall()
+    snapshots: list[dict[str, Any]] = []
+    for row in rows:
+        payload = _json_payload(_cell(row, 0, "payload"))
+        if isinstance(payload, dict):
+            snapshots.append(payload)
+    return snapshots
+
+
 PRICE_HISTORY_SYMBOL_CHUNK = 60
 
 
@@ -221,10 +241,13 @@ def _correction_counts_for_roots(
     The range is ``exec_id = root`` or ``root || '.' <= exec_id < root || '/'``
     so the primary key ``(account_id, exec_id)`` can seek. ``/`` is the byte
     after ``.``. Rows with a longer dotted id are grouped by their own root
-    and do not inflate the requested count.
+    and do not inflate the requested count. A row that also matches another
+    chunk's range is counted once: the statement split is an I/O bound, not
+    a second fact. Two revisions of one id stay two facts.
     """
     unique = list(dict.fromkeys(pair for pair in pairs if pair[0] and pair[1]))
     counts: dict[tuple[str, str], int] = {}
+    seen: set[tuple[str, str, str]] = set()
     for start in range(0, len(unique), _CORRECTION_ROOT_CHUNK):
         chunk = unique[start:start + _CORRECTION_ROOT_CHUNK]
         clauses: list[str] = []
@@ -237,12 +260,17 @@ def _correction_counts_for_roots(
             )
             params.extend((account_id, root, root + ".", root + "/"))
         sql = (
-            "SELECT account_id, exec_id FROM position_execution_facts WHERE "
+            "SELECT account_id, exec_id, revision FROM position_execution_facts WHERE "
             + " OR ".join(clauses)
         )
         for row in target.execute(sql, tuple(params)).fetchall():
             account_id = str(_cell(row, 0, "account_id") or "")
             exec_id = str(_cell(row, 1, "exec_id") or "")
+            revision = str(_cell(row, 2, "revision") or "")
+            identity = (account_id, exec_id, revision)
+            if identity in seen:
+                continue
+            seen.add(identity)
             key = (account_id, _exec_correction_root(exec_id))
             counts[key] = counts.get(key, 0) + 1
     return counts

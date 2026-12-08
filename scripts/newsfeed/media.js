@@ -274,8 +274,16 @@ export function createImageDownloader({ mediaDir, client = defaultClient, getCoo
   async function download(postId, urls, { preserveSlots = false } = {}) {
     if (!Array.isArray(urls) || urls.length === 0) return [];
 
-    const cookieHeader = await resolveCookieHeader();
     const wanted = urls.slice(0, MAX_IMAGES_PER_POST);
+    // One jar read per download that actually fetches. A full cache hit
+    // must not call Playwright: hydrateLocalImages invokes download() once
+    // per post every cycle (PERF-084). Concurrent misses share this promise
+    // so the 4-wide pool does not multiply the lookup.
+    let cookieHeaderPromise = null;
+    function cookieHeaderForFetch() {
+      if (cookieHeaderPromise === null) cookieHeaderPromise = resolveCookieHeader();
+      return cookieHeaderPromise;
+    }
     if (urls.length > wanted.length) {
       console.warn(
         `[newsfeed] ${postId}: ${urls.length} images offered, downloading the first ${wanted.length}`,
@@ -293,6 +301,7 @@ export function createImageDownloader({ mediaDir, client = defaultClient, getCoo
       }
 
       try {
+        const cookieHeader = await cookieHeaderForFetch();
         const response = await fetchAllowedImage(client, absoluteUrl, cookieHeader);
         const format = await sanitizeImagePayload(response);
         const contentDigest = crypto.createHash("sha256").update(format.data).digest("hex").slice(0, 12);

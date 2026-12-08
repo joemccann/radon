@@ -1,11 +1,11 @@
 {
-  "generated_at": "2026-12-06T10:00:10Z",
-  "node_count": 4470,
-  "edge_count": 9093,
+  "generated_at": "2026-12-08T10:00:09Z",
+  "node_count": 4480,
+  "edge_count": 9100,
   "areas": {
-    "web": 2454,
+    "web": 2459,
     "site": 134,
-    "scripts": 1657,
+    "scripts": 1662,
     "cloud": 182,
     "lib": 25,
     "tests": 15,
@@ -25,7 +25,7 @@
     {
       "id": "web/e2e",
       "area": "web",
-      "count": 245
+      "count": 246
     },
     {
       "id": "web/e2e-setup-gate",
@@ -60,7 +60,7 @@
     {
       "id": "web/tests",
       "area": "web",
-      "count": 1195
+      "count": 1199
     },
     {
       "id": "site/app",
@@ -115,7 +115,7 @@
     {
       "id": "scripts/api",
       "area": "scripts",
-      "count": 160
+      "count": 161
     },
     {
       "id": "scripts/backtest",
@@ -240,7 +240,7 @@
     {
       "id": "scripts/tests",
       "area": "scripts",
-      "count": 905
+      "count": 909
     },
     {
       "id": "scripts/trade_blotter",
@@ -317,7 +317,7 @@
     {
       "id": "web/lib/types.ts",
       "area": "web",
-      "in": 314,
+      "in": 315,
       "out": 1,
       "test": false
     },
@@ -336,17 +336,17 @@
       "test": false
     },
     {
+      "id": "web/components/WorkspaceSections.tsx",
+      "area": "web",
+      "in": 28,
+      "out": 88,
+      "test": false
+    },
+    {
       "id": "scripts/api/__init__.py",
       "area": "scripts",
       "in": 115,
       "out": 0,
-      "test": false
-    },
-    {
-      "id": "web/components/WorkspaceSections.tsx",
-      "area": "web",
-      "in": 27,
-      "out": 87,
       "test": false
     },
     {
