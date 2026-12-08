@@ -53,9 +53,11 @@ _REDACTIONS: tuple[tuple[re.Pattern, str], ...] = (
                    + _SECRET_NAME + r"""['"]?\s*:\s*['"]?)([^\s'",;&}]+)"""),
         r"\1[REDACTED]",
     ),
+    # `token = x` (shell traces, reprs, config echoes) redacts like `token=x`;
+    # the `:` rule above already tolerates the same whitespace.
     (
         re.compile(r"(?i)((?<![A-Za-z0-9_.-])[A-Za-z0-9_.-]*" + _SECRET_NAME
-                   + r"[A-Za-z0-9_]*=)([^\s&;,\"']+)"),
+                   + r"[A-Za-z0-9_]*[ \t]*=[ \t]*)([^\s&;,\"']+)"),
         r"\1[REDACTED]",
     ),
     # 41+ hex chars: keys and digests. A 40-char git SHA and a 32-char page id
