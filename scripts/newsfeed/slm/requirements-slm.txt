@@ -114,7 +114,7 @@ fastapi==0.165.0
     # via
     #   --override /tmp/slm-overrides.txt
     #   llamafactory
-filelock==4.2.1
+filelock==4.3.0
     # via
     #   datasets
     #   huggingface-hub
