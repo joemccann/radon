@@ -177,7 +177,7 @@ The close re-admission (REL-331 / R-742) does not treat a lapsed wait as a book.
 
 ## Journal Lot-Matched Basis
 
-`scripts/clients/journal_basis.py:compute_open_basis_for_ticker(db, ticker)` reads raw journal rows and returns per-contract open basis. Used by `ib_sync.py:fetch_positions` to override IB's drifting VWAP with the original opening basis. Persisted-row optimization since 4c85847 (`open_basis` written by `journal_rehydrate.py` on every row) — the reader prefers the persisted value and falls back to recomputation only for older rows + rows written by the real-time daemon.
+`scripts/ib_sync.py:build_journal_basis_lookup` calls `compute_open_basis_and_net_qty_for_tickers`, and `fetch_positions` uses that lookup to override IB's drifting VWAP with the basis of the lot still open. Options are keyed `TICKER|YYYYMMDD|R|STRIKE` and prefer a persisted `open_basis` (`journal_rehydrate.py` since 4c85847), recomputing only for older rows and rows written by the real-time daemon. Stocks are keyed `TICKER|STK`, recompute the shares still open, and do not keep a persisted `open_basis` from a closed round trip. `compute_open_basis_for_ticker` is the option-only helper: it does not take `stock_tickers`.
 
 Full convention (per-contract vs per-share `avg_cost`) lives in `web/CLAUDE.md` since the display layer is where the bug surfaces.
 
