@@ -113,23 +113,105 @@ def read_latest_portfolio_snapshot(db: Optional[Any] = None) -> Optional[dict[st
     return _json_payload(_cell(rows[0], 0, "payload"))
 
 
+# Basis carry on the portfolio-sync minute. The stored payload also carries
+# marks, notes, account summary, and the risk report. Project the keys the
+# flat-gap check and the newest-row carry actually read so Hrana does not
+# ship the rest. One statement, primary-key order, same LIMIT as before.
+PORTFOLIO_CARRY_HISTORY_SQL = """
+SELECT CASE
+  WHEN json_valid(payload) THEN json_object(
+    'last_sync', json_extract(payload, '$.last_sync'),
+    'positions', json((
+      SELECT json_group_array(json(json_object(
+        'ticker', json_extract(pos.value, '$.ticker'),
+        'structure', json_extract(pos.value, '$.structure'),
+        'expiry', json_extract(pos.value, '$.expiry'),
+        'entry_date', json_extract(pos.value, '$.entry_date'),
+        'contracts', json_extract(pos.value, '$.contracts'),
+        'entry_cost', json_extract(pos.value, '$.entry_cost'),
+        'direction', json_extract(pos.value, '$.direction'),
+        'legs', json((
+          SELECT json_group_array(json(json_object(
+            'type', json_extract(leg.value, '$.type'),
+            'strike', json_extract(leg.value, '$.strike')
+          )))
+          FROM json_each(json_extract(pos.value, '$.legs')) AS leg
+        ))
+      )))
+      FROM json_each(payload, '$.positions') AS pos
+    ))
+  )
+  ELSE NULL
+END
+FROM portfolio_snapshots
+ORDER BY taken_at DESC
+LIMIT ?
+"""
+
+_CARRY_POSITION_KEYS = (
+    "ticker",
+    "structure",
+    "expiry",
+    "entry_date",
+    "contracts",
+    "entry_cost",
+    "direction",
+)
+
+
+def _slim_carry_snapshot(raw: Any) -> Optional[dict[str, Any]]:
+    """Drop null projection keys so a sparse stored row keeps its old shape."""
+    payload = _json_payload(raw)
+    if not isinstance(payload, dict):
+        return None
+    positions: list[dict[str, Any]] = []
+    for pos in payload.get("positions") or []:
+        if not isinstance(pos, dict):
+            continue
+        slim = {
+            key: pos[key]
+            for key in _CARRY_POSITION_KEYS
+            if pos.get(key) is not None
+        }
+        legs = []
+        for leg in pos.get("legs") or []:
+            if not isinstance(leg, dict):
+                continue
+            slim_leg = {
+                key: leg[key]
+                for key in ("type", "strike")
+                if leg.get(key) is not None
+            }
+            if slim_leg:
+                legs.append(slim_leg)
+        if legs:
+            slim["legs"] = legs
+        if slim:
+            positions.append(slim)
+    out: dict[str, Any] = {"positions": positions}
+    last_sync = payload.get("last_sync")
+    if last_sync:
+        out["last_sync"] = last_sync
+    return out
+
+
 def read_recent_portfolio_snapshots(
     limit: int = 32,
     db: Optional[Any] = None,
 ) -> list[dict[str, Any]]:
-    """Newest-first portfolio snapshots, up to ``limit`` rows.
+    """Newest-first carry view of portfolio snapshots, up to ``limit`` rows.
 
     Basis carry reads these to see a flat gap the single latest row hides.
     """
     rows = _db(db).execute(
-        "SELECT payload FROM portfolio_snapshots ORDER BY taken_at DESC LIMIT ?",
+        PORTFOLIO_CARRY_HISTORY_SQL,
         (int(limit),),
     ).fetchall()
     snapshots: list[dict[str, Any]] = []
     for row in rows:
-        payload = _json_payload(_cell(row, 0, "payload"))
-        if isinstance(payload, dict):
-            snapshots.append(payload)
+        slim = _slim_carry_snapshot(_cell(row, 0))
+        if slim is not None:
+            snapshots.append(slim)
     return snapshots
 
 
