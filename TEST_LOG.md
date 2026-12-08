@@ -1542,3 +1542,11 @@ Per-finding pre-commit focused gates passed 133 (T-538), 361 (T-540), 8 (T-541) 
 |---|---|---|
 | T-626 | DONE | Block comment in a concatenation gap streamed the secret: 7 failed / 1 passed (`/tmp/t626-red.log`). Gap walk skips the comment. Green 8 passed (`/tmp/t626-green.log`); file 76 passed ×3 and under `-n auto`. Closing rounds: pytest r1/r3 credentials xdist flake then serial 11 passed; r2 also a publisher connection refusal that passed alone. Vitest 11,777 passed / 21 skipped / 1,234 files each round. Cloud 58 failed / 4,352 passed / 23 skipped each round, 0 added / 0 removed against `5e947c387`. |
 | T-627 | DONE | Saturday wall clock rendered `+$9,600` instead of `+$9,597`: 1 failed / 1 passed (`/tmp/vitest-1-serial.log`). Saturday pin of the fixed file fails the same way (`/tmp/t627-pin-red.log`). Pinned Thursday 2026-12-03. Green 2 passed ×3. Product source unchanged. Closing rounds: same as T-626. |
+
+## 2026-12-08
+
+| ID | Status | Evidence |
+|---|---|---|
+| T-628 | DONE | Shell dropped `ordersError`: 1 failed / 6 passed, `expected 'loading' to be 'error'` (`/tmp/t628-red.log`). Layout file stayed green. Restored the prop. Green 7 passed (`/tmp/t628-green.log`). Product source unchanged. Closing rounds: pytest r1/r2 credentials xdist flake then serial green; r3 20,569 passed / 11 skipped. Vitest 11,793 passed / 21 skipped / 1,239 files each round. Cloud 58 known Darwin failures each round, 0 added / 0 removed against `97cfd5d95` after a r1 caddy listen flake passed alone. |
+| T-629 | DONE | Published flag dropped: delivery `state=skipped reason=nothing-to-publish` (`/tmp/t629-red.log`). Hook assignment dropped: `state=ran-no-change` (`/tmp/t629-security-red.log`). Restored both. Green 424 passed (`/tmp/t629-t630-green.log`). Product source unchanged. Closing rounds: same as T-628. |
+| T-630 | DONE | Ambient include dropped: generated files were `['chat.ts']` (`/tmp/t630-red.log`). Restored the include. Green in the same 424 passed. Product source unchanged. Closing rounds: same as T-628. |
