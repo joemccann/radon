@@ -13140,3 +13140,51 @@ Serial from the repo root, Python 3.13.18, `/bin/bash` 3.2.57, caddy on PATH (`/
 | 1 | credentials clock flake then serial 11 passed; 20,494 passed / 1 failed / 11 skipped / 40 subtests (108.36s) | 11,777 passed / 21 skipped / 1,234 files (49.52s) | 58 failed / 4,352 passed / 23 skipped (1062.00s) | 0 added / 0 removed |
 | 2 | credentials clock flake and one publisher connection refusal, both green alone; 20,493 passed / 2 failed / 11 skipped / 40 subtests (272.29s) | 11,777 passed / 21 skipped / 1,234 files (146.38s) | 58 failed / 4,352 passed / 23 skipped (1038.29s) | 0 added / 0 removed |
 | 3 | credentials clock flake then serial 11 passed; 20,494 passed / 1 failed / 11 skipped / 40 subtests (183.01s) | 11,777 passed / 21 skipped / 1,234 files (104.72s) | 58 failed / 4,352 passed / 23 skipped (1127.75s) | 0 added / 0 removed |
+
+## Delta audit 2026-12-08
+
+Range `c3c849368e9b5d70db74dc11728704dd069da2e0..97cfd5d95cbcccea83024371ce8eb9815dc1a456`: 44 paths. Checkpoint on issue #83 is `audited-through: c3c849368e9b5d70db74dc11728704dd069da2e0`. That comment carried no open verified finding. No open `testing/` pull request. Highest id before tonight T-627. Next ids T-628, T-629, T-630.
+
+Coverage thresholds (`vitest.config.ts:121-123`, lines 75 / functions 71 / branches 65) are unchanged. No new `skip` / `xfail` / `it.skip` / `test.skip` in the range. `web/tests/orders-shell-error-wire.test.tsx` is collected by the root Vitest job. `scripts/tests/test_pre_push.py` is the `test_[n-q]*` shard (`.github/workflows/ci.yml:409`). `scripts/tests/test_runner_run_loop.py` and `scripts/tests/test_runner_security_hooks.py` are named on the rest shard (`.github/workflows/ci.yml:427`). Re-triaged `TEST_LOG.md`: the checkpoint carried no open `T-###`. The last non-DONE rows were later marked DONE and were not on this checkpoint or the last five nights, so they were not reopened.
+
+The delta does not touch most of the suite. Delta-touched script files plus the two runner files this night edited were 589 passed ×3 (`/tmp/delta-scripts-1.log` through `-3`). Delta-touched Vitest files plus the new wire test were 65 passed ×3 (`/tmp/delta-vitest-1.log` through `-3`). `web/e2e/mobile-executed-journal.spec.ts` and `web/e2e/mobile-orders-layout.spec.ts` are Playwright and were left to CI. The standing full gates are the closing rounds below.
+
+Not filed: the ticker-news search host is pinned by `web/tests/demo-route-policy.test.ts` and `web/tests/ticker-news-yahoo-budget.test.ts`. Stock basis and the correction-count reader shipped with `scripts/tests/test_stock_basis_reopen.py` and `scripts/tests/test_position_return_capital_correction_count.py`. The newsfeed cookie skip shipped with `web/tests/newsfeed-image-cookie-budget.test.ts`. The executed-fill `Close` label is in the curated Playwright list (`.github/workflows/ci.yml:967`). The Darwin `cloud/tests` failures are the bash 3.2 baseline, not a new defect.
+
+### T-628 — P1 — the phone orders error is proven only on the panel, not the shell
+
+`web/components/WorkspaceSections.tsx:2686-2705` shows `data-state="error"` and `orders-mobile-error` only when `ordersError` is set. `web/tests/mobile-orders-layout.test.tsx:146-151` renders `WorkspaceSections` and passes `ordersError` itself. `web/components/WorkspaceShell.tsx:655` is the only place that prop is handed down. Dropping it left the layout file green (6 passed) and the phone on the loading pill (`/tmp/t628-red.log`: `expected 'loading' to be 'error'`). The shell today still passes the prop.
+
+Acceptance: a failed orders read rendered through `WorkspaceShell` on a 390px viewport shows `orders-loading` in `data-state="error"` and `orders-mobile-error`, and does not say "Loading orders".
+
+### T-629 — P2 — a published pull request with no commit can be marked as no change
+
+`scripts/runner/phase_status.sh:178-179` marks delivery `ran-changed` only when the published flag is 1. `scripts/runner/run_loop.sh:1122` sets that flag from `find_pr` (the signal path is `:1050`). `scripts/runner/hooks/security_post.sh:763` sets `PHASE_CHANGED` when the hook resolved a pull request. The no-PR session test stays green if either assignment drops. Dropping the run-loop assignments marked delivery `state=skipped reason=nothing-to-publish` (`/tmp/t629-red.log`). Dropping the hook assignment marked the posted line `state=ran-no-change` (`/tmp/t629-security-red.log`, 2 failed).
+
+Acceptance: a single-session run that finds a pull request and does not commit posts delivery `state=ran-changed`, and audit and the fix-up stay `state=ran-no-change`. The security hook's own marker is `state=ran-changed` when a pull request URL is resolved and HEAD did not move.
+
+### T-630 — P2 — the pre-push typecheck can drop CSS module types and stay green
+
+`scripts/ci/pre_push.py:372-375` adds `web/next-env.d.ts` to the web program because the isolated tsconfig clears `include`. `scripts/tests/test_pre_push.py` `test_static_checks_run_before_pytest_on_changed_files` never creates that file, so dropping the include stayed green there. With the file present and the include removed, the generated project listed only `chat.ts` (`/tmp/t630-red.log`).
+
+Acceptance: a web typecheck whose checkout contains `web/next-env.d.ts` lists that file once in the generated program and still clears `include`.
+
+Audited through: 97cfd5d95cbcccea83024371ce8eb9815dc1a456 on 2026-12-08 — 3 new findings
+
+## Remediation 2026-12-08
+
+| Finding | Status | Red / green evidence |
+|---|---|---|
+| T-628 | DONE | Shell prop dropped: 1 failed / 6 passed, `expected 'loading' to be 'error'` (`/tmp/t628-red.log`). Restored `web/components/WorkspaceShell.tsx:655`. Green: 7 passed (`/tmp/t628-green.log`). Product source unchanged. |
+| T-629 | DONE | Published flag dropped: delivery `state=skipped reason=nothing-to-publish` (`/tmp/t629-red.log`). Hook assignment dropped: `state=ran-no-change` (`/tmp/t629-security-red.log`). Restored both. Green: 424 passed (`/tmp/t629-t630-green.log`). Product source unchanged. |
+| T-630 | DONE | Ambient include dropped: generated files were `['chat.ts']` (`/tmp/t630-red.log`). Restored `scripts/ci/pre_push.py:372-375`. Green in the same 424 passed. Product source unchanged. |
+
+### Closing gates 2026-12-08
+
+Serial from the repo root, Python 3.13.18, `/bin/bash` 3.2.57, caddy on PATH (`/opt/homebrew/bin/caddy`), node v26.12.1. Pytest r1 and r2 hit `test_real_stalled_vault_stops_at_request_deadline_or_disconnect[True]` under xdist (elapsed about 1.00s against a 1.0s bound). Serial re-run 11 passed (`/tmp/pytest-1-serial.log`) and 2 passed (`/tmp/pytest-2-serial.log`). R3 passed with no flake. Vitest EXIT 0 each round. Cloud EXIT 1 each round. R1 added `test_caddyfile.py::TestRestartWindowMechanism::test_request_during_an_upstream_gap_is_served_not_502ed` (`caddy never started listening`); the file passed alone, 60 passed (`/tmp/cloud-1-caddy-serial.log`). After that, the sorted FAILED list matched a worktree of `97cfd5d95` (0 added / 0 removed). Linux CI is the authority for that suite. The Darwin failures are `pin[@]` unbound under bash 3.2, in `test_ib_gateway_control.py` (35), `test_sync_control_plane.py` (9), `test_control_service_wiring.py` (6), `test_operator_topology_lifecycle.py` (5), and one each in `test_app_runtime.py`, `test_media_publication.py` and `test_monorepo_cutover.py`.
+
+| Round | Root pytest | Vitest | cloud/tests | FAILED vs `97cfd5d95` |
+|---|---|---|---|---|
+| 1 | credentials clock flake then serial 11 passed; 20,568 passed / 1 failed / 11 skipped / 40 subtests (126.04s) | 11,793 passed / 21 skipped / 1,239 files (49.71s) | 59 failed including one caddy listen flake that passed alone; 4,356 passed / 23 skipped (1187.85s) | 0 added / 0 removed after the serial re-run |
+| 2 | credentials clock flake then serial 2 passed; 20,568 passed / 1 failed / 11 skipped / 40 subtests (194.41s) | 11,793 passed / 21 skipped / 1,239 files (140.61s) | 58 failed / 4,357 passed / 23 skipped (1068.03s) | 0 added / 0 removed |
+| 3 | 20,569 passed / 11 skipped / 40 subtests (162.24s) | 11,793 passed / 21 skipped / 1,239 files (99.63s) | 58 failed / 4,357 passed / 23 skipped (1133.14s) | 0 added / 0 removed |
