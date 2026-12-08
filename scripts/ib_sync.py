@@ -1480,11 +1480,29 @@ def _fill_signed_qty(side, shares) -> float:
     return 0.0
 
 
+def _fill_commission(fill) -> float:
+    """Commission on one fill, or 0 when IB has not reported it.
+
+    ``Fill.commissionReport.commission`` is the fee (positive) or rebate
+    (negative). The report is absent until IB sends it, and an unset report
+    carries the DBL_MAX sentinel rather than zero.
+    """
+    report = getattr(fill, "commissionReport", None)
+    raw = getattr(report, "commission", None) if report is not None else None
+    if not is_valid_ib_number(raw):
+        return 0.0
+    return float(raw)
+
+
 def build_fill_basis(fills) -> dict[str, dict]:
     """FIFO remaining inventory from this session's option and stock fills.
 
     Options are keyed like journal basis (``TICKER|YYYYMMDD|R|STRIKE``).
-    Stocks are ``TICKER|STK`` with multiplier 1. Used when IB avgCost is a
+    Stocks are ``TICKER|STK`` with multiplier 1. Each lot's per-share price
+    includes that fill's commission the way IB's avgCost does: a buy costs
+    ``qty * price * multiplier + commission``; a short's avgCost is the sale
+    minus the fee, because unrealized P&L is ``(mark - avgCost) * signed
+    position``. A missing commission is zero. Used when IB avgCost is a
     lagged VWAP and the journal still holds a same-sized stale open lot.
     """
     buckets: dict[str, list[tuple[datetime, float, float]]] = {}
@@ -1543,8 +1561,18 @@ def build_fill_basis(fills) -> dict[str, dict]:
             multiplier = multiplier_default
         if not math.isfinite(multiplier) or multiplier <= 0:
             multiplier = multiplier_default
+        qty = abs(signed)
+        commission = _fill_commission(fill)
+        # Fee per share of premium. Buys add it (higher avgCost). Shorts
+        # subtract it so (mark - avgCost) * negative size is a loss at the
+        # fill price. Closing lots are consumed by the FIFO walk and do not
+        # change the basis of shares still open.
+        fee_per_share = commission / (qty * multiplier)
+        per_share = price_f + fee_per_share if signed > 0 else price_f - fee_per_share
+        if not math.isfinite(per_share):
+            continue
         buckets.setdefault(key, []).append(
-            (_fill_exec_time(fill), signed, price_f, multiplier)
+            (_fill_exec_time(fill), signed, per_share, multiplier)
         )
 
     out: dict[str, dict] = {}
