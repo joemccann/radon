@@ -81,6 +81,27 @@ def test_reads_latest_portfolio_snapshot(readers, conn):
     assert readers.read_latest_portfolio_snapshot(conn) == {"positions": [{"ticker": "NEW"}]}
 
 
+def test_reads_recent_portfolio_snapshots_newest_first(readers, conn):
+    conn.execute(
+        "INSERT INTO portfolio_snapshots (taken_at, payload) VALUES (?, ?)",
+        ("2026-06-22T10:00:00Z", json.dumps({"positions": [{"ticker": "OLD"}]})),
+    )
+    conn.execute(
+        "INSERT INTO portfolio_snapshots (taken_at, payload) VALUES (?, ?)",
+        ("2026-06-23T10:00:00Z", json.dumps({"positions": [{"ticker": "NEW"}]})),
+    )
+    conn.execute(
+        "INSERT INTO portfolio_snapshots (taken_at, payload) VALUES (?, ?)",
+        ("2026-06-24T10:00:00Z", "not-json"),
+    )
+    conn.commit()
+
+    assert readers.read_recent_portfolio_snapshots(limit=10, db=conn) == [
+        {"positions": [{"ticker": "NEW"}]},
+        {"positions": [{"ticker": "OLD"}]},
+    ]
+
+
 def test_reads_positions_from_latest_portfolio_snapshot(readers, conn):
     conn.execute(
         "INSERT INTO portfolio_snapshots (taken_at, payload) VALUES (?, ?)",
