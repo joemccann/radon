@@ -870,8 +870,23 @@ def test_the_deadman_is_the_machine_readable_phase_line(rig):
     comment = rig.comment()
     assert comment.startswith("issue comment 204 -R joemccann/radon --body <!-- radon-phase ")
     assert f"loop={rig.loop} phase=audit exit=0" in comment
+    assert "state=ran-no-change" in comment
     assert "audited-through" not in comment
     assert "**OK" not in comment
+
+
+def test_a_published_pr_marks_the_phase_changed_when_head_did_not_move(rig):
+    # The hook posts the marker itself. A PR on the loop prefix is a change
+    # even when this phase left HEAD where it found it. The tree-diff tests
+    # never resolve a PR, so dropping the assignment stays green there.
+    rig.post(
+        output=f"{rig.marker} audit run_id=r1\n",
+        STUB_PR_LIST="https://github.com/joemccann/radon/pull/901",
+    )
+    comment = rig.comment()
+    assert f"loop={rig.loop} phase=audit exit=0" in comment
+    assert "state=ran-changed" in comment
+    assert "state=ran-no-change" not in comment
 
 
 def _issue_comments(rig):
