@@ -76,7 +76,15 @@ from db.readers import (
     read_journal_entry_date_maps,
     read_latest_portfolio_snapshot,
     read_open_orders,
+    read_recent_portfolio_snapshots,
 )
+
+# Tests patch ``read_recent_portfolio_snapshots``. The real reader hits Turso,
+# which pytest refuses, so the unpatched name is skipped under pytest.
+_UNPATCHED_RECENT_SNAPSHOTS = read_recent_portfolio_snapshots
+# ~16 min at the 30s portfolio sync. Older flat gaps are caught by stock
+# journal basis (which beats carry) and by session fills still in hand.
+_FLAT_GAP_LOOKBACK = 32
 
 DEFAULT_PORT = DEFAULT_GATEWAY_PORT
 DEFAULT_CLIENT_ID = CLIENT_IDS["ib_sync"]
@@ -184,7 +192,9 @@ def format_option_structure(contract, position) -> str:
         right = 'Call' if contract.right == 'C' else 'Put'
         return f"{right} ${contract.strike} ({contract.lastTradeDateOrContractMonth})"
     elif contract.secType == 'STK':
-        return f"Stock ({position} shares)"
+        # Share count is already ``contracts`` on the position. Embedding it
+        # here printed "Stock (15000.0 shares)" under that count.
+        return "Stock"
     else:
         return contract.secType
 
@@ -974,10 +984,11 @@ def _journal_basis_key(symbol: str, expiry, right, strike) -> Optional[str]:
 def build_journal_basis_lookup(client: IBClient, db=None) -> dict[str, float]:
     """Build a per-contract open-basis lookup from raw journal rows.
 
-    Also records the journal net qty for each option contract on the returned
-    dict's ``net_qty`` sidecar so ``fetch_positions`` can reject an override
-    whose journal basis reflects fewer fills than the live position holds
-    (the MU 1050 C incomplete-journal class). ``db`` is injectable for tests.
+    Also records the journal net qty for each option contract and each
+    stock (``TICKER|STK``) on the returned dict's ``net_qty`` sidecar so
+    ``fetch_positions`` can reject an override whose journal basis reflects
+    fewer fills than the position holds (the MU 1050 C incomplete-journal
+    class). ``db`` is injectable for tests.
     """
     lookup: dict[str, float] = {}
     net_qty_lookup: dict[str, float] = {}
@@ -994,7 +1005,13 @@ def build_journal_basis_lookup(client: IBClient, db=None) -> dict[str, float]:
         if getattr(getattr(pos, "contract", None), "secType", None) == "OPT"
         and getattr(getattr(pos, "contract", None), "symbol", None)
     ]
-    if not option_positions:
+    stock_positions = [
+        pos
+        for pos in raw_positions
+        if getattr(getattr(pos, "contract", None), "secType", None) == "STK"
+        and getattr(getattr(pos, "contract", None), "symbol", None)
+    ]
+    if not option_positions and not stock_positions:
         return _with_net_qty(lookup, net_qty_lookup)
 
     if db is None:
@@ -1005,6 +1022,7 @@ def build_journal_basis_lookup(client: IBClient, db=None) -> dict[str, float]:
             return _with_net_qty(lookup, net_qty_lookup)
 
     tickers = sorted({str(pos.contract.symbol).strip().upper() for pos in option_positions})
+    stock_tickers = sorted({str(pos.contract.symbol).strip().upper() for pos in stock_positions})
     journal_keys: set[str] = set()
     conid_keys: dict[str, str] = {}
     for pos in option_positions:
@@ -1027,9 +1045,10 @@ def build_journal_basis_lookup(client: IBClient, db=None) -> dict[str, float]:
             tickers=tickers,
             contract_keys=sorted(journal_keys),
             conid_keys=conid_keys,
+            stock_tickers=stock_tickers,
         )
     except Exception as exc:
-        joined_tickers = ", ".join(tickers)
+        joined_tickers = ", ".join(sorted(set(tickers) | set(stock_tickers)))
         print(
             "  Warning: journal basis batch lookup failed for "
             f"{joined_tickers}, falling back to IB avgCost: {exc}"
@@ -1192,12 +1211,16 @@ def fetch_positions(
         else:
             entry_cost = abs(avg_cost * position_size)
 
-        journal_key = _journal_basis_key(
-            contract.symbol,
-            getattr(contract, 'lastTradeDateOrContractMonth', None),
-            getattr(contract, 'right', None),
-            getattr(contract, 'strike', None),
-        )
+        symbol = str(getattr(contract, "symbol", "") or "").strip().upper()
+        if getattr(contract, "secType", None) == "STK" and symbol:
+            journal_key = f"{symbol}|STK"
+        else:
+            journal_key = _journal_basis_key(
+                contract.symbol,
+                getattr(contract, 'lastTradeDateOrContractMonth', None),
+                getattr(contract, 'right', None),
+                getattr(contract, 'strike', None),
+            )
         basis_source = "ib"
         if journal_key and journal_key in journal_basis_lookup and position_size != 0:
             journal_net = journal_net_qty_lookup.get(journal_key)
@@ -1458,11 +1481,11 @@ def _fill_signed_qty(side, shares) -> float:
 
 
 def build_fill_basis(fills) -> dict[str, dict]:
-    """FIFO remaining inventory from this session's option fills.
+    """FIFO remaining inventory from this session's option and stock fills.
 
-    Keyed like journal basis (``TICKER|YYYYMMDD|R|STRIKE``). Used when IB
-    avgCost is a lagged VWAP and the journal still holds a same-sized stale
-    open lot — Today's Executed Orders already shows the live fill price.
+    Options are keyed like journal basis (``TICKER|YYYYMMDD|R|STRIKE``).
+    Stocks are ``TICKER|STK`` with multiplier 1. Used when IB avgCost is a
+    lagged VWAP and the journal still holds a same-sized stale open lot.
     """
     buckets: dict[str, list[tuple[datetime, float, float]]] = {}
     for fill in fills or []:
@@ -1470,15 +1493,24 @@ def build_fill_basis(fills) -> dict[str, dict]:
         execution = getattr(fill, "execution", None)
         if contract is None or execution is None:
             continue
-        if getattr(contract, "secType", None) != "OPT":
-            continue
-        key = _journal_basis_key(
-            getattr(contract, "symbol", None),
-            getattr(contract, "lastTradeDateOrContractMonth", None),
-            getattr(contract, "right", None),
-            getattr(contract, "strike", None),
-        )
-        if not key:
+        sec_type = getattr(contract, "secType", None)
+        if sec_type == "STK":
+            symbol = str(getattr(contract, "symbol", "") or "").strip().upper()
+            if not symbol:
+                continue
+            key = f"{symbol}|STK"
+            multiplier_default = 1.0
+        elif sec_type == "OPT":
+            key = _journal_basis_key(
+                getattr(contract, "symbol", None),
+                getattr(contract, "lastTradeDateOrContractMonth", None),
+                getattr(contract, "right", None),
+                getattr(contract, "strike", None),
+            )
+            if not key:
+                continue
+            multiplier_default = 100.0
+        else:
             continue
         signed = _fill_signed_qty(
             getattr(execution, "side", None), getattr(execution, "shares", 0)
@@ -1505,11 +1537,12 @@ def build_fill_basis(fills) -> dict[str, dict]:
         # the multiplier ratio, and `session_fills` beats the journal's
         # correct lot basis. R-373.
         try:
-            multiplier = float(getattr(contract, "multiplier", None) or 100.0)
+            raw_mult = getattr(contract, "multiplier", None)
+            multiplier = float(raw_mult) if raw_mult not in (None, "") else multiplier_default
         except (TypeError, ValueError):
-            multiplier = 100.0
+            multiplier = multiplier_default
         if not math.isfinite(multiplier) or multiplier <= 0:
-            multiplier = 100.0
+            multiplier = multiplier_default
         buckets.setdefault(key, []).append(
             (_fill_exec_time(fill), signed, price_f, multiplier)
         )
@@ -1603,6 +1636,16 @@ def _basis_carry_key(ticker, structure, expiry) -> str:
     return f"{ticker}|{s}|{expiry}"
 
 
+def _entry_date_key(ticker, structure, expiry) -> str:
+    """Entry-date key. Older stock labels embed the share count; new ones
+    say ``Stock``. Both have to match or a label change restamps every
+    equity as opened today."""
+    s = structure or ""
+    if s.startswith("Stock"):
+        s = "Stock"
+    return f"{ticker}|{s}|{expiry}"
+
+
 def _fill_carry_key(fill) -> Optional[str]:
     """Contract key a session fill shares with ``_leg_carry_key``."""
     contract = getattr(fill, "contract", None)
@@ -1631,19 +1674,96 @@ def _leg_carry_key(ticker, expiry, leg: dict) -> Optional[str]:
 
 
 def _reopened_since(prior_signed: float, since, fills: list) -> bool:
-    """True when fills after ``since`` took the position through zero.
+    """Holds when the prior lot was closed and what is held now is a new one.
 
-    Walks the signed position from the prior snapshot's size. Reaching or
-    crossing zero means the lot the prior basis described was closed; what
-    is held now is a new lot, whatever its size.
+    Fills after ``since`` walk forward from the prior snapshot's size.
+    Fills at or before ``since`` walk backward: landing on zero and then
+    finding an older non-zero lot means the flat happened before the
+    previous snapshot, which already shows the new lot. Undoing back to
+    zero with nothing older is the open of this lot, not a gap, so a
+    same-session partial close still carries.
     """
+    ordered = sorted(fills, key=lambda item: item[0])
     running = prior_signed
-    for when, signed in sorted(fills, key=lambda item: item[0]):
+    for when, signed in ordered:
         if when <= since:
             continue
         running += signed
         if running == 0 or (running > 0) != (prior_signed > 0):
             return True
+
+    running = prior_signed
+    saw_flat = False
+    for when, signed in reversed(ordered):
+        if when > since:
+            continue
+        running -= signed
+        if abs(running) <= 1e-6:
+            saw_flat = True  # pragma: allowlist secret
+            running = 0.0
+            continue
+        if saw_flat:
+            return True  # pragma: allowlist secret
+    return False
+
+
+def _prior_snapshot_history() -> list[dict]:
+    """Newest-first snapshots for the flat-gap check.
+
+    Under pytest the real reader is skipped unless a test patched it.
+    Production reads the last ``_FLAT_GAP_LOOKBACK`` rows.
+    """
+    use_reader = (
+        not os.environ.get("PYTEST_CURRENT_TEST")
+        or read_recent_portfolio_snapshots is not _UNPATCHED_RECENT_SNAPSHOTS
+    )
+    if use_reader:
+        try:
+            recent = read_recent_portfolio_snapshots(_FLAT_GAP_LOOKBACK)
+        except Exception as exc:
+            print(
+                f"  basis carry: snapshot history unreadable ({type(exc).__name__}: {exc})",
+                file=sys.stderr,
+            )
+            recent = None
+        if recent:
+            return [row for row in recent if isinstance(row, dict)]
+    try:
+        prev = read_latest_portfolio_snapshot() or {}
+    except Exception as exc:
+        print(
+            f"  basis carry: latest snapshot unreadable ({type(exc).__name__}: {exc})",
+            file=sys.stderr,
+        )
+        return []
+    return [prev] if prev else []
+
+
+def _snapshot_holds(snapshot: dict, carry_key: str) -> bool:
+    for pos in snapshot.get("positions") or []:
+        if _basis_carry_key(pos.get("ticker"), pos.get("structure"), pos.get("expiry")) == carry_key:
+            return True  # pragma: allowlist secret
+    return False
+
+
+def _flat_gap_between_snapshots(history: list, carry_key: str) -> bool:
+    """Holds when ``carry_key`` was held, then missing, then held again.
+
+    ``history`` is newest first. A partial close stays present the whole
+    time. Absence only before the lot was opened is not a gap.
+    """
+    seen_present = False
+    absent_after_present = False
+    for snap in reversed(history):
+        if not isinstance(snap, dict):
+            continue
+        if not _snapshot_holds(snap, carry_key):
+            if seen_present:
+                absent_after_present = True  # pragma: allowlist secret
+            continue
+        if absent_after_present:
+            return True  # pragma: allowlist secret
+        seen_present = True  # pragma: allowlist secret
     return False
 
 
@@ -1685,8 +1805,10 @@ def convert_to_portfolio_format(account: dict, collapsed_positions: list, pnl_da
     prev_contract_dates: dict[str, str] = {}
     prev_basis: dict[str, dict] = {}
     prev_synced_at = None
+    history: list[dict] = []
     try:
-        prev = read_latest_portfolio_snapshot() or {}
+        history = _prior_snapshot_history()
+        prev = history[0] if history else {}
         try:
             prev_synced_at = datetime.fromisoformat(str(prev.get("last_sync") or ""))
             if prev_synced_at.tzinfo is None:
@@ -1694,7 +1816,7 @@ def convert_to_portfolio_format(account: dict, collapsed_positions: list, pnl_da
         except ValueError:
             prev_synced_at = None
         for p in prev.get("positions", []):
-            key = f"{p.get('ticker')}|{p.get('structure')}|{p.get('expiry')}"
+            key = _entry_date_key(p.get("ticker"), p.get("structure"), p.get("expiry"))
             ed = p.get("entry_date", "")
             # Only carry forward dates that aren't today (avoids inheriting
             # the old bug where every sync set entry_date = today)
@@ -1740,7 +1862,7 @@ def convert_to_portfolio_format(account: dict, collapsed_positions: list, pnl_da
             fills_by_key.setdefault(fill_key, []).append((when, signed))
 
     for pos in collapsed_positions:
-        key = f"{pos.get('ticker')}|{pos.get('structure')}|{pos.get('expiry')}"
+        key = _entry_date_key(pos.get("ticker"), pos.get("structure"), pos.get("expiry"))
         ticker = pos.get("ticker", "")
         structure = pos.get("structure", "")
         expiry = pos.get("expiry", "")
@@ -1806,9 +1928,10 @@ def convert_to_portfolio_format(account: dict, collapsed_positions: list, pnl_da
         # flip, or a position IB and the snapshot already agree on. A measured
         # basis (journal / session fills) wins and is left alone, as does a
         # journal-corrected leg (avg_cost != ib_avg_cost). Session fills that
-        # took the position through zero since the prior snapshot mean the
-        # prior lot was closed and this is a new one: no carry. A carried leg
-        # says so in ``basis_source``.
+        # took the position through zero, including a flat that closed before
+        # the previous snapshot, mean the prior lot was closed and this is a
+        # new one: no carry. So does a flat gap across snapshots (held, then
+        # absent, then held). A carried leg says so in ``basis_source``.
         pb = prev_basis.get(_basis_carry_key(ticker, structure, expiry))
         if pb is not None and len(legs) == 1:
             leg0 = legs[0]
@@ -1827,9 +1950,16 @@ def convert_to_portfolio_format(account: dict, collapsed_positions: list, pnl_da
             carry_key = _leg_carry_key(ticker, expiry, leg0)
             prior_signed = -pb["contracts"] if pb["direction"] == "SHORT" else pb["contracts"]
             reopened = (
-                prev_synced_at is not None
-                and carry_key is not None
-                and _reopened_since(prior_signed, prev_synced_at, fills_by_key.get(carry_key, []))
+                (
+                    prev_synced_at is not None
+                    and carry_key is not None
+                    and _reopened_since(
+                        prior_signed, prev_synced_at, fills_by_key.get(carry_key, [])
+                    )
+                )
+                or _flat_gap_between_snapshots(
+                    history, _basis_carry_key(ticker, structure, expiry)
+                )
             )
             if (
                 not journal_corrected

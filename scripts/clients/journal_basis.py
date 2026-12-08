@@ -386,12 +386,52 @@ def _fetch_journal_rows_for_tickers(db, tickers: Iterable[str]) -> list[Any]:
     return [row for _trade_id, row in accumulated]
 
 
+_QTY_EPS = 1e-6
+
+
+def _stock_open_lot_dollars(fills: list[dict[str, Any]]) -> Optional[float]:
+    """Dollar cost of the shares still open, average-cost.
+
+    A fill that takes the position through zero closes the old lot. Only the
+    shares still open keep a basis, so a close and reopen does not blend the
+    previous round trip into the new lot.
+    """
+    qty = 0.0
+    cost = 0.0
+    for fill in fills:
+        signed = float(fill["signed_qty"])
+        shares = abs(float(fill["qty"]))
+        total = abs(float(fill["total_cost"]))
+        if shares <= _QTY_EPS or signed == 0:
+            continue
+        if qty == 0 or (qty > 0) == (signed > 0):
+            qty += signed
+            cost += total
+            continue
+        close_qty = min(abs(qty), abs(signed))
+        unit = cost / abs(qty)
+        cost -= unit * close_qty
+        remainder = abs(signed) - close_qty
+        if remainder <= _QTY_EPS:
+            qty += signed
+            if abs(qty) <= _QTY_EPS:
+                qty = 0.0
+                cost = 0.0
+            continue
+        qty = math.copysign(remainder, signed)
+        cost = (total / shares) * remainder
+    if abs(qty) <= _QTY_EPS:
+        return None
+    return round(cost, 4)
+
+
 def _derive_journal_state_from_rows(
     rows: Iterable[Any],
     *,
     basis_tickers: Iterable[str] = (),
     option_net_keys: Iterable[str] = (),
     stock_net_tickers: Iterable[str] = (),
+    stock_basis_tickers: Iterable[str] = (),
     before: Optional[str] = None,
     conid_keys: Optional[dict[str, str]] = None,
 ) -> tuple[dict[str, float], dict[str, float]]:
@@ -408,16 +448,21 @@ def _derive_journal_state_from_rows(
     normalized_basis_tickers = {
         _normalize_ticker(ticker) for ticker in basis_tickers if _normalize_ticker(ticker)
     }
+    normalized_stock_basis = {
+        _normalize_ticker(ticker)
+        for ticker in stock_basis_tickers
+        if _normalize_ticker(ticker)
+    }
     normalized_stock_tickers = {
         _normalize_ticker(ticker)
         for ticker in stock_net_tickers
         if _normalize_ticker(ticker)
-    }
+    } | normalized_stock_basis
     normalized_option_keys = {str(key) for key in option_net_keys if str(key)}
 
     buckets: dict[str, dict[str, Any]] = {}
     basis_counted_parts: dict[str, set[str]] = {
-        ticker: set() for ticker in normalized_basis_tickers
+        ticker: set() for ticker in (normalized_basis_tickers | normalized_stock_basis)
     }
     net_qty_lookup = {key: 0.0 for key in sorted(normalized_option_keys)}
     net_qty_lookup.update(
@@ -439,6 +484,13 @@ def _derive_journal_state_from_rows(
             elif key in live_keys:
                 poisoned.add(key)
                 continue
+        if (
+            key is None
+            and ticker in normalized_stock_basis
+            and payload.get("strike") is None
+            and not payload.get("right")
+        ):
+            key = f"{ticker}|STK"
         qty_raw = payload.get("contracts")
         if qty_raw is None:
             qty_raw = payload.get("shares")
@@ -470,7 +522,7 @@ def _derive_journal_state_from_rows(
             ):
                 net_qty_lookup[net_target] += signed_qty
 
-        if ticker not in normalized_basis_tickers or key is None:
+        if key is None or ticker not in (normalized_basis_tickers | normalized_stock_basis):
             continue
 
         try:
@@ -512,6 +564,14 @@ def _derive_journal_state_from_rows(
         if net_qty == 0 or key in poisoned:
             continue
 
+        # Stocks recompute the open lot. A persisted open_basis on an older
+        # round trip would pin the closed lot after a reopen.
+        if key.endswith("|STK"):
+            dollars = _stock_open_lot_dollars(bucket["fills"])
+            if dollars is not None:
+                open_basis_lookup[key] = dollars
+            continue
+
         if bucket["latest_persisted_open_basis"] is not None:
             open_basis_lookup[key] = round(bucket["latest_persisted_open_basis"], 4)
             continue
@@ -540,17 +600,27 @@ def compute_open_basis_and_net_qty_for_tickers(
     tickers: Iterable[str],
     contract_keys: Iterable[str],
     conid_keys: Optional[dict[str, str]] = None,
+    stock_tickers: Iterable[str] = (),
 ) -> tuple[dict[str, float], dict[str, float]]:
-    """Read current option tickers once and derive basis plus net quantities."""
+    """Read current tickers once and derive basis plus net quantities.
+
+    ``stock_tickers`` adds ``TICKER|STK`` open-lot basis and net qty. Option
+    keys stay on ``tickers`` / ``contract_keys``.
+    """
     normalized_tickers = tuple(
         sorted({_normalize_ticker(ticker) for ticker in tickers if _normalize_ticker(ticker)})
     )
+    normalized_stocks = tuple(
+        sorted({_normalize_ticker(ticker) for ticker in stock_tickers if _normalize_ticker(ticker)})
+    )
     normalized_contract_keys = tuple(sorted({str(key) for key in contract_keys if str(key)}))
-    rows = _fetch_journal_rows_for_tickers(db, normalized_tickers)
+    fetch = tuple(sorted(set(normalized_tickers) | set(normalized_stocks)))
+    rows = _fetch_journal_rows_for_tickers(db, fetch)
     return _derive_journal_state_from_rows(
         rows,
         basis_tickers=normalized_tickers,
         option_net_keys=normalized_contract_keys,
+        stock_basis_tickers=normalized_stocks,
         conid_keys=conid_keys,
     )
 

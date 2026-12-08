@@ -113,6 +113,26 @@ def read_latest_portfolio_snapshot(db: Optional[Any] = None) -> Optional[dict[st
     return _json_payload(_cell(rows[0], 0, "payload"))
 
 
+def read_recent_portfolio_snapshots(
+    limit: int = 32,
+    db: Optional[Any] = None,
+) -> list[dict[str, Any]]:
+    """Newest-first portfolio snapshots, up to ``limit`` rows.
+
+    Basis carry reads these to see a flat gap the single latest row hides.
+    """
+    rows = _db(db).execute(
+        "SELECT payload FROM portfolio_snapshots ORDER BY taken_at DESC LIMIT ?",
+        (int(limit),),
+    ).fetchall()
+    snapshots: list[dict[str, Any]] = []
+    for row in rows:
+        payload = _json_payload(_cell(row, 0, "payload"))
+        if isinstance(payload, dict):
+            snapshots.append(payload)
+    return snapshots
+
+
 PRICE_HISTORY_SYMBOL_CHUNK = 60
 
 
