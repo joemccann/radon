@@ -256,6 +256,16 @@ def publish_optional_units(stage: Path):
         content = (source / name).read_bytes()
         atomic_root_file(SYSTEMD / name, content, 0o644)
         inventory.append(hashlib.sha256(content).hexdigest() + "  " + name)
+        dropins = source / f"{name}.d"
+        if dropins.is_dir():
+            for conf in sorted(
+                path for path in dropins.iterdir()
+                if path.is_file() and path.suffix == ".conf" and not path.is_symlink()
+            ):
+                trusted_tree(conf)
+                dest = SYSTEMD / f"{name}.d"
+                root_directory(dest, 0o755)
+                atomic_root_file(dest / conf.name, conf.read_bytes(), 0o644)
     atomic_root_file(INVENTORY, ("\n".join(inventory) + "\n").encode())
     policy_source = stage / "cloud/config/polkit/50-radon-services.rules"
     trusted_tree(policy_source)
