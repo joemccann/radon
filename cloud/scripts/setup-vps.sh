@@ -27,7 +27,7 @@ readonly BUN_VERSION="1.4.4"
 # Oct 21 2026 Node.js security release on the 22.x line (CVE-2026-111497 and
 # the other HIGH fixes in that release). Exact NodeSource package so a rerun
 # cannot stay on an older 22.x or on EOL 20.
-readonly NODE_VERSION="22.23.4"
+readonly NODE_VERSION="22.24.0"
 readonly VENV_DIR="${RADON_DIR}/.venv"
 readonly CADDY_CONFIG_PATH="${RADON_CADDY_CONFIG_PATH:-/etc/caddy/Caddyfile}"
 readonly CADDY_LOG_DIR="${RADON_CADDY_LOG_DIR:-/var/log/caddy}"
