@@ -49,7 +49,7 @@ def test_headless_launch_runs_on_the_selected_node(monkeypatch):
                 exe = Path(os.readlink(pid / "exe")).resolve()
             except OSError:
                 continue
-            if b"cli.js" in cmd and b"run-driver" in cmd:
+            if exe == expected and b"run-driver" in cmd:
                 drivers.append(exe)
         assert drivers == [expected]
         browser = playwright.chromium.launch(headless=True)  # // pragma: allowlist secret

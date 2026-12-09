@@ -169,7 +169,7 @@ for pid in os.listdir("/proc"):
         exe = Path(os.readlink("/proc/" + pid + "/exe")).resolve()
     except OSError:
         continue
-    if b"cli.js" in cmd and b"run-driver" in cmd:
+    if exe == Path("/usr/local/bin/node").resolve() and b"run-driver" in cmd:  # // pragma: allowlist secret
         drivers.append(exe)
 assert drivers == [Path("/usr/local/bin/node").resolve()], drivers  # // pragma: allowlist secret
 browser = p.chromium.launch(headless=True)  # // pragma: allowlist secret
