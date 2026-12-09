@@ -16,6 +16,10 @@ DOCKER_APP = REPO_ROOT / "docker" / "app"
 PYTHON_DF = DOCKER_APP / "Dockerfile.python"
 NODE_DF = DOCKER_APP / "Dockerfile.node"
 DOCKERIGNORE = DOCKER_APP / ".dockerignore"
+# nodejs.org SHASUMS256.txt for node-v22.24.0-linux-x64.tar.xz (2026-12-07 security release).
+NODE_22_24_TARBALL_SHA256 = (
+    "d97f6cf3dcda8aac8401ffc168b0e6b6debb387a10816752e40e4bc88de33fa2"
+)
 FLEET_DROPIN = (
     CLOUD_ROOT / "services" / "radon-.service.d" / "runtime-container.conf.example"
 )
@@ -208,6 +212,10 @@ class TestPythonImage:
         assert len(set(images)) == 2
         for image in images[:2]:
             assert re.fullmatch(r"node:22\.23\.4-bookworm-slim@sha256:[0-9a-f]{64}", image)
+        # Docker Hub has no node:22.24.0-bookworm-slim yet (2026-12-09). The
+        # published digest stays the OS base; the runtime is the upstream tarball.
+        assert text.count(NODE_22_24_TARBALL_SHA256) == 3
+        assert text.count("node --version | grep -qx 'v22.24.0'") == 3
         assert f"FROM {images[0]} AS vendor-clis" in text
         assert f"FROM {images[1]} AS chart-runtime" in text
         assert "COPY requirements.txt" in text
@@ -300,6 +308,8 @@ class TestNodeImage:
         images = _from_images(text)
         # DS-2026-10-11-03: both stages are digest-pinned like the Python image.
         assert re.fullmatch(r"node:22\.23\.4-bookworm-slim@sha256:[0-9a-f]{64}", images[-1])
+        assert text.count(NODE_22_24_TARBALL_SHA256) == 1
+        assert "node --version | grep -qx 'v22.24.0'" in text
         assert images[0] == (
             "oven/bun:1.4.4@sha256:1d22548f177f4ff38e0c15baa3c2c46c6c2060ba2d1bc573bb4720b407548f1d"
         )
