@@ -304,3 +304,54 @@ describe("media.js — DNS rebinding guard", () => {
     expect(resolved).toEqual({ address: "93.184.216.34", family: 4 });
   });
 });
+
+describe("media.js — response size is bounded on the wire", () => {
+  function sizeRecordingClient(responses: Array<{ status: number; headers: Record<string, string>; data: Buffer }>) {
+    const requests: Array<{ url: string; maxContentLength: number | undefined }> = [];
+    const client = {
+      get: async (url: string, options: { maxContentLength?: number } = {}) => {
+        requests.push({ url, maxContentLength: options.maxContentLength });
+        const response = responses.shift();
+        if (!response) throw new Error("unexpected request");
+        return response;
+      },
+    };
+    return { client, requests };
+  }
+
+  it("passes the raster byte bound to the transport on every hop, redirects included", async () => {
+    const mediaDir = await tempMediaDir();
+    const { createImageDownloader, MAX_IMAGE_BYTES } = await import("../../scripts/newsfeed/media.js");
+    const { client, requests } = sizeRecordingClient([
+      {
+        status: 302,
+        headers: { location: "https://tme.cdn.digitaloceanspaces.com/images/final.png" },
+        data: Buffer.alloc(0),
+      },
+      { status: 200, headers: { "content-type": "image/png" }, data: PNG_BYTES },
+    ]);
+    const downloader = createImageDownloader({ mediaDir, client });
+
+    const result = await downloader.download("p11", ["https://themarketear.com/images/start.png"]);
+    expect(result).toHaveLength(1);
+    expect(MAX_IMAGE_BYTES).toBe(20 * 1024 * 1024);
+    expect(requests).toEqual([
+      { url: "https://themarketear.com/images/start.png", maxContentLength: MAX_IMAGE_BYTES },
+      { url: "https://tme.cdn.digitaloceanspaces.com/images/final.png", maxContentLength: MAX_IMAGE_BYTES },
+    ]);
+  });
+
+  it("still refuses a body over the bound that a transport handed back whole", async () => {
+    const mediaDir = await tempMediaDir();
+    const { createImageDownloader, MAX_IMAGE_BYTES } = await import("../../scripts/newsfeed/media.js");
+    const oversized = Buffer.alloc(MAX_IMAGE_BYTES + 1);
+    PNG_BYTES.copy(oversized, 0);
+    const { client } = sizeRecordingClient([
+      { status: 200, headers: { "content-type": "image/png" }, data: oversized },
+    ]);
+    const downloader = createImageDownloader({ mediaDir, client });
+
+    expect(await downloader.download("p12", ["https://themarketear.com/images/big.png"])).toEqual([]);
+    expect(await readdir(mediaDir)).toEqual([]);
+  });
+});

@@ -133,7 +133,7 @@ const RASTER_FORMATS = [
   { format: "gif", ext: ".gif", mime: "image/gif", signature: [0x47, 0x49, 0x46, 0x38] },
   { format: "bmp", ext: ".bmp", mime: "image/bmp", signature: [0x42, 0x4d] },
 ];
-const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
+export const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
 const MAX_IMAGE_PIXELS = 16_000_000;
 const SAFE_OUTPUT = { format: "png", ext: ".png", mime: "image/png" };
 
@@ -208,9 +208,13 @@ async function fetchAllowedImage(client, initialUrl, cookieHeader) {
     const headers = cookieHeader && isCookieScopedHost(current.hostname)
       ? { Cookie: cookieHeader }
       : undefined;
+    // The transport aborts at the raster bound on every hop (3xx bodies
+    // included) instead of buffering an unbounded body before
+    // sanitizeImagePayload gets to measure it.
     const response = await client.get(current.toString(), {
       ...(headers ? { headers } : {}),
       maxRedirects: 0,
+      maxContentLength: MAX_IMAGE_BYTES,
       validateStatus: (status) => status >= 200 && status < 400,
     });
     const status = Number(response?.status ?? 200);
