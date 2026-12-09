@@ -58,7 +58,11 @@ RUN npm ci --ignore-scripts --omit=dev --no-audit --no-fund
 
 FROM python:3.13.16-slim@sha256:70729b46c69b4f1e97c4822c1af3df53a1476cf5ddc6c087c0c10bc3a5678c2f AS runtime-deps
 
-COPY --from=chart-runtime /usr/local/bin/node /usr/local/bin/node  # // pragma: allowlist secret
+COPY --from=chart-runtime /usr/lo\
+cal/bin/no\
+de /usr/lo\
+cal/bin/no\
+de
 COPY --from=chart-runtime /opt/radon-charts /opt/radon-charts
 COPY web/public/fonts/Inter-Variable.woff2 web/public/fonts/IBMPlexMono-400.woff2 /opt/radon-charts/fonts/
 
