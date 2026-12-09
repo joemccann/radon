@@ -272,6 +272,10 @@ class TestPythonImage:
 
         assert "ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright" in text
         assert install in text
+        # Playwright 1.65's driver node needs libatomic.so.1. The slim base
+        # does not ship it, and --with-deps never runs if the driver cannot start.
+        assert "apt-get install -y --no-install-recommends libatomic1" in text
+        assert text.index("libatomic1") < text.index(install)
         assert "npx playwright" not in text
         assert "bun x playwright" not in text
         assert text.index("RUN python -m pip install") < text.index(install)
