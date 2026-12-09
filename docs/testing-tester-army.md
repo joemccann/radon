@@ -9,7 +9,7 @@ independent browser checks; neither is a dependency of the production deploy job
 
 ## Install and run
 
-Use Node.js 22.23.4 or newer and the repository's Bun version. CI pins Node through `setup-node` `node-version` in [`.github/workflows/tester-army.yml`](../.github/workflows/tester-army.yml). From the root:
+Use Node.js 22.24.0 or newer and the repository's Bun version. CI pins Node through `setup-node` `node-version` in [`.github/workflows/tester-army.yml`](../.github/workflows/tester-army.yml). From the root:
 
 ```sh
 env -i PATH="$PATH" HOME="$HOME" bun install --frozen-lockfile

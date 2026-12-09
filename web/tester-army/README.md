@@ -1,8 +1,8 @@
 # TesterArmy workstation verification
 
 Official SDK: https://github.com/tester-army/e2e. Pinned `e2e@0.16.0`,
-`@e2e-dev/web@0.11.2`, `playwright@1.63.0` run in this isolated package.
-Radon's existing Playwright 1.58.2 suites and CI curation remain independent.
+`@e2e-dev/web@0.11.2`, `playwright@1.65.2` run in this isolated package.
+Radon's existing Playwright 1.65.2 suites and CI curation remain independent.
 The existing financial browser smoke job is non-gating; this suite does not
 change the status of historical held-out browser specs.
 
@@ -14,7 +14,7 @@ env -i PATH="$PATH" HOME="$HOME" npm --prefix web/tester-army exec -- playwright
 env -i PATH="$PATH" HOME="$HOME" npm --prefix web/tester-army test
 ```
 
-Requires Node >=22.23.4 and Bun. `pretest` regenerates ignored `fixtures.json`
+Requires Node >=22.24.0 and Bun. `pretest` regenerates ignored `fixtures.json`
 from the existing Clear Playwright fixture builders. This avoids native ESM
 resolution errors for extensionless application TypeScript imports and avoids
 committing a duplicated 1.3 MB data snapshot. `bun web/tester-army/generate-fixtures.ts`
@@ -45,8 +45,8 @@ See [FLOW-COVERAGE.md](FLOW-COVERAGE.md) for every route and explicit limits.
 
 The regular suite contains 202 `*.spec.ts` files. Its existing collection guard
 excludes standalone `*.test.js`. Run independently with the original Playwright
-1.58.2 after stopping this SDK server; port 3000 is needed by historical absolute
-URL assertions. Check that port 3000 is free before launching because the original
+1.65.2 after stopping this SDK server. Historical absolute URL assertions need
+that same server port. Check that it is free before launching because the original
 config permits server reuse. From `web/`, use a sanitized environment:
 
 ```sh
