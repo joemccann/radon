@@ -1,11 +1,11 @@
 {
-  "generated_at": "2026-12-08T10:00:09Z",
-  "node_count": 4480,
-  "edge_count": 9100,
+  "generated_at": "2026-12-09T10:00:08Z",
+  "node_count": 4483,
+  "edge_count": 9106,
   "areas": {
-    "web": 2459,
+    "web": 2460,
     "site": 134,
-    "scripts": 1662,
+    "scripts": 1664,
     "cloud": 182,
     "lib": 25,
     "tests": 15,
@@ -60,7 +60,7 @@
     {
       "id": "web/tests",
       "area": "web",
-      "count": 1199
+      "count": 1200
     },
     {
       "id": "site/app",
@@ -240,7 +240,7 @@
     {
       "id": "scripts/tests",
       "area": "scripts",
-      "count": 909
+      "count": 911
     },
     {
       "id": "scripts/trade_blotter",
@@ -359,7 +359,7 @@
     {
       "id": "web/components/WorkspaceShell.tsx",
       "area": "web",
-      "in": 67,
+      "in": 68,
       "out": 44,
       "test": false
     },
