@@ -5,6 +5,16 @@
 # DS-2026-10-05-05: probes use image-owned vendor binaries, never host executables.
 # npm's lock verifies every payload; arbitrary lifecycle hooks stay disabled.
 FROM node:22.23.4-bookworm-slim@sha256:de170b39439eb0e5a3444ad7d60b015614a381e10fecae2e30ec9e735122f38d AS vendor-clis
+# Docker Hub has no node:22.24.0-bookworm-slim yet (2026-12-09). Overlay the
+# upstream linux-x64 tarball (nodejs.org SHASUMS256.txt). Images are linux/amd64.
+RUN apt-get update && apt-get install -y --no-install-recommends curl xz-utils ca-certificates \
+    && curl -fsSL -o /tmp/node-v22.24.0-linux-x64.tar.xz https://nodejs.org/dist/v22.24.0/node-v22.24.0-linux-x64.tar.xz \
+    && echo "d97f6cf3dcda8aac8401ffc168b0e6b6debb387a10816752e40e4bc88de33fa2  /tmp/node-v22.24.0-linux-x64.tar.xz" | sha256sum -c - \
+    && node_prefix="$(dirname "$(dirname "$(readlink -f "$(command -v node)")")")" \
+    && tar -xJf /tmp/node-v22.24.0-linux-x64.tar.xz -C "$node_prefix" --strip-components=1 \
+    && rm /tmp/node-v22.24.0-linux-x64.tar.xz \
+    && node --version | grep -qx 'v22.24.0' \
+    && rm -rf /var/lib/apt/lists/*
 WORKDIR /opt/radon-clis
 COPY docker/app/vendor-clis/package.json docker/app/vendor-clis/package-lock.json ./
 RUN npm ci --ignore-scripts --include=optional --no-audit --no-fund
@@ -14,6 +24,16 @@ RUN node install-native.cjs
 # Cross-build the minimal macOS client bundle from the same integrity-locked
 # optional packages. No Darwin executable runs inside the Linux build.
 FROM node:22.23.4-bookworm-slim@sha256:de170b39439eb0e5a3444ad7d60b015614a381e10fecae2e30ec9e735122f38d AS vendor-clis-darwin
+# Docker Hub has no node:22.24.0-bookworm-slim yet (2026-12-09). Overlay the
+# upstream linux-x64 tarball (nodejs.org SHASUMS256.txt). Images are linux/amd64.
+RUN apt-get update && apt-get install -y --no-install-recommends curl xz-utils ca-certificates \
+    && curl -fsSL -o /tmp/node-v22.24.0-linux-x64.tar.xz https://nodejs.org/dist/v22.24.0/node-v22.24.0-linux-x64.tar.xz \
+    && echo "d97f6cf3dcda8aac8401ffc168b0e6b6debb387a10816752e40e4bc88de33fa2  /tmp/node-v22.24.0-linux-x64.tar.xz" | sha256sum -c - \
+    && node_prefix="$(dirname "$(dirname "$(readlink -f "$(command -v node)")")")" \
+    && tar -xJf /tmp/node-v22.24.0-linux-x64.tar.xz -C "$node_prefix" --strip-components=1 \
+    && rm /tmp/node-v22.24.0-linux-x64.tar.xz \
+    && node --version | grep -qx 'v22.24.0' \
+    && rm -rf /var/lib/apt/lists/*
 WORKDIR /opt/radon-clis
 COPY docker/app/vendor-clis/package.json docker/app/vendor-clis/package-lock.json ./
 RUN npm ci --ignore-scripts --include=optional --os=darwin --cpu=arm64 --no-audit --no-fund
@@ -22,6 +42,16 @@ COPY scripts/model_gateway/__init__.py scripts/model_gateway/client.py scripts/m
 RUN node install-darwin.cjs --helpers /opt/public-model-gateway --output /opt/radon-darwin
 
 FROM node:22.23.4-bookworm-slim@sha256:de170b39439eb0e5a3444ad7d60b015614a381e10fecae2e30ec9e735122f38d AS chart-runtime
+# Docker Hub has no node:22.24.0-bookworm-slim yet (2026-12-09). Overlay the
+# upstream linux-x64 tarball (nodejs.org SHASUMS256.txt). Images are linux/amd64.
+RUN apt-get update && apt-get install -y --no-install-recommends curl xz-utils ca-certificates \
+    && curl -fsSL -o /tmp/node-v22.24.0-linux-x64.tar.xz https://nodejs.org/dist/v22.24.0/node-v22.24.0-linux-x64.tar.xz \
+    && echo "d97f6cf3dcda8aac8401ffc168b0e6b6debb387a10816752e40e4bc88de33fa2  /tmp/node-v22.24.0-linux-x64.tar.xz" | sha256sum -c - \
+    && node_prefix="$(dirname "$(dirname "$(readlink -f "$(command -v node)")")")" \
+    && tar -xJf /tmp/node-v22.24.0-linux-x64.tar.xz -C "$node_prefix" --strip-components=1 \
+    && rm /tmp/node-v22.24.0-linux-x64.tar.xz \
+    && node --version | grep -qx 'v22.24.0' \
+    && rm -rf /var/lib/apt/lists/*
 WORKDIR /opt/radon-charts
 COPY docker/app/chart-runtime/package.json docker/app/chart-runtime/package-lock.json ./
 RUN npm ci --ignore-scripts --omit=dev --no-audit --no-fund
@@ -56,6 +86,10 @@ RUN python -m pip install --no-cache-dir \
     -r scripts/requirements-api.txt
 
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+# Playwright 1.65's driver node needs libatomic.so.1. python:3.13-slim does
+# not ship it, and --with-deps never runs if the driver cannot start.
+RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 \
+    && rm -rf /var/lib/apt/lists/*
 # R-665: record what the unverified `playwright install` actually fetched.
 # The digest lives next to the browsers and is computed in the same layer,
 # so two images can be compared and an audit can pin the browser build.
