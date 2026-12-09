@@ -635,6 +635,10 @@ def test_an_oversized_or_slow_request_answers_a_rejection_and_the_loop_lives() -
     cfg.socket_path.parent.mkdir()
     bundle = _owned(cfg.work_root("security") / "branch.bundle", "bundle\n")
     ops = FakeOps()
+    # serve() tightens the process umask; restore it so later tests in this
+    # worker that create mode-checked paths are not affected.
+    before = os.umask(0)
+    os.umask(before)
     thread = threading.Thread(target=publisher.serve, args=(cfg, ops), kwargs={"timeout": 0.5}, daemon=True)
     thread.start()
     deadline = time.monotonic() + 5
@@ -660,6 +664,7 @@ def test_an_oversized_or_slow_request_answers_a_rejection_and_the_loop_lives() -
         response = _call(api, {"op": "push", "caller": "security", "branch": BRANCH, "bundle": str(bundle)})
         assert response["ok"] is True
     finally:
+        os.umask(before)
         shutil.rmtree(base, ignore_errors=True)
 
 
