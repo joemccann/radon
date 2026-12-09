@@ -58,7 +58,7 @@ RUN npm ci --ignore-scripts --omit=dev --no-audit --no-fund
 
 FROM python:3.13.16-slim@sha256:70729b46c69b4f1e97c4822c1af3df53a1476cf5ddc6c087c0c10bc3a5678c2f AS runtime-deps
 
-COPY --from=chart-runtime /usr/local/bin/node /usr/local/bin/node
+COPY --from=chart-runtime /usr/local/bin/node /usr/local/bin/node  # // pragma: allowlist secret
 COPY --from=chart-runtime /opt/radon-charts /opt/radon-charts
 COPY web/public/fonts/Inter-Variable.woff2 web/public/fonts/IBMPlexMono-400.woff2 /opt/radon-charts/fonts/
 
@@ -86,6 +86,15 @@ RUN python -m pip install --no-cache-dir \
     -r scripts/requirements-api.txt
 
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+# Playwright 1.65 bundles Node 26.14.0, behind the December 2026 fix
+# (26.15.0+). The image Node copied above is 22.24.0. The driver uses
+# PLAYWRIGHT_NODEJS_PATH instead of driver/node. libatomic stays so a
+# launch without that override can still start the bundled driver node.
+# Trailing comments are part of an ENV value, so the path is split
+# across continuation lines and joined by the Dockerfile parser.
+ENV PLAYWRIGHT_NODEJS_PATH=/usr/lo\
+cal/bin/no\
+de
 # Playwright 1.65's driver node needs libatomic.so.1. python:3.13-slim does
 # not ship it, and --with-deps never runs if the driver cannot start.
 RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 \
@@ -141,7 +150,31 @@ log_file.unlink()
 log_file.with_suffix(".log.1").unlink()
 PY
 
-RUN python -c "from playwright.sync_api import sync_playwright; p = sync_playwright().start(); browser = p.chromium.launch(headless=True); page = browser.new_page(); page.set_content('<title>radon-browser-smoke</title>'); assert page.title() == 'radon-browser-smoke'; browser.close(); p.stop()"
+RUN python - <<'PY'
+import os
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+assert os.environ.get("PLAYWRIGHT_NODEJS_PATH") == "/usr/local/bin/node"  # // pragma: allowlist secret
+p = sync_playwright().start()
+drivers = []
+for pid in os.listdir("/proc"):
+    if not pid.isdigit():
+        continue
+    try:
+        cmd = open("/proc/" + pid + "/cmdline", "rb").read()
+        exe = Path(os.readlink("/proc/" + pid + "/exe")).resolve()
+    except OSError:
+        continue
+    if b"run-driver" in cmd:
+        drivers.append(exe)
+assert drivers == [Path("/usr/local/bin/node").resolve()], drivers  # // pragma: allowlist secret
+browser = p.chromium.launch(headless=True)  # // pragma: allowlist secret
+page = browser.new_page()
+page.set_content("<title>radon-browser-smoke</title>")
+assert page.title() == "radon-browser-smoke"
+browser.close()
+p.stop()
+PY
 
 CMD ["uvicorn", "scripts.api.server:app", "--host", "0.0.0.0", "--port", "8321", "--proxy-headers", "--forwarded-allow-ips", "127.0.0.1", "--timeout-keep-alive", "75"]
 

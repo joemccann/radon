@@ -28,7 +28,13 @@
 000d4cf0dfdbc5b547f74cbfeac88d91c5a1591aea8a2c230fd296723f2842e6  radon-portfolio-sync.timer
 9ff0c1aeea6e5ee6eb2831d7fef512b4cc789a975859f61b4c431150574936d4  radon-vixcor.service
 0e92d00acf46caeddc749b6af29fcbab0a69516065dd50f25dad3a2c98ec7538  radon-ib-gateway-preheld-restart.service
-71b5e86f15fe821940feb93ebf80884252d88658face041b998ee902f0b14d67  radon-cta-sync.service
+9b9e46e2c21806ec37104c7dc84433f814289f3414eb47dbc9045f314335fdfb  radon-cta-sync.service
+# Playwright driver Node (2026-12-09). install-units ignores *.conf names;
+# radon-cta-sync.service inlines the same Environment= so the deploy copies
+# it. The page-responder unit is rollback-retained and is not republished;
+# this pin is the host drop-in that drift compares.
+9a815b35c16b049e6bb7b905eb5af2615b4fc4b11c4b9462b9deb67640b9007e  radon-cta-sync.service.d/playwright-node.conf
+9a815b35c16b049e6bb7b905eb5af2615b4fc4b11c4b9462b9deb67640b9007e  radon-grok-page-responder.service.d/playwright-node.conf
 432eee0ec89fcb9a4c33258a0fa75a0d83a67b8679e8c2adf9ed112bfdc71050  radon-credit-spread.service
 6b4557bd37310432f4492688d8bdd3201b9c3139af52007a40ee0a985bbc459e  radon-equibles-cot.service
 53a1cde06666ddfcb8f59a45a72b7dbbc3a1eca1a3e323a570bb5a141966c3fd  radon-watchdog-daily.service
