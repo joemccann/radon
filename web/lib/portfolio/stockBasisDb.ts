@@ -1,16 +1,65 @@
 /**
- * Per-share stock basis from the latest portfolio snapshot.
+ * Per-share stock basis from portfolio snapshot history.
  *
  * IB's per-share avg_cost lives on the snapshot's stock legs even when the
  * shares' opening trades predate the journal corpus (e.g. delivered by an
  * assignment before rehydrate captured such rows). `get_realized_pnl` passes
  * this map to `computeRealizedPnl` as `stockBasisFallback` so an
  * assignment/exercise-coded delivery still realizes share P&L.
+ *
+ * The stored payload also carries marks, notes, option legs, the account
+ * summary, and the risk report. Project the keys this reader uses so a P&L
+ * question does not ship those for up to 5000 rows (PERF-087). One statement,
+ * primary-key order, same LIMIT as before.
  */
 
 import { dbExecute } from "@/lib/dbExecute";
 
 const SNAPSHOT_TIMEOUT_MS = 3_000;
+
+export const STOCK_BASIS_HISTORY_SQL = `
+SELECT taken_at,
+  json_object(
+    'positions',
+    json((
+      SELECT json_group_array(json_object(
+        'ticker', json_extract(pos.value, '$.ticker'),
+        'account_id', json_extract(pos.value, '$.account_id'),
+        'account', json_extract(pos.value, '$.account'),
+        'legs', json((
+          SELECT json_group_array(json_object(
+            'type', 'Stock',
+            'avg_cost', json_extract(leg.value, '$.avg_cost')
+          ))
+          FROM json_each(json_extract(pos.value, '$.legs')) AS leg
+          WHERE json_extract(leg.value, '$.type') = 'Stock'
+            AND json_type(json_extract(leg.value, '$.avg_cost')) IN ('integer', 'real')
+            AND json_extract(leg.value, '$.avg_cost') != 0
+        ))
+      ))
+      FROM json_each(payload, '$.positions') AS pos
+      WHERE EXISTS (
+        SELECT 1
+        FROM json_each(json_extract(pos.value, '$.legs')) AS leg
+        WHERE json_extract(leg.value, '$.type') = 'Stock'
+          AND json_type(json_extract(leg.value, '$.avg_cost')) IN ('integer', 'real')
+          AND json_extract(leg.value, '$.avg_cost') != 0
+      )
+    ))
+  ) AS payload
+FROM portfolio_snapshots
+WHERE json_valid(payload)
+  AND EXISTS (
+    SELECT 1
+    FROM json_each(payload, '$.positions') AS pos,
+         json_each(json_extract(pos.value, '$.legs')) AS leg
+    WHERE json_extract(leg.value, '$.type') = 'Stock'
+      AND json_type(json_extract(leg.value, '$.avg_cost')) IN ('integer', 'real')
+      AND json_extract(leg.value, '$.avg_cost') != 0
+  )
+ORDER BY taken_at ASC
+LIMIT ?
+`;
 
 export type StockBasisPoint = { takenAt: string; avgCost: number };
 export type StockBasisHistory = Record<string, StockBasisPoint[]>;
@@ -38,7 +87,7 @@ function stockLegBasis(position: unknown): { ticker: string; avgCost: number; ac
 export async function fetchPortfolioStockBasis(): Promise<StockBasisHistory> {
   const result = await dbExecute(
     {
-      sql: "SELECT taken_at, payload FROM portfolio_snapshots ORDER BY taken_at ASC LIMIT ?",
+      sql: STOCK_BASIS_HISTORY_SQL,
       args: [5000],
     },
     { label: "portfolio stock basis", timeoutMs: SNAPSHOT_TIMEOUT_MS },
