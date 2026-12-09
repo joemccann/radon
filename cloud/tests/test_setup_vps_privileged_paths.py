@@ -1309,7 +1309,7 @@ class TestRemoteInstallerPins:
         assert "| bash" not in body
         assert "deb.nodesource.com/node_22.x" in body
         assert "signed-by=" in body
-        assert 'readonly NODE_VERSION="22.23.4"' in script
+        assert 'readonly NODE_VERSION="22.24.0"' in script
         assert '[[ "$(node --version)" == "v${NODE_VERSION}" ]]' in body
         assert "node_major" not in body
         assert "-ge 20" not in body
