@@ -171,8 +171,7 @@ def test_cloud_mode_protocol_wedge_overrides_cached_authenticated_pool(monkeypat
     held cached authenticated slots, so the TCP-only cloud check falsely
     reported the whole data plane healthy.
     """
-    monkeypatch.setattr(ib_gateway, "_port_listening", lambda: True)
-    monkeypatch.setattr(ib_gateway, "_cloud_protocol_responding", lambda: False)
+    monkeypatch.setattr(ib_gateway, "_cloud_gateway_probe", lambda *a, **k: (True, False))
 
     pool = {
         "sync": {"connected": True, "managed_accounts": ["U1234567"]},
