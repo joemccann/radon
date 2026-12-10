@@ -897,7 +897,7 @@ jobs:
     # out for a dev-vs-prod Day Move divergence; it passed 2/2 under a local
     # `next start` preflight on 2026-11-11 (owner decision D8) and is curated.
     container:
-      image: mcr.microsoft.com/playwright:v1.58.2-jammy
+      image: mcr.microsoft.com/playwright:v1.65.2-jammy
     concurrency:
       group: ci-e2e-smoke-${{ github.ref }}-${{ matrix.shard }}
       cancel-in-progress: true
@@ -1325,7 +1325,7 @@ jobs:
       || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     container:
-      image: mcr.microsoft.com/playwright:v1.58.2-jammy
+      image: mcr.microsoft.com/playwright:v1.65.2-jammy
     concurrency:
       group: ci-e2e-setup-gate-${{ github.ref }}
       cancel-in-progress: true

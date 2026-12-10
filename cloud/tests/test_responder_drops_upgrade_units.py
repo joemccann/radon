@@ -15,13 +15,13 @@ from types import SimpleNamespace
 
 import pytest
 
-CLOUD = Path(__file__).resolve().parents[1]
+CLOUD = Path(__file__).resolve().parents[1]  # // pragma: allowlist secret
 RESPONDER_UNITS = {"radon-grok-responder.service", "radon-grok-responder.timer"}
 UPGRADE_UNITS = {"radon-grok-responder-upgrade.service", "radon-grok-responder-upgrade.timer"}
 
 
 def _load(name, relative):
-    spec = importlib.util.spec_from_file_location(name, CLOUD / relative)
+    spec = importlib.util.spec_from_file_location(name, CLOUD / relative)  # // pragma: allowlist secret
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -69,6 +69,18 @@ def _stage(tmp_path, units=RESPONDER_UNITS):
 
 def test_responder_inventory_is_only_the_responder_pair(maintenance):
     assert set(maintenance.OPTIONAL_UNITS) == RESPONDER_UNITS
+
+
+def test_publish_installs_the_playwright_node_dropin(maintenance, tmp_path):
+    stage = _stage(tmp_path)
+    source = stage / "cloud" / "services" / "responder-domain"  # // pragma: allowlist secret
+    dropin = source / "radon-grok-responder.service.d"
+    dropin.mkdir()
+    body = "[Service]\nEnvironment=PLAYWRIGHT_NODEJS_PATH=/usr/bin/node\n"
+    (dropin / "playwright-node.conf").write_text(body)
+    maintenance.publish_optional_units(stage)
+    installed = maintenance.SYSTEMD / "radon-grok-responder.service.d" / "playwright-node.conf"
+    assert installed.read_text() == body
 
 
 def test_publish_needs_only_the_responder_pair_and_records_two_units(maintenance, tmp_path):

@@ -86,6 +86,21 @@ def test_build_records_browser_tree_digest():
     )
 
 
+def test_image_points_playwright_at_its_own_node():
+    """Playwright 1.65 bundles Node 26.14.0. The image Node is 22.24.0."""
+    source = DOCKERFILE.read_text()
+    flat = source.replace("\\\n", "")
+    env_line = "ENV PLAYWRIGHT_NODEJS_PATH=/usr/local/bin/node"  # // pragma: allowlist secret
+    assert env_line in flat
+    assert flat.index(env_line) < flat.index("python -m playwright install")
+    runtime = source.split("FROM runtime-deps AS runtime", 1)[1].split(
+        "FROM runtime-deps AS model-gateway", 1
+    )[0]
+    smoke = next(chunk for chunk in runtime.split("RUN ") if "radon-browser-smoke" in chunk)
+    assert "/usr/local/bin/node" in smoke  # // pragma: allowlist secret
+    assert "run-driver" in smoke
+
+
 def test_digest_step_is_chained_to_the_install():
     """The digest is computed in the SAME RUN layer as the install, so a
     cached or edited install step cannot drift from its recorded digest."""
