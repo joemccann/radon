@@ -867,8 +867,8 @@ Heartbeat `hy-ad`. Installed by the deploy's `install-units` verb from
 
 ### HH LEV (`radon-hhlev.timer`)
 
-Daily `13:20 UTC` (`RandomizedDelaySec=300`, offset from `radon-margin-debt`'s
-13:10 pass), oneshot `scripts/fetch_hhlev.py`, `TimeoutStartSec=300`. US
+Daily `18:20 UTC` (`RandomizedDelaySec=300`, after FRED mirrors the noon-ET
+Z.1 release), oneshot `scripts/fetch_hhlev.py`, `TimeoutStartSec=300`. US
 household leverage: Z.1 household liabilities as a percent of net worth
 (`TLBSHNO`/`TNWBSHNO`) from the keyless FRED fredgraph CSV (UA must be
 `radon/2.0 (+https://radon.run)`; the bare token is reset by FRED's edge),

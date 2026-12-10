@@ -212,7 +212,7 @@ export const RECORD_HIGH_BREADTH_REFRESH: RefreshSchedule = [
 export const IMBALANCE_REFRESH: RefreshSchedule = [{ tz: "America/New_York", hours: [18], minutes: [25] }];
 
 /** cloud/services/radon-hhlev.timer */
-export const HH_LEV_REFRESH: RefreshSchedule = [daily(13, 20)];
+export const HH_LEV_REFRESH: RefreshSchedule = [daily(18, 20)];
 
 const WEEKDAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const DAY_MS = 24 * 60 * 60 * 1000;
