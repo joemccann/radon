@@ -1550,3 +1550,10 @@ Per-finding pre-commit focused gates passed 133 (T-538), 361 (T-540), 8 (T-541) 
 | T-628 | DONE | Shell dropped `ordersError`: 1 failed / 6 passed, `expected 'loading' to be 'error'` (`/tmp/t628-red.log`). Layout file stayed green. Restored the prop. Green 7 passed (`/tmp/t628-green.log`). Product source unchanged. Closing rounds: pytest r1/r2 credentials xdist flake then serial green; r3 20,569 passed / 11 skipped. Vitest 11,793 passed / 21 skipped / 1,239 files each round. Cloud 58 known Darwin failures each round, 0 added / 0 removed against `97cfd5d95` after a r1 caddy listen flake passed alone. |
 | T-629 | DONE | Published flag dropped: delivery `state=skipped reason=nothing-to-publish` (`/tmp/t629-red.log`). Hook assignment dropped: `state=ran-no-change` (`/tmp/t629-security-red.log`). Restored both. Green 424 passed (`/tmp/t629-t630-green.log`). Product source unchanged. Closing rounds: same as T-628. |
 | T-630 | DONE | Ambient include dropped: generated files were `['chat.ts']` (`/tmp/t630-red.log`). Restored the include. Green in the same 424 passed. Product source unchanged. Closing rounds: same as T-628. |
+
+## 2026-12-10
+
+| ID | Status | Evidence |
+|---|---|---|
+| T-631 | DONE | Non-object elements threw `SQLITE_ERROR: malformed JSON`: 1 failed / 1 passed (`/tmp/t631-red.log`). Guarded the history SQL. Green 3 passed (`/tmp/t631-green.log`). Closing rounds: pytest 20,589 passed each round after the credentials clock flake passed serially. Vitest r1 11,797 passed; r2/r3 orders-shell load flake then serial 1 passed. Cloud 58 failed / 4,363 passed each round, 0 added / 0 removed against `0b40de6bc`. |
+| T-632 | BLOCKED | Both P0-financial shards exit 1 on main at `091fb4298` before any spec, missing `lastCompletedSessionDate` and `buildCompleteRvRatioFixture`. Local list is 9 tests (`/tmp/pw-list.log`). Image Node 26 and the existing JSON import attribute do not fail here. Hypothesis: the 1.65.2 jammy image evaluates those modules as native ESM and fails the calendar JSON import. |
