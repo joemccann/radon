@@ -595,10 +595,11 @@ class IBClient:
         forced a refresh on a parent call and want to avoid the wait.
         The default is the safe one.
 
-        Wait is event-driven: ``positionEndEvent`` AND finite ``avgCost``
-        on every row, hard-capped at 1s. Size can arrive before VWAP;
-        returning on the first ``positionEvent`` reintroduces the stale
-        avgCost snapshot. No event (unit mocks) falls through to the cap.
+        A normal ``reqPositions`` return is the positionEnd marker. The
+        pinned ib_insync 0.9.86 has no ``positionEndEvent``. The client
+        then waits for finite ``avgCost`` on every row, hard-capped at 1s.
+        Size can arrive before VWAP; returning on the first
+        ``positionEvent`` reintroduces the stale avgCost snapshot.
         """
         self._require_connection()
         # REL-331 / R-742. Callers that prove a close must see whether
