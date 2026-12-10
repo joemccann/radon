@@ -497,6 +497,7 @@ class TestSplit2faContract:
         monkeypatch.setenv("RADON_IB_REMOTE_CLIENT_CERT", str(tmp_path / "client.pem"))
         monkeypatch.setenv("RADON_IB_REMOTE_CLIENT_KEY", str(tmp_path / "client.key"))
         monkeypatch.setattr(server.ib_gateway, "_port_listening", lambda *a, **k: False)
+        monkeypatch.setattr(server.ib_gateway, "_cloud_gateway_probe", lambda *a, **k: (False, False))
         monkeypatch.setattr(admin_services, "is_systemd_available", lambda: False)
         admin_services._reset_remote_status_cache()
 
