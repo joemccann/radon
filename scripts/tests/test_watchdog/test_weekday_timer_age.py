@@ -71,6 +71,18 @@ def test_leap_scan_stale_tuesday_after_missed_monday(db_conn, now_iso):
     assert _status(db_conn, "leap-scan", LEAP_FRI_RUN, now_iso) == "stale"
 
 
+@pytest.mark.parametrize(
+    ("now_iso", "expected"),
+    [
+        ("2026-11-15T12:00:00Z", "healthy"),  # Sunday
+        ("2026-11-16T20:55:00Z", "healthy"),  # Monday 15:55 ET, before the 16:00 ET run
+        ("2026-11-17T21:00:00Z", "stale"),  # Tuesday 16:00 ET after a missed Monday
+    ],
+)
+def test_imbalance_ages_on_trading_days(db_conn, now_iso, expected):
+    assert _status(db_conn, "imbalance", "2026-11-13T21:00:00Z", now_iso) == expected
+
+
 def test_monday_holiday_is_skipped_like_the_weekend(db_conn):
     assert _status(db_conn, "cta-sync", "2026-01-16T21:30:00Z", "2026-01-20T10:00:00Z") == "healthy"
     assert _status(db_conn, "cta-sync", "2026-01-16T21:30:00Z", "2026-01-21T10:00:00Z") == "stale"
