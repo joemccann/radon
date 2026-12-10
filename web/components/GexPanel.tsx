@@ -66,6 +66,11 @@ function biasLabel(direction: string): string {
   return direction.replace("_", " ");
 }
 
+function flipLabel(flip: GexLevel | null | undefined): string {
+  const isAboveSpot = flip != null && flip.distance > 0;
+  return isAboveSpot ? "GEX FLIP (RESISTANCE)" : "GEX FLIP (SUPPORT)";
+}
+
 function levelColor(gamma: number | undefined): string {
   if (gamma == null) return "var(--text-muted)";
   return gamma >= 0 ? "var(--signal-core)" : "var(--fault)";
@@ -597,7 +602,7 @@ export default function GexPanel({ marketState }: GexPanelProps) {
 
         {/* ── Key Levels Row (UW) ── */}
         <div className="gex-levels-row">
-          <LevelCard label="GEX FLIP (SUPPORT)" level={levels.gex_flip} labelColor="var(--warning)" />
+          <LevelCard label={flipLabel(levels.gex_flip)} level={levels.gex_flip} labelColor="var(--warning)" />
           <LevelCard label="MAX MAGNET" level={levels.max_magnet} labelColor="var(--signal-core)" />
           <LevelCard label="2ND MAGNET" level={levels.second_magnet} labelColor="var(--signal-core)" />
           <LevelCard label="MAX ACCEL (BELOW FLIP)" level={levels.max_accelerator} labelColor="var(--fault)" />
