@@ -99,6 +99,28 @@ describe("POST /api/orders/place — overnight session", () => {
     expect(forwarded().overnight).toBe(true);
   });
 
+  it("rejects an explicit overnight GTC before FastAPI (IBEOS is DAY only)", async () => {
+    vi.setSystemTime(RTH);
+    mockMarketState.mockReturnValue("extended");
+    const res = await place({ ...ORDER, tif: "GTC", overnight: true });
+    expect(res.status).toBe(400);
+    const body = await res.json();
+    expect(body.error).toMatch(/TIF DAY only/);
+    expect(mockRadonFetch).not.toHaveBeenCalled();
+  });
+
+  it("does not auto-route a GTC stock limit overnight during the window", async () => {
+    vi.setSystemTime(OVERNIGHT);
+    const res = await place({ ...ORDER, tif: "GTC" });
+    expect(res.status).toBe(200);
+    expect(mockRadonFetch).toHaveBeenCalledWith(
+      "/orders/place",
+      expect.objectContaining({ method: "POST" }),
+    );
+    expect(forwarded().overnight).toBe(false);
+    expect(forwarded().tif).toBe("GTC");
+  });
+
   it("rejects overnight on a stop", async () => {
     vi.setSystemTime(OVERNIGHT);
     const res = await place({ ...ORDER, orderType: "STP", stopPrice: 19, overnight: true });

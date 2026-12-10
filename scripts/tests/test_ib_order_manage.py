@@ -827,7 +827,7 @@ class TestOvernightModify:
         client.cancel_order.assert_called_once()
         placed_contract, placed_order = client.place_order.call_args.args
         assert placed_contract is qualified
-        assert qualified.exchange == "OVERNIGHT"
+        assert qualified.exchange == "IBEOS"
         assert placed_order.action == "SELL"
         assert placed_order.totalQuantity == 100
         assert placed_order.lmtPrice == 22.50
