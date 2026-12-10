@@ -61,6 +61,11 @@ over unconfirmed data: the watchdog gates purely on the 26h heartbeat window, so
 `ok` here pins it open through a permanent outage. Pattern: `fetch_ivrank._serve_cached`,
 mirrored by [ivrank.md](ivrank.md), [credit.md](credit.md) and [iei-hyg.md](iei-hyg.md).
 
+A daily cycle that asks IB for 1Y and merges over the store never grows the store
+past a year. A store shallower than the series' depth target deep-seeds IB 20Y until
+it reaches that target, then returns to 1Y. Pattern: `fetch_msr._needs_deep_seed`,
+`fetch_iei_hyg.needs_deep_seed` (target: HYG inception, 2007-04-11).
+
 A derived indicator must tell an explained parent lag apart from a broken
 parent, or a spent UW daily cap fails its unit and pages a P1 every run. See
 [skew2d.md](skew2d.md) "Parent lag — stale vs embargoed".

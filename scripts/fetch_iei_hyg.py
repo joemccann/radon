@@ -80,6 +80,13 @@ UW_REGULAR_SESSION = "r"
 # Shared with credit-spread: the jobs run 21:45 and 21:55 UTC and never overlap.
 IEI_HYG_IB_HISTORY_CLIENT_IDS = (56, 69)
 DXY_IB_SYMBOLS = ("DX", "DXY")
+# The daily 1Y request never reaches past a year, so a store seeded by IB
+# alone stayed a year deep. A shallow store asks for 20Y until the ratio
+# series reaches HYG inception (2007-04-11), same deep-seed shape as fetch_msr.
+HISTORY_DEPTH_TARGET = "2007-04-30"
+IB_DAILY_DURATION = "1 Y"
+IB_DEEP_DURATION = "20 Y"
+IB_DEEP_TIMEOUT_S = 90
 
 Closes = dict[str, float]
 FetchCloses = Callable[[list[str]], dict[str, Closes]]
@@ -132,20 +139,32 @@ async def _qualify_first(ib: Any, candidates: list[Any]) -> Optional[Any]:
     return None
 
 
-async def _ib_daily_closes(ib: Any, contract: Any) -> Closes:
+def needs_deep_seed(cached: list[dict[str, Any]]) -> bool:
+    return not cached or cached[0]["date"] > HISTORY_DEPTH_TARGET
+
+
+def ib_duration_for(cached: list[dict[str, Any]]) -> str:
+    return IB_DEEP_DURATION if needs_deep_seed(cached) else IB_DAILY_DURATION
+
+
+def ib_timeout_for(duration: str) -> int:
+    return IB_DEEP_TIMEOUT_S if duration == IB_DEEP_DURATION else IB_HISTORICAL_TIMEOUT_S
+
+
+async def _ib_daily_closes(ib: Any, contract: Any, duration: str) -> Closes:
     import asyncio
 
     bars = await asyncio.wait_for(
         ib.reqHistoricalDataAsync(
             contract,
             endDateTime="",
-            durationStr="1 Y",
+            durationStr=duration,
             barSizeSetting="1 day",
             whatToShow="TRADES",
             useRTH=True,
             formatDate=1,
         ),
-        timeout=IB_HISTORICAL_TIMEOUT_S,
+        timeout=ib_timeout_for(duration),
     )
     return {_bar_date(b.date): float(b.close) for b in bars or [] if b.close is not None}
 
@@ -158,8 +177,8 @@ def _ib_gateway_unavailable() -> bool:
     return False
 
 
-def fetch_ib_closes(tickers: list[str]) -> dict[str, Closes]:
-    """1Y daily TRADES bars. A DXY qualify failure skips DXY, not the run."""
+def fetch_ib_closes(tickers: list[str], duration: str = IB_DAILY_DURATION) -> dict[str, Closes]:
+    """Daily TRADES bars over ``duration``. A DXY qualify failure skips DXY, not the run."""
     if _ib_gateway_unavailable():
         return {}
     try:
@@ -181,7 +200,7 @@ def fetch_ib_closes(tickers: list[str]) -> dict[str, Closes]:
             _log(f"IB: {ticker} not qualified, falling back")
             return
         try:
-            parsed = await _ib_daily_closes(ib, contract)
+            parsed = await _ib_daily_closes(ib, contract, duration)
         except asyncio.TimeoutError:
             _log(f"IB: {ticker} timed out, falling back")
             return
@@ -570,8 +589,14 @@ def run() -> dict[str, Any]:
     _log("fetching IEI, HYG and DXY (IB -> UW -> RH -> Yahoo)")
     try:
         source_errors: list[dict[str, Any]] = []
-        closes, source, source_by_ticker = fetch_closes(source_errors=source_errors)
         cached = load_cached_series()
+        duration = ib_duration_for(cached)
+        if duration == IB_DEEP_DURATION:
+            _log(f"store shallow (starts {cached[0]['date'] if cached else 'empty'}); IB deep seed {duration}")
+        closes, source, source_by_ticker = fetch_closes(
+            fetch_ib=lambda tickers: fetch_ib_closes(tickers, duration=duration),
+            source_errors=source_errors,
+        )
         if source == NO_SOURCE:
             return _serve_cached(cached)
         fresh = align_series(
