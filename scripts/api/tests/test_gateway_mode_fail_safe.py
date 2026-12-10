@@ -28,6 +28,7 @@ def drifted_mode(request, monkeypatch, tmp_path):
     monkeypatch.setenv("IB_2FA_LOCK_PATH", str(tmp_path / "lock.json"))
     module = importlib.reload(gw)
     monkeypatch.setattr(module, "_port_listening", lambda *a, **k: False)
+    monkeypatch.setattr(module, "_cloud_gateway_probe", lambda *a, **k: (False, False))
     monkeypatch.setattr(
         asyncio, "create_subprocess_exec",
         lambda *a, **k: (_ for _ in ()).throw(AssertionError("spawned a Gateway process")),

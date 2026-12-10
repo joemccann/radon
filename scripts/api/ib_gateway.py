@@ -305,6 +305,17 @@ def _port_listening(host: str = IB_HOST, port: int = IB_PORT, timeout: float = 2
         return False
 
 
+def _exchange_api_version(sock, timeout: float) -> bool:
+    """Side-effect-free version exchange on an already-open socket."""
+    sock.settimeout(timeout)
+    sock.sendall(
+        _IB_API_SIGNATURE
+        + struct.pack(">I", len(_IB_API_VERSION_RANGE))
+        + _IB_API_VERSION_RANGE
+    )
+    return bool(sock.recv(4096))
+
+
 def _cloud_protocol_responding(
     host: str = IB_HOST,
     port: int = IB_PORT,
@@ -319,13 +330,7 @@ def _cloud_protocol_responding(
     sock = None
     try:
         sock = socket.create_connection((host, port), timeout=timeout)
-        sock.settimeout(timeout)
-        sock.sendall(
-            _IB_API_SIGNATURE
-            + struct.pack(">I", len(_IB_API_VERSION_RANGE))
-            + _IB_API_VERSION_RANGE
-        )
-        return bool(sock.recv(4096))
+        return _exchange_api_version(sock, timeout)
     except (ConnectionRefusedError, ConnectionResetError, OSError, socket.timeout):
         return False
     finally:
@@ -336,15 +341,42 @@ def _cloud_protocol_responding(
                 pass
 
 
+def _cloud_gateway_probe(
+    host: str = IB_HOST,
+    port: int = IB_PORT,
+    connect_timeout: float = 2.0,
+    protocol_timeout: float = CLOUD_PROTOCOL_PROBE_TIMEOUT_SECS,
+) -> tuple[bool, bool]:
+    """One TCP connection: (port_listening, protocol_ok).
+
+    ``/health/lite`` (every 5s) and the recovery heartbeat (every 15s) used
+    to open a second socket for the version exchange after the port check
+    succeeded (PERF-088). Connect failure is not listening. A live socket
+    that does not answer the exchange is upstream_dead. Timeouts match the
+    split probes: 2s to connect, 0.25s for the exchange.
+    """
+    sock = None
+    try:
+        sock = socket.create_connection((host, port), timeout=connect_timeout)
+    except (ConnectionRefusedError, OSError, socket.timeout):
+        return False, False
+    try:
+        return True, _exchange_api_version(sock, protocol_timeout)
+    except (ConnectionRefusedError, ConnectionResetError, OSError, socket.timeout):
+        return True, False
+    finally:
+        try:
+            sock.close()
+        except OSError:
+            pass
+
+
 # Cloud mode — remote Gateway, no local lifecycle management
 
 
 async def _check_cloud() -> Dict:
-    """Check remote Gateway health via TCP plus a bounded API handshake."""
-    port_ok = await asyncio.to_thread(_port_listening)
-    protocol_ok = (
-        await asyncio.to_thread(_cloud_protocol_responding) if port_ok else False
-    )
+    """Check remote Gateway health via one TCP connection plus the handshake."""
+    port_ok, protocol_ok = await asyncio.to_thread(_cloud_gateway_probe)
     return {
         "port_listening": port_ok,
         "upstream_dead": port_ok and not protocol_ok,
