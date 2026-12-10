@@ -146,4 +146,47 @@ describe("PERF-087 stock basis snapshot byte budget", () => {
     expect(history.ZZZ).toBeUndefined();
     expect(Object.keys(history).some((key) => key.endsWith("|T1"))).toBe(false);
   });
+
+  it("keeps sibling stock basis when a snapshot element is not an object", async () => {
+    // T-631: json_each + json_extract throws SQLITE_ERROR: malformed JSON
+    // on a string (or object) element inside positions or legs. The throw
+    // aborts the whole history, and tools.ts substitutes {}, so every
+    // assignment basis is lost. A double-encoded legs string must not be
+    // reparsed into a basis the JS reader would skip.
+    db = createClient({ url: ":memory:" });
+    await db.execute(
+      "CREATE TABLE portfolio_snapshots (taken_at TEXT PRIMARY KEY, payload TEXT NOT NULL)",
+    );
+    const rows: Array<[string, unknown]> = [
+      ["2026-08-01T00:00:00Z", { positions: [{ ticker: "MSFT", account_id: "U1", legs: [{ type: "Stock", avg_cost: 463.498 }] }] }],
+      ["2026-08-02T00:00:00Z", { positions: ["x", { ticker: "AAPL", account_id: "U1", legs: [{ type: "Stock", avg_cost: 11 }] }] }],
+      ["2026-08-03T00:00:00Z", { positions: [{ ticker: "MSFT", account_id: "U1", legs: ["nope", { type: "Stock", avg_cost: 5 }] }] }],
+      ["2026-08-04T00:00:00Z", { positions: [{ ticker: "MSFT", account_id: "U1", legs: JSON.stringify([{ type: "Stock", avg_cost: 9 }]) }] }],
+      ["2026-08-05T00:00:00Z", { positions: { MSFT: { ticker: "MSFT", account_id: "U1", legs: [{ type: "Stock", avg_cost: 4 }] } } }],
+      ["2026-08-06T00:00:00Z", { positions: [{ ticker: "MSFT", account_id: "U1", legs: { type: "Stock", avg_cost: 4 } }] }],
+      ["2026-08-07T00:00:00Z", { positions: [{ ticker: "MSFT", account_id: "U1", legs: [{ type: "Stock", avg_cost: "400" }] }] }],
+      ["2026-08-08T00:00:00Z", { positions: [{ ticker: "ZZZ", account_id: "U1", legs: [{ type: "Stock", avg_cost: 0 }] }] }],
+    ];
+    for (const [takenAt, body] of rows) {
+      await db.execute({
+        sql: "INSERT INTO portfolio_snapshots (taken_at, payload) VALUES (?, ?)",
+        args: [takenAt, JSON.stringify(body)],
+      });
+    }
+    await db.execute({
+      sql: "INSERT INTO portfolio_snapshots (taken_at, payload) VALUES (?, ?)",
+      args: ["2026-07-01T00:00:00Z", "not-json"],
+    });
+    mocks.dbExecute.mockImplementation(async (statement: { sql: string; args?: unknown[] }) => db!.execute(statement));
+
+    const history = await fetchPortfolioStockBasis();
+
+    expect(history["U1|MSFT"]).toEqual([
+      { takenAt: "2026-08-01T00:00:00Z", avgCost: 463.498 },
+      { takenAt: "2026-08-03T00:00:00Z", avgCost: 5 },
+    ]);
+    expect(history["U1|AAPL"]).toEqual([{ takenAt: "2026-08-02T00:00:00Z", avgCost: 11 }]);
+    expect(history["U1|MSFT"].some((point) => point.avgCost === 9 || point.avgCost === 400 || point.avgCost === 4)).toBe(false);
+    expect(history["U1|ZZZ"]).toBeUndefined();
+  });
 });
