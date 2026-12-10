@@ -54,10 +54,13 @@ _REDACTIONS: tuple[tuple[re.Pattern, str], ...] = (
         r"\1[REDACTED]",
     ),
     # `token = x` (shell traces, reprs, config echoes) redacts like `token=x`;
-    # the `:` rule above already tolerates the same whitespace.
+    # the `:` rule above already tolerates the same whitespace. The class
+    # after the secret word is bounded: on a token built from a secret name
+    # every offset is a candidate name, and an open-ended tail class rescans
+    # to the end of the token from each one (quadratic in the line).
     (
         re.compile(r"(?i)((?<![A-Za-z0-9_.-])[A-Za-z0-9_.-]*" + _SECRET_NAME
-                   + r"[A-Za-z0-9_]*[ \t]*=[ \t]*)([^\s&;,\"']+)"),
+                   + r"[A-Za-z0-9_]{0,64}[ \t]*=[ \t]*)([^\s&;,\"']+)"),
         r"\1[REDACTED]",
     ),
     # 41+ hex chars: keys and digests. A 40-char git SHA and a 32-char page id
