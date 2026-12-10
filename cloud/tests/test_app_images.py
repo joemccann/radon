@@ -212,8 +212,7 @@ class TestPythonImage:
         assert len(set(images)) == 2
         for image in images[:2]:
             assert re.fullmatch(r"node:22\.23\.4-bookworm-slim@sha256:[0-9a-f]{64}", image)
-        # Docker Hub has no node:22.24.0-bookworm-slim yet (2026-12-09). The
-        # published digest stays the OS base; the runtime is the upstream tarball.
+        # The published digest stays the OS base; the runtime is the upstream tarball.
         assert text.count(NODE_22_24_TARBALL_SHA256) == 3
         assert text.count("node --version | grep -qx 'v22.24.0'") == 3
         assert f"FROM {images[0]} AS vendor-clis" in text
