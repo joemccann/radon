@@ -218,6 +218,18 @@ describe("GexPanel", () => {
     expect(container.textContent).toContain("PUT WALL");
   });
 
+  it("labels a flip above spot as resistance", () => {
+    const { container } = renderWithData({
+      ...MOCK_GEX_DATA,
+      levels: {
+        ...MOCK_GEX_DATA.levels,
+        gex_flip: { strike: 5650, gamma: 0, distance: 67.31, distance_pct: 1.21 },
+      },
+    });
+    expect(container.textContent).toContain("GEX FLIP (RESISTANCE)");
+    expect(container.textContent).not.toContain("GEX FLIP (SUPPORT)");
+  });
+
   it("renders GEX profile chart", () => {
     const { container } = renderWithData();
     expect(container.querySelector("svg")).toBeTruthy();

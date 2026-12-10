@@ -249,7 +249,7 @@ export const SERVICE_FRESHNESS_WINDOWS: Record<string, Window> = {
   "record-high-breadth": { open: 26 * HOUR, extended: 26 * HOUR, closed: 26 * HOUR, category: "scheduled", requires_ib: false },
   "imbalance": { open: 26 * HOUR, extended: 26 * HOUR, closed: 26 * HOUR, category: "scheduled", requires_ib: false },
 
-  // ``hhlev``: radon-hhlev.timer fires daily 13:20 UTC every calendar day,
+  // ``hhlev``: radon-hhlev.timer fires daily 18:20 UTC every calendar day,
   // a cheap conditional check of the quarterly Fed Z.1 household leverage
   // source (weekend and unchanged-day runs still heartbeat), so a uniform
   // 26h window matches its margin-debt sibling. Data age of 100+ days is a
@@ -775,6 +775,8 @@ const TRADING_DAY_AGE_SERVICES = new Set([
   "menthorq-cta",
   // radon-leap.timer: Mon..Fri 10:00 ET.
   "leap-scan",
+  // radon-imbalance.timer: Mon..Fri 16:00 ET.
+  "imbalance",
 ]);
 
 const ET_PARTS = new Intl.DateTimeFormat("en-US", {

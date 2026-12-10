@@ -283,7 +283,7 @@ def _stub_all_sources_down(monkeypatch) -> None:
     import fetch_iei_hyg as fih
 
     for name in ("fetch_ib_closes", "fetch_uw_closes", "fetch_yahoo_closes"):
-        monkeypatch.setattr(fih, name, lambda tickers: {})
+        monkeypatch.setattr(fih, name, lambda tickers, **_kw: {})
 
 
 class TestAllSourcesDown:
@@ -328,10 +328,12 @@ class TestAllSourcesDown:
         import fetch_iei_hyg as fih
 
         fih.IEI_HYG_JSON.write_text(json.dumps(build_output([ROW], scan_time=CACHED_SCAN_TIME, source="ib")))
+        for rung in ("fetch_rh_closes", "fetch_uw_closes", "fetch_yahoo_closes"):
+            monkeypatch.setattr(fih, rung, lambda tickers: {})
         monkeypatch.setattr(
             fih,
             "fetch_ib_closes",
-            lambda tickers: {
+            lambda tickers, **_kw: {
                 "IEI": {ROW["date"]: IEI_LAST},
                 "HYG": {ROW["date"]: HYG_LAST},
                 "DXY": {ROW["date"]: DXY_LAST},
@@ -634,3 +636,154 @@ class TestDxyNeverGoesToUnusualWhales:
     def test_dxy_is_declared_skippable(self):
         assert DXY_SYMBOL in UW_SKIP
         assert IEI_SYMBOL not in UW_SKIP and HYG_SYMBOL not in UW_SKIP
+
+
+class TestDeepSeed:
+    """The daily IB request is 1Y, so a store seeded by IB alone never reaches
+    back past a year. A shallow store asks IB for 20Y until the ratio series
+    reaches HYG inception (2007-04-11)."""
+
+    def test_empty_store_needs_a_deep_seed(self):
+        import fetch_iei_hyg as fih
+
+        assert fih.needs_deep_seed([]) is True
+
+    def test_store_starting_after_the_depth_target_needs_a_deep_seed(self):
+        import fetch_iei_hyg as fih
+
+        assert fih.needs_deep_seed([{**ROW, "date": "2025-08-01"}]) is True
+
+    def test_store_reaching_hyg_inception_is_deep(self):
+        import fetch_iei_hyg as fih
+
+        assert fih.needs_deep_seed([{**ROW, "date": "2007-04-11"}, ROW]) is False
+
+    def test_ib_duration_follows_store_depth(self):
+        import fetch_iei_hyg as fih
+
+        assert fih.ib_duration_for([{**ROW, "date": "2025-08-01"}]) == "20 Y"
+        assert fih.ib_duration_for([{**ROW, "date": "2007-04-11"}, ROW]) == "1 Y"
+
+    def test_deep_request_gets_a_longer_timeout(self):
+        import fetch_iei_hyg as fih
+
+        assert fih.ib_timeout_for("20 Y") > fih.ib_timeout_for("1 Y")
+
+    def test_run_asks_ib_for_20y_when_the_store_is_shallow(self, persist_calls, monkeypatch):
+        import fetch_iei_hyg as fih
+
+        fih.IEI_HYG_JSON.write_text(json.dumps(build_output([ROW], scan_time=CACHED_SCAN_TIME, source="ib")))
+        durations: list[str] = []
+
+        def fake_ib(tickers, duration="1 Y"):
+            durations.append(duration)
+            return {
+                "IEI": {"2007-04-11": 80.0, ROW["date"]: IEI_LAST},
+                "HYG": {"2007-04-11": 100.0, ROW["date"]: HYG_LAST},
+                "DXY": {ROW["date"]: DXY_LAST},
+            }
+
+        monkeypatch.setattr(fih, "fetch_ib_closes", fake_ib)
+
+        payload = fih.run()
+
+        assert durations == ["20 Y"]
+        assert payload["series"][0]["date"] == "2007-04-11"
+        assert payload["series"][0]["dxy_close"] is None
+        assert ("rows", 1) in persist_calls
+
+    def test_run_asks_ib_for_1y_once_the_store_is_deep(self, persist_calls, monkeypatch):
+        import fetch_iei_hyg as fih
+
+        deep = [{**ROW, "date": "2007-04-11"}, ROW]
+        fih.IEI_HYG_JSON.write_text(json.dumps(build_output(deep, scan_time=CACHED_SCAN_TIME, source="ib")))
+        durations: list[str] = []
+
+        def fake_ib(tickers, duration="1 Y"):
+            durations.append(duration)
+            return {"IEI": {ROW["date"]: IEI_LAST}, "HYG": {ROW["date"]: HYG_LAST}, "DXY": {ROW["date"]: DXY_LAST}}
+
+        monkeypatch.setattr(fih, "fetch_ib_closes", fake_ib)
+
+        fih.run()
+
+        assert durations == ["1 Y"]
+
+
+class TestDeepenShallowTicker:
+    """IB serves HYG back to 2007 but IEI only to 2017-08. The dates IB cannot
+    serve come from the next rungs, older dates only — IB keeps every date it has."""
+
+    def test_older_dates_fill_from_the_next_rung_and_ib_dates_win(self):
+        import fetch_iei_hyg as fih
+
+        closes = {"IEI": {"2017-08-04": 120.0}, "HYG": {"2007-04-11": 100.0}}
+        sources = {"IEI": "ib", "HYG": "ib"}
+        asked: list[tuple[str, list[str]]] = []
+
+        def rung(label, data):
+            def fetch(tickers):
+                asked.append((label, tickers))
+                return data
+            return label, fetch
+
+        fih.deepen_shallow_tickers(closes, sources, [
+            rung("rh", {}),
+            rung("yahoo", {"IEI": {"2007-04-11": 60.0, "2017-08-04": 999.0}}),
+        ])
+
+        assert closes["IEI"] == {"2007-04-11": 60.0, "2017-08-04": 120.0}
+        assert sources == {"IEI": "ib+yahoo", "HYG": "ib"}
+        assert asked == [("rh", ["IEI"]), ("yahoo", ["IEI"])]
+
+    def test_a_ticker_a_lower_rung_served_is_not_deepened(self):
+        import fetch_iei_hyg as fih
+
+        closes = {"IEI": {"2026-10-02": 60.0}, "HYG": {"2026-10-02": 100.0}}
+        fih.deepen_shallow_tickers(closes, {"IEI": "yahoo", "HYG": "yahoo"}, [("yahoo", lambda t: pytest.fail("asked"))])
+
+    def test_a_uw_refusal_this_cycle_drops_the_uw_rung(self):
+        import fetch_iei_hyg as fih
+
+        assert [label for label, _ in fih._deepening_rungs(True)] == ["rh", "yahoo"]
+        assert [label for label, _ in fih._deepening_rungs(False)] == ["rh", "uw", "yahoo"]
+
+    def test_deep_tickers_ask_no_rung(self):
+        import fetch_iei_hyg as fih
+
+        closes = {"IEI": {"2007-04-11": 60.0}, "HYG": {"2007-04-11": 100.0}}
+        fih.deepen_shallow_tickers(closes, {}, [("yahoo", lambda t: pytest.fail("asked"))])
+
+    def test_a_structural_uw_failure_does_not_stop_the_deeper_rungs(self):
+        import fetch_iei_hyg as fih
+        from clients.uw_client import UWRateLimitError
+
+        def uw(tickers):
+            raise UWRateLimitError("429")
+
+        closes = {"IEI": {"2017-08-04": 120.0}, "HYG": {"2007-04-11": 100.0}}
+        sources = {"IEI": "ib", "HYG": "ib"}
+        fih.deepen_shallow_tickers(closes, sources, [
+            ("uw", uw),
+            ("yahoo", lambda t: {"IEI": {"2007-04-11": 60.0}}),
+        ])
+
+        assert closes["IEI"]["2007-04-11"] == 60.0
+
+    def test_run_deepens_only_on_a_deep_seed(self, persist_calls, monkeypatch):
+        import fetch_iei_hyg as fih
+
+        fih.IEI_HYG_JSON.write_text(json.dumps(build_output([ROW], scan_time=CACHED_SCAN_TIME, source="ib")))
+        monkeypatch.setattr(fih, "fetch_ib_closes", lambda tickers, **_kw: {
+            "IEI": {"2017-08-04": 120.0, ROW["date"]: IEI_LAST},
+            "HYG": {"2007-04-11": 100.0, "2017-08-04": 90.0, ROW["date"]: HYG_LAST},
+            "DXY": {ROW["date"]: DXY_LAST},
+        })
+        monkeypatch.setattr(fih, "fetch_rh_closes", lambda tickers: {})
+        monkeypatch.setattr(fih, "fetch_uw_closes", lambda tickers: {})
+        monkeypatch.setattr(fih, "fetch_yahoo_closes", lambda tickers: {"IEI": {"2007-04-11": 60.0}})
+
+        payload = fih.run()
+
+        assert payload["series"][0]["date"] == "2007-04-11"
+        assert payload["source_by_ticker"]["IEI"] == "ib+yahoo"
