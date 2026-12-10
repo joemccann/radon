@@ -3673,3 +3673,133 @@ green. Related reuse, stage, annotation, install, recovery, dedupe, and
 Darwin tests: 55 passed, then 54 passed. No workflow YAML or shell changed.
 `git diff --check` clean. Full suites, Vitest, Docker builds, and workflow
 lint are left to PR CI.
+
+## CIP-043 - pause xdist-controller coverage during collection (2026-12-10) - VALIDATING
+
+**CIP-042 status.** `REJECTED` for the time claim. Do not rewrite the
+2026-12-03 entry above. Every saved deploy log after that date still prints
+`model clients staged from exact CI image`, including
+[48403229781](https://github.com/joemccann/radon/actions/runs/48403229781),
+[48373073858](https://github.com/joemccann/radon/actions/runs/48373073858)
+(python image job 21s, gateway image job 27s, still exported),
+[48150393320](https://github.com/joemccann/radon/actions/runs/48150393320)
+(exact image set already local at 20:13:33.095Z, export line at
+20:13:56.052Z, 23s),
+[48148222175](https://github.com/joemccann/radon/actions/runs/48148222175),
+[48144984151](https://github.com/joemccann/radon/actions/runs/48144984151),
+[48141681886](https://github.com/joemccann/radon/actions/runs/48141681886),
+and [48138424477](https://github.com/joemccann/radon/actions/runs/48138424477).
+The path fails closed to export. Deploy-job p50 on the warm window below is
+153s against the CIP-042 before p50 of 158s, so the miss is not a slowdown.
+No revert. Do not ship another label or digest reader.
+
+**Audit.** Marker `0b40de6bca97d16bcced21b2cf61f7abf7f57a73`. Measured
+`origin/main` through `091fb42982636e3a0998964f711bdf5df7ad6ec2` (run
+48403229781). Commits after the marker change the Playwright image tag and
+the node/python Dockerfiles for the patched Node driver. They do not change
+`deploy.needs`. No open `ci-performance/` pull request. Next free id was
+CIP-043. Classic branch protection returned 404 (admin). Ruleset
+`main-review` has no required status checks. `deploy.needs` on the pin still
+lists secret-scan, changes, app-images, contract-cloud-tests,
+contract-script-tests, contract-root-tests, web-tests, web-coverage,
+py-tests, py-coverage, cloud-tests, perimeter-smoke, stage-release, and
+prepull-images. Lint and Playwright stay outside that closure.
+
+**Sample.** Warm mixed, successful `Deploy to VPS`, node image job under
+180s, gateway image job under 220s, clock under 500s. Excluded from this
+window: cold gateway
+[48403229781](https://github.com/joemccann/radon/actions/runs/48403229781)
+(clock 578s, gateway 282s) and
+[48358480897](https://github.com/joemccann/radon/actions/runs/48358480897)
+(clock 772s, gateway 356s); slow node
+[48369143167](https://github.com/joemccann/radon/actions/runs/48369143167)
+(clock 496s, node 206s); degraded
+[47969853850](https://github.com/joemccann/radon/actions/runs/47969853850)
+(clock 856s) and
+[47929369996](https://github.com/joemccann/radon/actions/runs/47929369996)
+(clock 522s); cancelled
+[47935516220](https://github.com/joemccann/radon/actions/runs/47935516220)
+and
+[47932861539](https://github.com/joemccann/radon/actions/runs/47932861539).
+Deploy-failed
+[48371203539](https://github.com/joemccann/radon/actions/runs/48371203539)
+and deploy-skipped
+[48367618229](https://github.com/joemccann/radon/actions/runs/48367618229)
+count as reliability, not as clock samples. Three of the ten below have a
+workflow failure only on non-gating Playwright; the deploy job succeeded, so
+they stay in the production clock. Queue on the cited success run is 3s
+(workflow `2026-12-08T20:09:05Z`, secret scan started `20:09:08Z`) and is
+not part of the gain.
+
+Most recent ten, clocks 322, 329, 365, 365, 391, 392, 395, 400, 401, 424.
+Linear p50 392s, p95 414s. Run IDs: 48373073858, 48150393320, 48148222175,
+48144984151, 48141681886, 48138424477, 47936390875, 47933770678,
+47930867781, 47927912670. Deploy walls on the same runs: 153, 147, 182,
+153, 160, 152, 117, 166, 162, 127. p50 153s, p95 175s. Runner-seconds p50
+3223, p95 3278. 10% of 392s is 39s.
+
+**Bottleneck.** On
+[48150393320](https://github.com/joemccann/radon/actions/runs/48150393320)
+the clock is 395s. `pytest (scripts-npsz)` job 147775876341 ends at
+20:12:04Z, 24s after `pytest (rest)`. The pytest step is 20:09:41.901Z to
+20:11:58.762Z (137s). The session banner is 20:10:43.366Z, 62s after the
+step starts and before any test. `pytest (scripts-rs)` job 147775875890
+spends 53s the same way (20:09:44.697Z to 20:10:38.020Z) inside a 91s step.
+pytest-cov 7.1.0 starts DistMaster coverage in
+`pytest_load_initial_conftests` and does not set `controller.started`.
+The controller then imports the shard on one core while branch coverage
+traces those imports. Workers start their own coverage and write the files
+the ratchet combines. Coverage ratchet then runs 27s, prestage 31s, deploy
+147s. Critical path is npsz, then the ratchet, then prestage, then deploy.
+
+**Hypothesis.** Pausing DistMaster coverage after `pytest_configure` and
+before collection removes the serial import trace. Workers and a serial run
+keep tracing. Local collect-only of the npsz file set (3257 tests, Mac,
+diagnostic only) dropped from 13.0s with coverage to 5.9s paused, matching
+a no-coverage collect. Serial coverage stayed at 10.7s. If the Linux
+fraction is similar, the 62s npsz collection window shrinks by about 30s.
+On 48150393320 the next required shard is only 24s behind, so the
+critical-path save on that run is about 24s, not 30s. Across the warm
+window npsz is not always the tail (node image jobs are 92-133s while npsz
+jobs are 93-155s), so blended clock save is 0-25s. That clears 15s on a
+python-tail run and does not clear 10% of the 392s p50. Disclose that.
+Runner-seconds should fall with the shorter shards. No new shard.
+
+**Not shipped.** Another model-client identity probe (CIP-022 through
+CIP-042). The 40-second stability window. Starting prestage before the
+coverage ratchet (that drops a `needs` edge). Scheduled-unit sync exit 64
+stays under 15s. Playwright duration is off the deploy path.
+
+**Change.** `pause_controller_coverage` runs from the root `pytest_configure`
+before collection. It returns without pausing on a worker, on a serial run,
+and when coverage is absent. DistMaster is treated as tracing when
+`cov._started` is set, because `DistMaster.start()` does not set
+`controller.started`. No workflow, shard membership, cache key, image tag,
+or deploy path change. The 40-second stability window, exact SHA admission,
+rollback, health checks, and `deploy.needs` stay.
+
+**Safety and revert trigger.** Do not lower the ratchet. Revert if the
+pytest coverage ratchet fails or the combined product percentage drops, if
+a worker coverage row for `scripts/ci/coverage_controller.py` is 0% under
+xdist, or if five comparable after-runs show the python gate p50 slower by
+more than 15s. `Coverage.stop()` is idempotent, so `DistMaster.finish()`
+may stop again.
+
+| Job | Before | After | % change |
+|---|---|---|---|
+| pytest (scripts-npsz) | 155s | pending | TBD until 5 samples |
+
+Before is the job wall of `pytest (scripts-npsz)` on run 48150393320
+(job 147775876341), the python-tail sample. Acceptance remains five
+comparable warm mixed before-runs and five after-runs: same-class p50 at
+least 10% and 15s faster; p95 no worse than 5% or 15s; cold p50 no worse
+than 10%; runner-seconds no more than 20% higher. The expected save clears
+15s only when a covered shard is strictly the tail, and does not clear 10%
+of the 392s mixed p50. Status `VALIDATING`.
+
+**Verification.** `scripts/tests/test_cip043_controller_coverage.py` was red
+(`ModuleNotFoundError` for `ci.coverage_controller`) then green (7 passed).
+The worker subprocess asserts the helper row is not 0% under `-n 2 --cov`.
+No workflow YAML or shell changed. `git diff --check` clean. Full suites,
+Vitest, Docker builds, and workflow lint are left to PR CI. There is no
+node, Docker, or actionlint on this machine.
