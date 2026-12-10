@@ -467,7 +467,11 @@ line here whenever you ship a security fix.**
   the operator log view. Every pattern that begins with an open-ended
   character class anchors on a lookbehind that excludes that same class, or
   bounds the class, and the regression times each adversarial token shape
-  at the redaction window. Sibling keyed rules (`name: value`, `name=value`)
+  at the redaction window. The same holds for a class AFTER the secret
+  name: on a token built from the name itself every offset is a candidate,
+  so an open-ended tail class is quadratic even behind a correct lookbehind;
+  tail classes are bounded and the regression times secret-name-saturated
+  tokens at a multiple of the window. Sibling keyed rules (`name: value`, `name=value`)
   tolerate the same whitespace around their separator, so a shell trace or
   repr that prints `name = value` is masked like the compact form.
   (`scripts/tests/test_control_service.py::TestRedaction`)

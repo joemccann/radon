@@ -21,6 +21,7 @@ def _cloud(monkeypatch, tmp_path):
     monkeypatch.setenv("RADON_HOST_ROLE", "broker")
     monkeypatch.setenv("IB_2FA_LOCK_PATH", str(tmp_path / "lock.json"))
     monkeypatch.setattr(gw, "_port_listening", lambda *a, **k: False)
+    monkeypatch.setattr(gw, "_cloud_gateway_probe", lambda *a, **k: (False, False))
 
 
 def test_cloud_health_reports_ladder_not_applicable(monkeypatch, tmp_path):
