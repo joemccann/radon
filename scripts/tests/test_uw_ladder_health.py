@@ -25,7 +25,7 @@ def test_structural_uw_failure_is_not_healthy_after_yahoo(monkeypatch, module_na
                 raise fault[0]('private provider response must not be persisted', status_code=status)
             return {'data': []}
     monkeypatch.setattr('clients.uw_client.UWClient', Client)
-    monkeypatch.setattr(mod, 'fetch_ib_closes', lambda tickers: {})
+    monkeypatch.setattr(mod, 'fetch_ib_closes', lambda tickers, **_kw: {})
     monkeypatch.setattr(mod, 'fetch_rh_closes', lambda tickers: {})
     monkeypatch.setattr(mod, 'fetch_yahoo_closes', lambda tickers: {
         t: {'2026-10-02': 100.0, '2026-10-05': 101.0} for t in tickers

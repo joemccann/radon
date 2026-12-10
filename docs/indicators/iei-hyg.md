@@ -53,7 +53,9 @@ Priority, never skip ahead (repo rule: IB → Robinhood → UW → Yahoo):
 1. **Interactive Brokers** — `Stock('IEI','SMART','USD')`, `Stock('HYG','SMART','USD')`,
    DXY as `Index('DX','NYBOT','USD')` (IB lists the ICE spot index as symbol `DX`,
    exchange `NYBOT`; try `Index('DXY','NYBOT','USD')` second; never substitute UUP).
-   1Y daily `TRADES`, `useRTH=True`, merged over the cache. Skip the socket when
+   1Y daily `TRADES`, `useRTH=True`, merged over the cache. A shallow store (empty, or
+   starting after 2007-04-30) asks for 20Y with a 90s timeout instead, until the
+   ratio series reaches HYG inception (2007-04-11). Skip the socket when
    `/health` `auth_state` is set and not `authenticated`. Client IDs: reuse the
    credit pair `(56, 69)` — the two jobs run 10 minutes apart and never overlap;
    register the reuse in `scripts/CLAUDE.md` client-ID table.
