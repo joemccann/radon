@@ -1,11 +1,12 @@
 [Unit]
-Description=Radon imbalance - daily 18:25 Eastern
+Description=Radon imbalance - trading days 16:00 Eastern
 
 [Timer]
-# Conservative after-close collection, not a TradingView finality guarantee.
-# Offset 10 minutes after record-high-breadth to avoid concurrent TV OAuth.
-# Calendar-day runs reconcile revisions and heartbeat unchanged weekends.
-OnCalendar=*-*-* 18:25:00 America/New_York
+# Operator cadence: the cash close on every weekday. Not a TradingView
+# finality guarantee; the next day's run upserts any revised bar.
+# Clear of record-high-breadth (18:15/20:15 ET), so no concurrent TV OAuth.
+# Watchdog ages this row on trading days only (TRADING_DAY_AGE_SERVICES).
+OnCalendar=Mon..Fri *-*-* 16:00:00 America/New_York
 Persistent=true
 RandomizedDelaySec=60
 

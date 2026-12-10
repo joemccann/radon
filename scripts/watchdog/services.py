@@ -203,7 +203,8 @@ SCHEDULED_SERVICES: dict[str, FreshnessWindow] = {
     "rsi-oversold":     {"open": 26 * _HOUR, "closed": 26 * _HOUR, "requires_ib": False},
     # Daily 18:15 Eastern TradingView source-coherent breadth comparison.
     "record-high-breadth": {"open": 26 * _HOUR, "closed": 26 * _HOUR, "requires_ib": False},
-    # Daily 18:25 Eastern TradingView USI ASK-BID trade-count imbalance.
+    # Mon..Fri 16:00 Eastern TradingView USI ASK-BID trade-count imbalance.
+    # Aged on trading days only (TRADING_DAY_AGE_SERVICES).
     "imbalance": {"open": 26 * _HOUR, "closed": 26 * _HOUR, "requires_ib": False},
     # calm-streak — radon-calm-streak.timer, daily 02:40 + 14:30 UTC every
     # calendar day (304 runs heartbeat). Uniform 26h window. Cboe official
@@ -557,6 +558,7 @@ TRADING_DAY_AGE_SERVICES: frozenset[str] = frozenset({
     "cta-sync",
     "menthorq-cta",
     "leap-scan",
+    "imbalance",
 })
 
 
