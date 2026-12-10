@@ -775,6 +775,8 @@ const TRADING_DAY_AGE_SERVICES = new Set([
   "menthorq-cta",
   // radon-leap.timer: Mon..Fri 10:00 ET.
   "leap-scan",
+  // radon-imbalance.timer: Mon..Fri 16:00 ET.
+  "imbalance",
 ]);
 
 const ET_PARTS = new Intl.DateTimeFormat("en-US", {
