@@ -17,44 +17,78 @@ import { dbExecute } from "@/lib/dbExecute";
 
 const SNAPSHOT_TIMEOUT_MS = 3_000;
 
+// json_each + json_extract throws SQLITE_ERROR on a non-object element, and
+// that aborts the whole history. Walk only real arrays, and extract a value
+// only after its element type is 'object'. Path-form json_type does not
+// reparse a double-encoded legs string as an array (the one-arg form does).
 export const STOCK_BASIS_HISTORY_SQL = `
 SELECT taken_at,
   json_object(
     'positions',
     json((
       SELECT json_group_array(json_object(
-        'ticker', json_extract(pos.value, '$.ticker'),
-        'account_id', json_extract(pos.value, '$.account_id'),
-        'account', json_extract(pos.value, '$.account'),
+        'ticker', CASE WHEN pos.type = 'object' THEN json_extract(pos.value, '$.ticker') END,
+        'account_id', CASE WHEN pos.type = 'object' THEN json_extract(pos.value, '$.account_id') END,
+        'account', CASE WHEN pos.type = 'object' THEN json_extract(pos.value, '$.account') END,
         'legs', json((
           SELECT json_group_array(json_object(
             'type', 'Stock',
             'avg_cost', json_extract(leg.value, '$.avg_cost')
           ))
-          FROM json_each(json_extract(pos.value, '$.legs')) AS leg
-          WHERE json_extract(leg.value, '$.type') = 'Stock'
-            AND json_type(json_extract(leg.value, '$.avg_cost')) IN ('integer', 'real')
+          FROM json_each(
+            CASE
+              WHEN pos.type = 'object' AND json_type(pos.value, '$.legs') = 'array'
+              THEN json_extract(pos.value, '$.legs')
+              ELSE json('[]')
+            END
+          ) AS leg
+          WHERE leg.type = 'object'
+            AND json_extract(leg.value, '$.type') = 'Stock'
+            AND json_type(leg.value, '$.avg_cost') IN ('integer', 'real')
             AND json_extract(leg.value, '$.avg_cost') != 0
         ))
       ))
-      FROM json_each(payload, '$.positions') AS pos
-      WHERE EXISTS (
-        SELECT 1
-        FROM json_each(json_extract(pos.value, '$.legs')) AS leg
-        WHERE json_extract(leg.value, '$.type') = 'Stock'
-          AND json_type(json_extract(leg.value, '$.avg_cost')) IN ('integer', 'real')
-          AND json_extract(leg.value, '$.avg_cost') != 0
-      )
+      FROM json_each(
+        CASE
+          WHEN json_type(payload, '$.positions') = 'array'
+          THEN json_extract(payload, '$.positions')
+          ELSE json('[]')
+        END
+      ) AS pos
+      WHERE pos.type = 'object'
+        AND EXISTS (
+          SELECT 1
+          FROM json_each(
+            CASE
+              WHEN json_type(pos.value, '$.legs') = 'array'
+              THEN json_extract(pos.value, '$.legs')
+              ELSE json('[]')
+            END
+          ) AS leg
+          WHERE leg.type = 'object'
+            AND json_extract(leg.value, '$.type') = 'Stock'
+            AND json_type(leg.value, '$.avg_cost') IN ('integer', 'real')
+            AND json_extract(leg.value, '$.avg_cost') != 0
+        )
     ))
   ) AS payload
 FROM portfolio_snapshots
 WHERE json_valid(payload)
+  AND json_type(payload, '$.positions') = 'array'
   AND EXISTS (
     SELECT 1
-    FROM json_each(payload, '$.positions') AS pos,
-         json_each(json_extract(pos.value, '$.legs')) AS leg
-    WHERE json_extract(leg.value, '$.type') = 'Stock'
-      AND json_type(json_extract(leg.value, '$.avg_cost')) IN ('integer', 'real')
+    FROM json_each(json_extract(payload, '$.positions')) AS pos,
+         json_each(
+           CASE
+             WHEN pos.type = 'object' AND json_type(pos.value, '$.legs') = 'array'
+             THEN json_extract(pos.value, '$.legs')
+             ELSE json('[]')
+           END
+         ) AS leg
+    WHERE pos.type = 'object'
+      AND leg.type = 'object'
+      AND json_extract(leg.value, '$.type') = 'Stock'
+      AND json_type(leg.value, '$.avg_cost') IN ('integer', 'real')
       AND json_extract(leg.value, '$.avg_cost') != 0
   )
 ORDER BY taken_at ASC
