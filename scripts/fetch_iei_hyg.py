@@ -337,6 +337,42 @@ def fetch_closes(
     return closes, combine_source(sources) or NO_SOURCE, dict(sources)
 
 
+Rung = tuple[str, FetchCloses]
+DEEPENED_TICKERS = (IEI_SYMBOL, HYG_SYMBOL)
+
+
+def _deepening_rungs(uw_refused: bool) -> list[Rung]:
+    """The rungs below IB, looked up at call time so tests can stub them.
+    A UW that refused this cycle (auth / rate limit) is not asked again."""
+    rungs: list[Rung] = [("rh", fetch_rh_closes), ("uw", fetch_uw_closes), ("yahoo", fetch_yahoo_closes)]
+    return [rung for rung in rungs if not (uw_refused and rung[0] == "uw")]
+
+
+def _older_closes(fetch: FetchCloses, ticker: str, before: str) -> Closes:
+    try:
+        series = fetch([ticker]).get(ticker) or {}
+    except (UWAuthError, UWRateLimitError) as exc:
+        _log(f"deepen: {ticker} rung refused: {exc}")
+        return {}
+    return {date: close for date, close in series.items() if date < before}
+
+
+def deepen_shallow_tickers(closes: dict[str, Closes], sources: dict[str, str], rungs: list[Rung]) -> None:
+    """IB serves HYG to 2007 but IEI only to 2017-08: fill the dates before a
+    shallow IB ticker's first bar from the next rungs. Dates already held win.
+    A ticker a lower rung served already came from that rung's full depth."""
+    for ticker in DEEPENED_TICKERS:
+        series = closes.get(ticker) if sources.get(ticker) == "ib" else None
+        for label, fetch in rungs:
+            if not series or min(series) <= HISTORY_DEPTH_TARGET:
+                break
+            older = _older_closes(fetch, ticker, min(series))
+            if older:
+                series.update(older)
+                sources[ticker] = f"{sources.get(ticker, NO_SOURCE)}+{label}"
+                _log(f"deepen: {ticker} +{len(older)} older bars from {label}")
+
+
 def _row(date: str, iei_close: float, hyg_close: float, dxy_close: Optional[float]) -> dict[str, Any]:
     return {
         "date": date,
@@ -597,6 +633,9 @@ def run() -> dict[str, Any]:
             fetch_ib=lambda tickers: fetch_ib_closes(tickers, duration=duration),
             source_errors=source_errors,
         )
+        if duration == IB_DEEP_DURATION and source != NO_SOURCE:
+            deepen_shallow_tickers(closes, source_by_ticker, _deepening_rungs(bool(source_errors)))
+            source = combine_source(source_by_ticker)
         if source == NO_SOURCE:
             return _serve_cached(cached)
         fresh = align_series(

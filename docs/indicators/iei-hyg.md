@@ -55,7 +55,10 @@ Priority, never skip ahead (repo rule: IB → Robinhood → UW → Yahoo):
    exchange `NYBOT`; try `Index('DXY','NYBOT','USD')` second; never substitute UUP).
    1Y daily `TRADES`, `useRTH=True`, merged over the cache. A shallow store (empty, or
    starting after 2007-04-30) asks for 20Y with a 90s timeout instead, until the
-   ratio series reaches HYG inception (2007-04-11). Skip the socket when
+   ratio series reaches HYG inception (2007-04-11). IB serves HYG back to 2007 but IEI
+   only to 2017-08, so during a deep seed the dates before an IB ticker's first bar
+   fill from Robinhood, then UW, then Yahoo (UW skipped if it refused this cycle);
+   IB dates always win and the source reads `ib+<rung>`. Skip the socket when
    `/health` `auth_state` is set and not `authenticated`. Client IDs: reuse the
    credit pair `(56, 69)` — the two jobs run 10 minutes apart and never overlap;
    register the reuse in `scripts/CLAUDE.md` client-ID table.
