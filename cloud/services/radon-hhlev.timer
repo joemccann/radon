@@ -1,10 +1,11 @@
 [Unit]
-Description=Radon HHLEV Indicator - daily 13:20 UTC FRED Z.1 household leverage pull
+Description=Radon HHLEV Indicator - daily 18:20 UTC FRED Z.1 household leverage pull
 
 [Timer]
-# Daily cheap conditional check of a quarterly Z.1 source, offset ten
-# minutes from radon-margin-debt's 13:10 pass.
-OnCalendar=*-*-* 13:20:00 UTC
+# Daily cheap conditional check of a quarterly Z.1 source. The Fed posts
+# Z.1 at noon ET and FRED mirrors it about an hour later (17:19 UTC on
+# 2026-12-10), so 18:20 UTC lands the release the same day.
+OnCalendar=*-*-* 18:20:00 UTC
 Persistent=true
 RandomizedDelaySec=300
 

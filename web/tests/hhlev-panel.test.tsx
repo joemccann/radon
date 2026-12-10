@@ -265,16 +265,16 @@ describe("HhLevPanel — chart + controls", () => {
 });
 
 describe("HhLevPanel — freshness rail", () => {
-  it("shows the quarter-start date and counts down to the 13:20 UTC check in release model", () => {
-    // 12:00 UTC on a Wednesday: 1h20m short of radon-hhlev.timer's 13:20 UTC
-    // check (radon-margin-debt's 13:10 pass would read 1h 10m). Release model:
+  it("shows the quarter-start date and counts down to the 18:20 UTC check in release model", () => {
+    // 17:00 UTC on a Wednesday: 1h20m short of radon-hhlev.timer's 18:20 UTC
+    // check, which runs after FRED posts the Z.1 release. Release model:
     // the rail never judges the quarter date, only counts to the next check.
     vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-08-26T12:00:00Z"));
+    vi.setSystemTime(new Date("2026-08-26T17:00:00Z"));
     renderPanel(
       hookState({
         data: buildData({
-          scan_time: "2026-08-26T12:00:00Z",
+          scan_time: "2026-08-26T17:00:00Z",
           data_date: "2026-04-01",
           current: { ...buildData().current!, date: "2026-04-01" },
         }),
