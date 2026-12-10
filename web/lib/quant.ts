@@ -13,12 +13,12 @@ import { presetRange, RANGE_PRESETS, type RangePreset, type RangePresetSlug } fr
  * Pinned by tests/quant-registry-pin.test.ts, which parses the Python file.
  */
 export const QUANT_STRATEGIES = [
-  { key: "trend_inverse_vol", label: "Trend, inverse vol (futures proxy)" },
-  { key: "inverse_vol", label: "Monthly inverse volatility" },
-  { key: "monthly_rotation", label: "Monthly momentum rotation" },
-  { key: "dual_momentum", label: "Quarterly dual momentum" },
-  { key: "vol_target_trend", label: "Vol-targeted trend" },
-  { key: "signal_change_defensive", label: "Signal-change defensive rotation" },
+  { key: "trend_inverse_vol", label: "Trend, inverse vol (futures proxy)", rule: "SMA 63/252 sign, 1/vol · long/short · month end" },
+  { key: "inverse_vol", label: "Monthly inverse volatility", rule: "1/vol 63, cap 35% · month end" },
+  { key: "monthly_rotation", label: "Monthly momentum rotation", rule: "Top 3 by 6M return · month start" },
+  { key: "dual_momentum", label: "Quarterly dual momentum", rule: "Top 2 by 12M return if positive · quarter end" },
+  { key: "vol_target_trend", label: "Vol-targeted trend", rule: "SMA 50/200, 10% vol target · month end" },
+  { key: "signal_change_defensive", label: "Signal-change defensive rotation", rule: "SPY vs SMA 200, risk-on or defensive · on signal" },
 ] as const;
 
 export type QuantStrategyKey = (typeof QUANT_STRATEGIES)[number]["key"];
