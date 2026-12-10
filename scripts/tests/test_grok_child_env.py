@@ -77,6 +77,13 @@ def test_child_env_applies_overrides(secret_env):
     assert not any(k.startswith(FORBIDDEN_PREFIXES) for k in env)
 
 
+def test_child_env_forwards_playwright_node(secret_env, monkeypatch):
+    monkeypatch.setenv("PLAYWRIGHT_NODEJS_PATH", "/usr/bin/node")
+    env = grok_runtime.grok_child_env()
+    assert env["PLAYWRIGHT_NODEJS_PATH"] == "/usr/bin/node"
+    _assert_clean(env)
+
+
 def test_responder_grok_runner_strips_secrets(secret_env, captured_run, tmp_path):
     responder._default_grok_runner(["grok", "--version"], cwd=str(tmp_path))
     assert captured_run[0]["argv"][:2] == ["grok", "--version"]

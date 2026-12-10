@@ -148,7 +148,7 @@ Step 0 outranks the journal because the journal keeps the EARLIEST date per cont
 
 ### Position Cache Refresh
 
-`ib_insync.positions()` returns in-memory cache. TWS push updates `pos.position` immediately but `pos.avgCost` lags while TWS recomputes VWAP server-side. `IBClient.get_positions()` calls `reqPositions()` then waits for `positionEndEvent` AND finite `avgCost` on every row (1s cap) BEFORE reading. Do not return on the first `positionEvent` — size can arrive before VWAP. Without this, portfolio syncs in seconds after a fill wrote mismatched `(size_new, avg_old)`. Opt out via `get_positions(refresh=False)` for tight read loops. Try/except so gateway hiccups fall back to cache. Tests: `test_ib_client.py::TestPortfolioOperations`, `test_ib_event_waits.py`.
+`ib_insync.positions()` returns in-memory cache. TWS push updates `pos.position` immediately but `pos.avgCost` lags while TWS recomputes VWAP server-side. `IBClient.get_positions()` calls the blocking `reqPositions()` (its return is the positionEnd marker; the pinned ib_insync 0.9.86 has no `positionEndEvent`) then waits for finite `avgCost` on every row (1s cap) BEFORE reading. The client contract is [Position Cache Refresh](../scripts/CLAUDE.md#position-cache-refresh-contract-ib_syncpy). Do not return on the first `positionEvent` — size can arrive before VWAP. Without this, portfolio syncs in seconds after a fill wrote mismatched `(size_new, avg_old)`. Opt out via `get_positions(refresh=False)` for tight read loops. Try/except so gateway hiccups fall back to cache. Tests: `test_ib_client.py::TestPortfolioOperations`, `test_ib_event_waits.py`.
 
 ### Per-Contract avg_cost (CRITICAL)
 

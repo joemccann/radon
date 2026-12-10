@@ -583,6 +583,19 @@ class TestRedaction:
         assert serve.redact_secrets(text) == text
         assert time.perf_counter() - started < 0.25
 
+    @pytest.mark.parametrize("unit", ["token", "secret", "passwd", "api_key", "x_token", "token_", "token = "])
+    def test_secret_word_saturated_token_redacts_in_linear_time(self, unit):
+        # A long token BUILT from a secret name is the shape the keyed rules
+        # backtrack on: every offset is a candidate name, so the identifier
+        # class after the name must be bounded or the scan is quadratic. At
+        # four windows a quadratic rule costs seconds; a linear one stays
+        # under the same budget as the plain-token shapes above.
+        width = serve.journal_entries._REDACT_WINDOW_CHARS * 4
+        text = (unit * width)[:width]
+        started = time.perf_counter()
+        serve.redact_secrets(text)
+        assert time.perf_counter() - started < 0.25
+
     @pytest.mark.parametrize("text,secret", [
         ("--client-secret=" + _FAKE_A, _FAKE_A),
         ("cfg.api_key=" + _FAKE_B, _FAKE_B),

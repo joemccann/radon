@@ -233,7 +233,7 @@ jobs:
             --cap-drop ALL --security-opt no-new-privileges \
             --entrypoint python \
             "$image" \
-            -c "from playwright.sync_api import sync_playwright; p = sync_playwright().start(); browser = p.chromium.launch(headless=True); page = browser.new_page(); page.set_content('<title>radon-browser-smoke</title>'); assert page.title() == 'radon-browser-smoke'; browser.close(); p.stop()"
+            -c "import os; from pathlib import Path; from playwright.sync_api import sync_playwright; assert os.environ.get('PLAYWRIGHT_NODEJS_PATH')=='/usr/local/bin/node'; p=sync_playwright().start(); drivers=[Path(os.readlink('/proc/'+pid+'/exe')).resolve() for pid in os.listdir('/proc') if pid.isdigit() and Path(os.readlink('/proc/'+pid+'/exe')).resolve()==Path('/usr/local/bin/node').resolve() and b'run-driver' in open('/proc/'+pid+'/cmdline','rb').read()]; assert drivers==[Path('/usr/local/bin/node').resolve()], drivers; browser=p.chromium.launch(headless=True); page=browser.new_page(); page.set_content('<title>radon-browser-smoke</title>'); assert page.title() == 'radon-browser-smoke'; browser.close(); p.stop()"  # // pragma: allowlist secret
       - name: Record python image input hash
         if: github.ref == 'refs/heads/main' && github.event_name == 'push' && steps.reuse.outputs.hit != 'true'
         run: |
