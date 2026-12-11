@@ -144,6 +144,44 @@ class TestGexFlip:
         # Should find the last neg→pos crossing below spot at 5475
         assert flip == 5475
 
+    def test_flip_found_above_spot_in_negative_gamma(self):
+        # Spot sits in the negative-gamma pocket; the only neg→pos crossing
+        # is above spot. That flip is resistance and must not be dropped.
+        data = _make_strike_data([
+            (5400, 10, -100),    # net = -90
+            (5425, 10, -200),    # net = -190  ← spot here
+            (5450, 10, -150),    # net = -140
+            (5475, 300, -10),    # net = +290 → crossing above spot
+            (5500, 200, -10),    # net = +190
+        ])
+        profile = bucket_profile(data, 25, 5430)
+        assert compute_gex_flip(profile, 5430) == 5475
+
+    def test_flip_prefers_crossing_nearest_spot(self):
+        data = _make_strike_data([
+            (5300, 10, -100),    # net = -90
+            (5325, 200, -10),    # net = +190 → crossing 130 below spot
+            (5425, 10, -300),    # net = -290
+            (5475, 400, -10),    # net = +390 → crossing 20 above spot
+        ])
+        profile = bucket_profile(data, 25, 5455)
+        assert compute_gex_flip(profile, 5455) == 5475
+
+    def test_negative_gamma_below_flip_reads_bear(self):
+        data = _make_strike_data([
+            (5400, 10, -100),
+            (5425, 10, -200),
+            (5450, 10, -150),
+            (5475, 300, -10),
+            (5500, 200, -10),
+        ])
+        spot = 5430
+        profile = bucket_profile(data, 25, spot)
+        flip = compute_gex_flip(profile, spot)
+        levels = find_key_levels(profile, spot)
+        bias = compute_directional_bias(spot, flip, -450, levels, -1)
+        assert bias["direction"] == "BEAR"
+
 
 # ── Key Levels ───────────────────────────────────────────────────
 

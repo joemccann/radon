@@ -414,20 +414,22 @@ def bucket_profile(
 
 
 def compute_gex_flip(profile: List[Dict[str, Any]], spot: float) -> Optional[float]:
-    """Find the GEX flip: last strike below spot where net GEX crosses from negative to positive.
+    """Find the GEX flip: the neg→pos net-GEX crossing nearest spot, on either side.
 
-    Scans buckets low→high. The flip is the transition point where
-    per-bucket net GEX changes sign from negative (destabilizing) to
-    positive (stabilizing), closest to and below spot.
+    Scans buckets low→high for strikes where per-bucket net GEX changes sign
+    from negative (destabilizing) to positive (stabilizing). Below spot the
+    flip is support; above spot, spot is in negative gamma and the flip is
+    resistance. Restricting the search to strikes below spot hid exactly the
+    short-gamma regime and forced the bias to NEUTRAL.
     """
-    flip = None
-    for i in range(1, len(profile)):
-        prev_net = profile[i - 1]["net_gex"]
-        curr_net = profile[i]["net_gex"]
-        strike = profile[i]["strike"]
-        if prev_net < 0 and curr_net > 0 and strike <= spot:
-            flip = strike
-    return flip
+    crossings = [
+        profile[i]["strike"]
+        for i in range(1, len(profile))
+        if profile[i - 1]["net_gex"] < 0 and profile[i]["net_gex"] > 0
+    ]
+    if not crossings:
+        return None
+    return min(crossings, key=lambda strike: (abs(strike - spot), strike > spot))
 
 
 def find_key_levels(

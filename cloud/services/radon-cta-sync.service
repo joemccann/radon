@@ -28,6 +28,10 @@ EnvironmentFile=/etc/radon/env
 # / /usr/bin/python3 and exits 1 with "No Python interpreter with
 # Playwright available".
 Environment=RADON_PYTHON_BIN=/home/radon/radon/.venv/bin/python
+# Playwright 1.65 bundles Node 26.14.0. /usr/bin/node is the patched host
+# binary. install-units copies this unit; the playwright-node.conf drop-in
+# is the same override already on the host, so drift stays clean.
+Environment=PLAYWRIGHT_NODEJS_PATH=/usr/bin/node
 ExecStart=/usr/bin/bash /home/radon/radon/scripts/run_cta_sync.sh
 StandardOutput=journal
 StandardError=journal

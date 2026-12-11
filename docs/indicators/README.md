@@ -28,7 +28,7 @@ A Next indicator route reads Turso through `dbFirstRead`, then the last good in-
 | rsi-oversold | `/regime/rsi-oversold` | `rsi-oversold` | [rsi-oversold.md](rsi-oversold.md) (timer 16:40 ET, 20 min behind ma-ratio) |
 | calm-streak | `/regime/calm-streak` | `calm-streak` | [calm-streak.md](calm-streak.md) (migration renumbered 0074 to 0076 2026-09-17; `migrate.py` now refuses duplicate version numbers; an empty Cboe SPX body keeps last-good, 2026-10-10; historical JSON sends `Referer: https://www.cboe.com/` so Cloudflare does not 403, 2026-11-20) |
 | record-high-breadth | `/regime/record-high-breadth` | `record-high-breadth` | [Implementation](record-high-breadth-validation.md), [source parity](record-high-breadth-source-parity.md) (TradingView variant; formula suite is `scripts/tests/test_record_high_breadth.py`) |
-| imbalance | `/regime/imbalance` | `imbalance` | [imbalance.md](imbalance.md) (TradingView USI trade-count ASK-BID; timer 18:25 ET) |
+| imbalance | `/regime/imbalance` | `imbalance` | [imbalance.md](imbalance.md) (TradingView USI trade-count ASK-BID; timer Mon..Fri 16:00 ET) |
 | hyad | `/regime/hyad` | `hy-ad` | [hyad.md](hyad.md) (SPX history uses stored Cboe closes for dates absent from credit history) |
 | hhlev | `/regime/hhlev` | `hhlev` | [hhlev.md](hhlev.md) |
 | margin-roc | `/regime/margin-roc` | reads `margin-debt` | [margin-roc.md](margin-roc.md) (no new timer; 15-month rate of change of the existing FINRA debit-balance snapshot) |
@@ -60,6 +60,13 @@ its cache as `status: "stale_source"` with an `error` heartbeat, never a fresh `
 over unconfirmed data: the watchdog gates purely on the 26h heartbeat window, so an
 `ok` here pins it open through a permanent outage. Pattern: `fetch_ivrank._serve_cached`,
 mirrored by [ivrank.md](ivrank.md), [credit.md](credit.md) and [iei-hyg.md](iei-hyg.md).
+
+A daily cycle that asks IB for 1Y and merges over the store never grows the store
+past a year. A store shallower than the series' depth target deep-seeds IB 20Y until
+it reaches that target, then returns to 1Y. Pattern: `fetch_msr._needs_deep_seed`,
+`fetch_iei_hyg.needs_deep_seed` (target: HYG inception, 2007-04-11).
+When IB's own depth stops short of the target, the older dates fill from the
+next rungs only (`fetch_iei_hyg.deepen_shallow_tickers`).
 
 A derived indicator must tell an explained parent lag apart from a broken
 parent, or a spent UW daily cap fails its unit and pages a P1 every run. See

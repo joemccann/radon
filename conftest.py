@@ -16,6 +16,7 @@ from urllib.parse import urlsplit
 
 import pytest
 
+from ci.coverage_controller import pause_controller_coverage
 from ci.worker_budget import budgeted_workers
 
 # A developer's global core.hooksPath redirects every tmp repo's hooks
@@ -102,6 +103,9 @@ def pytest_configure(config: pytest.Config) -> None:
     `config.option.tx`, so the budget is applied to that list; a hand-written
     `--tx` topology is left alone.
     """
+    # CIP-043: DistMaster coverage is already tracing. Stop it before
+    # collection imports the shard. Workers still measure.
+    pause_controller_coverage(config)
     # Strip inherited operator credentials before collection and xdist spawn.
     for key in PUSHOVER_CREDENTIAL_KEYS:
         os.environ.pop(key, None)

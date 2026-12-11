@@ -151,8 +151,8 @@ recorded_at)`, idempotent `ON CONFLICT(date) DO UPDATE`, chunked.
 - Service: `Type=oneshot`, `User=radon`, `WorkingDirectory=/home/radon/radon`,
   `EnvironmentFile=/etc/radon/env`, `ExecStart=/home/radon/radon/.venv/bin/python /home/radon/radon/scripts/fetch_hhlev.py`,
   `TimeoutStartSec=300`.
-- Timer: `OnCalendar=*-*-* 13:20:00 UTC` (comment: daily cheap conditional check of
-  a quarterly source, offset from radon-margin-debt's 13:10 pass), `Persistent=true`,
+- Timer: `OnCalendar=*-*-* 18:20:00 UTC` (comment: daily cheap conditional check of
+  a quarterly source, after FRED mirrors the noon-ET Z.1 release), `Persistent=true`,
   `RandomizedDelaySec=300`, `WantedBy=timers.target`.
 - Register: `setup-vps.sh` `SERVICE_FILES` + `cloud/config/installed-units.sha256`
   (both hashes, same commit) + `cloud/tests/test_systemd_services.py`.

@@ -28,7 +28,13 @@
 000d4cf0dfdbc5b547f74cbfeac88d91c5a1591aea8a2c230fd296723f2842e6  radon-portfolio-sync.timer
 9ff0c1aeea6e5ee6eb2831d7fef512b4cc789a975859f61b4c431150574936d4  radon-vixcor.service
 0e92d00acf46caeddc749b6af29fcbab0a69516065dd50f25dad3a2c98ec7538  radon-ib-gateway-preheld-restart.service
-71b5e86f15fe821940feb93ebf80884252d88658face041b998ee902f0b14d67  radon-cta-sync.service
+9b9e46e2c21806ec37104c7dc84433f814289f3414eb47dbc9045f314335fdfb  radon-cta-sync.service
+# Playwright driver Node (2026-12-09). install-units ignores *.conf names;
+# radon-cta-sync.service inlines the same Environment= so the deploy copies
+# it. The page-responder unit is rollback-retained and is not republished;
+# this pin is the host drop-in that drift compares.
+9a815b35c16b049e6bb7b905eb5af2615b4fc4b11c4b9462b9deb67640b9007e  radon-cta-sync.service.d/playwright-node.conf
+9a815b35c16b049e6bb7b905eb5af2615b4fc4b11c4b9462b9deb67640b9007e  radon-grok-page-responder.service.d/playwright-node.conf
 432eee0ec89fcb9a4c33258a0fa75a0d83a67b8679e8c2adf9ed112bfdc71050  radon-credit-spread.service
 6b4557bd37310432f4492688d8bdd3201b9c3139af52007a40ee0a985bbc459e  radon-equibles-cot.service
 53a1cde06666ddfcb8f59a45a72b7dbbc3a1eca1a3e323a570bb5a141966c3fd  radon-watchdog-daily.service
@@ -145,7 +151,7 @@ faa3f1f5ba541f3e12473fc665a1b29d1ef70f6c5ec92d566df15a02dfd790ea  radon-bounce-s
 e358e5d98f224763d4b9086f6a3d3d1b368d1fdcab1d73d41872c033bf322bf7  radon-hyad.service
 1c9b9a557dc5594f6f584af375ced7eb556849db1be01c43c3775266acb39977  radon-hyad.timer
 0c798a1de3d9786f114c64bda9dbd73f8cc75f9de30cc545b6eb07da33899035  radon-hhlev.service
-193ddc6b460b38ced6750ed0e6995fabdc5ce63bb37b4a898316ac5f5e3e1196  radon-hhlev.timer
+5ca78a35862d9b7223ccf5e7090d9954a28ce8b48477f0c518ef553043daa70b  radon-hhlev.timer
 214a6ba1e25ef00a1881fb9190b5a06f479d9d74f2146a5d82b8f7d271bc916a  radon-vixts.service
 92c86ee18ba524593ac123762e87b8a0f87a32439d146809a54dc8dd1b82b1eb  radon-vixts.timer
 de9b23aa21a16df940ba2b02537589c75c117495fcbba1e38736eadc9c9a18db  radon-panic-index.service
@@ -220,7 +226,7 @@ c318c80c30229e1c90e1dad2237d6d537bdc8502030d3113079cc65eeaacf48a  radon-marketde
 782c6033945e8d9a3b520f511a539d9876159017cead342c1544ca057ae49831  radon-record-high-breadth.service
 77fe77c70ac349a2d2f4c6e76e1b704e4c5b04e3a14a12678570e3ab9ad0f2ce  radon-record-high-breadth.timer
 5e5bcfc9954a64647409797ce5f81a6f7103e103126775c3bdff6d3e23897b1d  radon-imbalance.service
-f14af71d97d49223b93b8f81d5aa00b3a652e2bf3d48f3e64859dcf1b0725378  radon-imbalance.timer
+1cbf62ed440e8dea66bd6c656c73966143b4fb876b2ccf0f619a027990e09be6  radon-imbalance.timer
 59f0950b8063208a83c17bf729ab7186bbea3ef67d21cf7be6ae53e8095fd19b  radon-vix-pc.service
 d0cc7aa2d7c80cb78aacd44146031c2d72cc9426561fa29fd002c0b5f0a3f1b6  radon-vix-pc.timer
 2f74517e678dd779f2aad649df2c2e9dee282a390bbaab359184a17225df8da5  radon-vix-model-spread.service

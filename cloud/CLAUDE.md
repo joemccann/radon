@@ -712,7 +712,7 @@ successfully, and the stated schema and core-service checks were green.
 It must not start, stop, restart, or enable Radon services, Docker, IB Gateway,
 Caddy, polkit, or journald. Do not use the full `setup-vps.sh` as a live upgrade
 shortcut; setup also provisions packages, firewall, Caddy, and service state.
-Host Node.js is the NodeSource package `22.23.4` (`nodejs=22.23.4-1nodesource1`). `install_node22` keeps the binary only when `node --version` is exactly `v22.23.4`. App and chart images pin `node:22.23.4-bookworm-slim` by digest in `docker/app/Dockerfile.node` and `docker/app/Dockerfile.python`. Re-run `setup-vps.sh` on a host still on an older binary.
+Host Node.js is the NodeSource package `22.24.0` (`nodejs=22.24.0-1nodesource1`). `install_node22` keeps the binary only when `node --version` is exactly `v22.24.0`. App and chart images pin `node:22.23.4-bookworm-slim` by digest in `docker/app/Dockerfile.node` and `docker/app/Dockerfile.python`, then overlay the upstream `node-v22.24.0-linux-x64.tar.xz` tarball. Re-run `setup-vps.sh` on a host still on an older binary.
 
 Its `open_firewall` RESETS ufw to the declared app ruleset (byte-for-byte
 mirror of `scripts/host-firewall.sh`, pinned by `tests/test_host_firewall.py`):
@@ -1062,7 +1062,7 @@ Image pre-pull skips the second layer fetch when the exact SHA set is already lo
 
 ### ASK-BID imbalance scheduled comparison
 
-`setup-vps.sh` inventories `radon-imbalance.{service,timer}` and enables the timer on full-host setup. The bounded auto-sync manifest installs both files on existing app-plane hosts. The daily 18:25 America/New_York run (10 minutes after record-high-breadth) reads `USI:TRDS.ASK.US` and `USI:TRDS.BID.US` through the same official TradingView MCP client, writes `imbalance` service health, and retains prior data on authentication failure. Units are trade counts, not share volume. BATD is a parity check only. Missing ASK or BID stays null. Provision the production OAuth store through explicit consent and configure `TRADINGVIEW_MCP_TOKEN_FILE`; setup does not install or copy account credentials. Spec: `docs/indicators/imbalance.md`.
+`setup-vps.sh` inventories `radon-imbalance.{service,timer}` and enables the timer on full-host setup. The bounded auto-sync manifest installs both files on existing app-plane hosts. The Mon..Fri 16:00 America/New_York run reads `USI:TRDS.ASK.US` and `USI:TRDS.BID.US` through the same official TradingView MCP client, writes `imbalance` service health, and retains prior data on authentication failure. Units are trade counts, not share volume. BATD is a parity check only. Missing ASK or BID stays null. Provision the production OAuth store through explicit consent and configure `TRADINGVIEW_MCP_TOKEN_FILE`; setup does not install or copy account credentials. Spec: `docs/indicators/imbalance.md`.
 
 
 ### Unusual Whales Advanced collectors

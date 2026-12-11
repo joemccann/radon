@@ -263,7 +263,7 @@ def test_daily_unit_and_manifest_registration():
     timer = (root / "cloud/services/radon-imbalance.timer").read_text()
     assert "TimeoutStartSec=240" in service
     assert scan.COLLECTION_TIMEOUT < 240
-    assert "OnCalendar=*-*-* 18:25:00 America/New_York" in timer
+    assert "OnCalendar=Mon..Fri *-*-* 16:00:00 America/New_York" in timer
     for path in ("cloud/config/auto-sync-units.txt", "cloud/config/installed-units.sha256", "cloud/scripts/setup-vps.sh"):
         text = (root / path).read_text()
         assert "radon-imbalance.service" in text

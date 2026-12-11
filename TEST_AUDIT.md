@@ -13188,3 +13188,44 @@ Serial from the repo root, Python 3.13.18, `/bin/bash` 3.2.57, caddy on PATH (`/
 | 1 | credentials clock flake then serial 11 passed; 20,568 passed / 1 failed / 11 skipped / 40 subtests (126.04s) | 11,793 passed / 21 skipped / 1,239 files (49.71s) | 59 failed including one caddy listen flake that passed alone; 4,356 passed / 23 skipped (1187.85s) | 0 added / 0 removed after the serial re-run |
 | 2 | credentials clock flake then serial 2 passed; 20,568 passed / 1 failed / 11 skipped / 40 subtests (194.41s) | 11,793 passed / 21 skipped / 1,239 files (140.61s) | 58 failed / 4,357 passed / 23 skipped (1068.03s) | 0 added / 0 removed |
 | 3 | 20,569 passed / 11 skipped / 40 subtests (162.24s) | 11,793 passed / 21 skipped / 1,239 files (99.63s) | 58 failed / 4,357 passed / 23 skipped (1133.14s) | 0 added / 0 removed |
+
+## Delta audit 2026-12-10
+
+Range `0b40de6bca97d16bcced21b2cf61f7abf7f57a73..091fb42982636e3a0998964f711bdf5df7ad6ec2`: 26 commits, 47 paths. Checkpoint on issue #83 is `audited-through: 0b40de6bca97d16bcced21b2cf61f7abf7f57a73`. That comment carried no open verified finding. No open `testing/` pull request. Highest id before tonight T-630. Next ids T-631, T-632.
+
+Coverage thresholds are unchanged: `vitest.config.ts:121-123` lines 75 / functions 71 / branches 65, and `python -m coverage report --fail-under=56` at `.github/workflows/ci.yml:556`. The only `ci.yml` diff in the range is the Playwright image `v1.58.2-jammy` to `v1.65.2-jammy` (`.github/workflows/ci.yml:900` and `:1328`). New skips are capability skips at `scripts/tests/test_playwright_nodejs_path.py:21` and `:36`. Re-triaged `TEST_LOG.md`: the checkpoint carried no open `T-###`. Older non-DONE rows were not on this checkpoint and were not reopened.
+
+The delta does not touch most of the suite. Delta-touched Vitest files were 20 passed ×3 (`/tmp/delta-vitest-1.log` through `-3`). Delta-touched script files were 49 passed, 1 skipped ×3 (`/tmp/delta-scripts-1.log` through `-3`); the skip is the headless-shell capability skip. Delta-touched cloud files were 150 passed ×3 (`/tmp/delta-cloud-1.log` through `-3`).
+
+Not filed: `scripts/newsfeed/media.js:217` sets `maxContentLength`, and `web/tests/newsfeed-media-ssrf.test.ts` stayed green ×3. `docker/app/Dockerfile.python:99-101` sets `PLAYWRIGHT_NODEJS_PATH` across the continuation the image parser joins. Those paths already have tests that fail if the named pin drops.
+
+### T-631 — P1 — one non-object snapshot element drops every stock basis
+
+At `091fb4298`, `web/lib/portfolio/stockBasisDb.ts:34-55` walked `positions` and `legs` with `json_each` and `json_extract` and did not require the element type to be `object`. A string element throws `SQLITE_ERROR: malformed JSON` for the whole statement. `web/lib/assistant/tools.ts:354-356` catches that and substitutes `{}`, so assignment realized P&L loses every snapshot basis, not the bad row. `web/tests/stock-basis-byte-budget.test.ts` at that SHA never seeded a non-object element, so it stayed green. A double-encoded `legs` string is reparsed as an array by one-arg `json_type` and would invent a basis the JS reader skips.
+
+Acceptance: a history that mixes a good stock leg with a string element in `positions`, a string element in `legs`, a double-encoded `legs` string, an object `positions`, an object `legs`, a string `avg_cost`, a zero cost, and non-JSON still returns the sibling stock costs and does not throw.
+
+### T-632 — P1 — the financial browser smoke exits before any spec
+
+Main CI at `091fb4298` (run 48403229781) and the first post-base run at `d6e3b0eba` (run 48358480897) fail both Playwright P0-financial shards with `SyntaxError: The requested module '../lib/marketSession' does not provide an export named 'lastCompletedSessionDate'` and the same error for `buildCompleteRvRatioFixture`. The job is non-gating (`.github/workflows/ci.yml:848-853`, not in `deploy.needs`). Base `0b40de6bc` CI succeeded. The range's image bump is `13737a7cc`. Local `npx playwright test --list` of those two specs lists 9 tests (`/tmp/pw-list.log`, `/tmp/pw-list-ci.log`). No browser and no image are available here, so the container failure was not reproduced.
+
+Acceptance: inside `mcr.microsoft.com/playwright:v1.65.2-jammy`, listing `web/e2e/regime-strip-responsive.spec.ts` and `web/e2e/rv-ratio.spec.ts` lists the specs, and the P0-financial smoke job exits 0.
+
+Audited through: 091fb42982636e3a0998964f711bdf5df7ad6ec2 on 2026-12-10 — 2 new findings
+
+## Remediation 2026-12-10
+
+| Finding | Status | Red / green evidence |
+|---|---|---|
+| T-631 | DONE | Non-object elements: 1 failed / 1 passed, `SQLITE_ERROR: malformed JSON` (`/tmp/t631-red.log`). Guarded `json_each` so an extract runs only after the element type is `object`, and path-form `json_type` rejects a double-encoded legs string. Green: 3 passed (`/tmp/t631-green.log`). |
+| T-632 | BLOCKED | Three attempts did not yield a fix that fails here and passes after a change. Local list is already green on Node 26.15.0. The image Dockerfile pins Node 26, and the November attribute fix (`web/lib/marketCalendar.ts:13-14`) is already in the green base. Hypothesis: the 1.65.2 jammy image's Node evaluates `web/package.json` `"type": "module"` as native ESM and fails `marketCalendar`'s JSON import, so both re-exports surface as a missing named export. `git` also prints `dubious ownership` during that job's build; the build still compiled. |
+
+### Closing gates 2026-12-10
+
+Serial from the repo root, Python 3.13.18, `/bin/bash` 3.2.57, caddy on PATH (`/opt/homebrew/bin/caddy`), node v26.15.0. Pytest each round hit `test_real_stalled_vault_stops_at_request_deadline_or_disconnect[True]` under xdist (elapsed about 1.00s against a 1.0s bound). Round 1's first serial re-run missed at 1.002s; the isolated retry passed 2 (`/tmp/pytest-1-serial-2.log`). Rounds 2 and 3 passed 2 serially (`/tmp/pytest-2-serial.log`, `/tmp/pytest-3-serial.log`). Vitest rounds 2 and 3 failed `web/tests/orders-shell-error-wire.test.tsx` under load (element not found); the file passed alone (`/tmp/vitest-2-serial.log`, `/tmp/vitest-3-serial.log`). Round 1 Vitest EXIT 0. Cloud EXIT 1 each round. Sorted FAILED lists are identical across the three rounds and identical to a worktree of `0b40de6bc` (0 added / 0 removed). Linux CI is the authority for that suite. The Darwin failures are bash 3.2 (`pin[@]` unbound, `mapfile` missing, `exec: {fd}: not found`) in `test_ib_gateway_control.py` (35), `test_sync_control_plane.py` (9), `test_control_service_wiring.py` (6), `test_operator_topology_lifecycle.py` (5), and one each in `test_app_runtime.py`, `test_media_publication.py` and `test_monorepo_cutover.py`.
+
+| Round | Root pytest | Vitest | cloud/tests | FAILED vs `0b40de6bc` |
+|---|---|---|---|---|
+| 1 | credentials clock flake, one serial miss, then 2 passed; 20,589 passed / 1 failed / 12 skipped / 40 subtests (127.29s) | 11,797 passed / 21 skipped / 1,240 files (47.16s) | 58 failed / 4,363 passed / 23 skipped (1178.71s) | 0 added / 0 removed |
+| 2 | credentials clock flake then serial 2 passed; 20,589 passed / 1 failed / 12 skipped / 40 subtests (245.38s) | orders-shell load flake then serial 1 passed; 11,796 passed / 1 failed / 21 skipped (124.05s) | 58 failed / 4,363 passed / 23 skipped (1259.14s) | 0 added / 0 removed |
+| 3 | credentials clock flake then serial 2 passed; 20,589 passed / 1 failed / 12 skipped / 40 subtests (265.36s) | orders-shell load flake then serial 1 passed; 11,796 passed / 1 failed / 21 skipped (163.63s) | 58 failed / 4,363 passed / 23 skipped (1019.17s) | 0 added / 0 removed |
