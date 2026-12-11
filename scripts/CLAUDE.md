@@ -207,7 +207,7 @@ preflight and before wire admission. Corrupt halt state refuses both. Modificati
 refusal precedes field mutation; cancellation stays available during a halt.
 All tests use temporary halt files and fake broker calls.
 
-CI cross-tree contracts (REL-108 / R-315 / R-316): changes to the shared OG theme or CTA image admission run their offline Python acceptance modules even for web-only PRs. The brand tree also arms Python because the export theme acceptance reads the maintained accessibility kit. Keep `scripts/ci/path_filter.py` and its tree-derived routing tests in sync when adding cross-tree readers.
+CI cross-tree contracts (REL-108 / R-315 / R-316): changes to the shared OG theme or CTA image admission run their offline Python acceptance modules even for web-only PRs. The brand tree also arms Python because the export theme acceptance reads the maintained accessibility kit. The newsfeed posts route SQL budget (`scripts/tests/test_newsfeed_posts_feedback_vm_budget.py`) runs on a web-only edit of `web/app/api/newsfeed/posts/route.ts` (PERF-089). Keep `scripts/ci/path_filter.py` and its tree-derived routing tests in sync when adding cross-tree readers.
 
 ## Relay subscription admission (R-036 / REL-021b)
 

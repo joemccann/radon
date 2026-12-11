@@ -296,6 +296,12 @@ CROSS_TREE_CONTRACTS = (
         patterns=("web/lib/orders/ibOrderStatus.ts",),
         tests=("scripts/tests/test_ib_order_status_parity.py",),
     ),
+    CrossTreeContract(
+        # PERF-089: the posts-route SQL budget reads this file, so a web-only
+        # edit must still run the pytest that pins the vote-join VM steps.
+        patterns=("web/app/api/newsfeed/posts/route.ts",),
+        tests=("scripts/tests/test_newsfeed_posts_feedback_vm_budget.py",),
+    ),
 )
 
 
