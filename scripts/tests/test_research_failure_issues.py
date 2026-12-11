@@ -125,7 +125,7 @@ def test_non_select_never_calls_turso(monkeypatch):
 def test_classify_kinds_and_labels(service, state, message, kind, label):
     assert fi.classify(service, state, message) == kind
     if kind:
-        assert fi.label_for(kind) == label
+        assert fi.issue_label(kind) == label
 
 
 def test_unknown_payload_is_not_a_finding():

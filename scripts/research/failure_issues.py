@@ -162,7 +162,7 @@ def assert_public_text(text: str) -> None:
         raise ValueError("refusing to publish a research failure note that is not counts-only")
 
 
-def label_for(kind: str) -> str:
+def issue_label(kind: str) -> str:
     if kind in AUTOFIX_KINDS:
         return "autofix-candidate"
     if kind in OPS_KINDS:
@@ -504,7 +504,7 @@ def build_findings(snapshot: Snapshot, now: datetime, *, threshold: int = DEFAUL
             findings.append(Finding(
                 service=service,
                 kind=kind,
-                label=label_for(kind),
+                label=issue_label(kind),
                 active=active,
                 last_active_at=now if active else snapshot.no_summary_newest,
                 health_state="error" if active else "clear",
@@ -552,7 +552,7 @@ def build_findings(snapshot: Snapshot, now: datetime, *, threshold: int = DEFAUL
         findings.append(Finding(
             service=service,
             kind=kind,
-            label=label_for(kind),
+            label=issue_label(kind),
             active=active,
             last_active_at=last_end,
             health_state=health_state,
