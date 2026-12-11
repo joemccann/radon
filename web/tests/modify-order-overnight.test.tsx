@@ -95,6 +95,24 @@ describe("ModifyOrderModal overnight", () => {
     expect(overnightBox().checked).toBe(true);
   });
 
+  it("starts checked when the contract exchange is IBEOS", () => {
+    renderModal(stockOrder({
+      contract: {
+        conId: 20, symbol: "ANTQ", secType: "STK", strike: null, right: null, expiry: null,
+        exchange: "IBEOS",
+      },
+    }));
+    expect(overnightBox().checked).toBe(true);
+  });
+
+  it("disables adding overnight to a GTC order (IBEOS is DAY only)", () => {
+    renderModal(stockOrder({ tif: "GTC" }));
+    const box = overnightBox();
+    expect(box.checked).toBe(false);
+    expect(box.disabled).toBe(true);
+    expect(screen.getByText(/Not available for a GTC order/)).toBeTruthy();
+  });
+
   it("hides the toggle on an option", () => {
     renderModal(stockOrder({
       contract: {

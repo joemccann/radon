@@ -8,7 +8,7 @@ from unittest.mock import Mock
 import pytest
 
 from clients.uw_advanced_client import UWAdvancedClient, decimal_string, display_futures_price
-from clients.uw_client import UWAuthError, UWRateLimitError
+from clients.uw_client import UWAuthError, UWNotFoundError, UWRateLimitError
 from uw_research import collect_research, read_research
 from utils.atomic_io import atomic_save
 
@@ -254,7 +254,7 @@ class _ClientBox:
         return False
 
 
-def _scheduled_universe(monkeypatch, tmp_path, client):
+def _scheduled_universe(monkeypatch, tmp_path, client, *, seed=True):  # pragma: allowlist secret
     import uw_research
     import uw_stream.config
     monkeypatch.setattr(uw_stream.config, "hydrate_settings", lambda: None)
@@ -264,7 +264,7 @@ def _scheduled_universe(monkeypatch, tmp_path, client):
     heartbeat = Mock()
     monkeypatch.setattr(uw_research, "_record_health", heartbeat)
     seed_at = datetime.now(timezone.utc) - timedelta(days=2)
-    seeded = collect_research("SPY", client=FakeClient(), now=seed_at, data_dir=tmp_path)
+    seeded = collect_research("SPY", client=FakeClient(), now=seed_at, data_dir=tmp_path) if seed else None
     return uw_research, heartbeat, seed_at, seeded
 
 
@@ -373,6 +373,79 @@ def test_scheduled_bounded_multileg_truncation_alone_reports_healthy(monkeypatch
     assert payload["status"] == "partial"
     assert payload["sections"]["multi_leg"]["data"]["coverage"]["truncated"] is True
     heartbeat.assert_called_once_with("ok")
+
+
+def test_scheduled_volatility_document_is_a_complete_dataset(monkeypatch, capsys, tmp_path):
+    """A context document is the observation. Rejecting it leaves every hourly run incomplete."""
+    documented = FakeClient({
+        "get_volatility_context": {"ticker": "SPY", "date": "2026-12-11", "iv30": 0.2},
+    })
+    uw_research, heartbeat, _seed_at, _seeded = _scheduled_universe(monkeypatch, tmp_path, documented)
+    assert uw_research.main(["--scheduled", "--json"]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    section = payload["sections"]["volatility"]
+    assert section["state"] == "ok"
+    assert section["data"] == {"ticker": "SPY", "date": "2026-12-11", "iv30": 0.2}
+    assert "error_code" not in section
+    heartbeat.assert_called_once_with("ok")
+
+
+def test_scheduled_missing_company_profile_does_not_fail_the_writer(monkeypatch, capsys, tmp_path):
+    """The default universe has no issuer profile. That 404 must not latch the writer error."""
+    missing = FakeClient({
+        "get_company_profile": UWNotFoundError("absent", status_code=404),
+        "get_volatility_context": {"ticker": "SPY", "date": "2026-12-11", "iv30": 0.2},
+    })
+    uw_research, heartbeat, _seed_at, _seeded = _scheduled_universe(monkeypatch, tmp_path, missing, seed=False)
+    assert uw_research.main(["--scheduled", "--json"]) == 0
+    text = capsys.readouterr().out
+    payload = json.loads(text)
+    company = payload["sections"]["company"]
+    assert company["state"] == "unavailable"
+    assert company["error_code"] == "not_found"
+    assert company["data"] is None
+    assert payload["sections"]["volatility"]["state"] == "ok"
+    assert payload["sections"]["pulse"]["state"] == "ok"
+    assert "absent" not in text
+    heartbeat.assert_called_once_with("ok")
+
+
+def test_scheduled_lost_company_profile_stays_incomplete(monkeypatch, capsys, tmp_path):
+    missing = FakeClient({"get_company_profile": UWNotFoundError("absent", status_code=404)})
+    uw_research, heartbeat, _seed_at, seeded = _scheduled_universe(monkeypatch, tmp_path, missing)
+    assert uw_research.main(["--scheduled", "--json"]) == 0
+    text = capsys.readouterr().out
+    payload = json.loads(text)
+    company = payload["sections"]["company"]
+    assert company["state"] == "stale"
+    assert company["error_code"] == "not_found"
+    assert company["data"] == seeded["sections"]["company"]["data"]
+    assert "absent" not in text
+    heartbeat.assert_called_once_with("partial")
+
+
+def test_scheduled_pulse_not_found_stays_incomplete(monkeypatch, capsys, tmp_path):
+    missing = FakeClient({"get_options_pulse": UWNotFoundError("absent", status_code=404)})
+    uw_research, heartbeat, _seed_at, _seeded = _scheduled_universe(monkeypatch, tmp_path, missing, seed=False)
+    assert uw_research.main(["--scheduled", "--json"]) == 0
+    text = capsys.readouterr().out
+    payload = json.loads(text)
+    assert payload["sections"]["pulse"]["error_code"] == "not_found"
+    assert payload["sections"]["pulse"]["state"] == "unavailable"
+    assert "absent" not in text
+    heartbeat.assert_called_once_with("partial")
+
+
+def test_scheduled_profile_denial_stays_incomplete(monkeypatch, capsys, tmp_path):
+    denied = FakeClient({"get_company_profile": UWAuthError("secret body", status_code=403)})
+    uw_research, heartbeat, _seed_at, _seeded = _scheduled_universe(monkeypatch, tmp_path, denied, seed=False)
+    assert uw_research.main(["--scheduled", "--json"]) == 0
+    text = capsys.readouterr().out
+    payload = json.loads(text)
+    assert payload["sections"]["company"]["error_code"] == "entitlement_denied"
+    assert payload["sections"]["company"]["state"] == "unavailable"
+    assert "secret body" not in text
+    heartbeat.assert_called_once_with("partial")
 
 
 def test_scheduled_unavailable_legs_still_reports_incomplete(monkeypatch, capsys, tmp_path):

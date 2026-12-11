@@ -327,6 +327,11 @@ function NewOrderForm({
   const [tif, setTif] = useState<"DAY" | "GTC">("DAY");
   const [overnightDefault] = useState(() => isEquityOvernightEt(new Date()));
   const [overnight, setOvernight] = useState(overnightDefault);
+  // IBEOS (overnight) is DAY only: GTC clears the box, checking it picks DAY.
+  const applyTif = (next: "DAY" | "GTC") => {
+    setTif(next);
+    if (next !== "DAY") setOvernight(false);
+  };
   const [loading, setLoading] = useState(false);
   // R-281: `loading` is render state, so two clicks in one tick both see
   // false. The ref is the synchronous double-submit guard.
@@ -633,7 +638,7 @@ function NewOrderForm({
         value={orderType}
         onChange={(next) => {
           setOrderType(next);
-          if (isStopOrderType(next)) setTif("GTC");
+          if (isStopOrderType(next)) applyTif("GTC");
           disarm();
         }}
       />
@@ -701,8 +706,8 @@ function NewOrderForm({
       <div className="order-field">
         <label className="order-label">Time in Force</label>
         <div className="order-action-buttons">
-          <button className={`order-action-btn ${tif === "DAY" ? "order-action-active" : ""}`} onClick={() => { setTif("DAY"); disarm(); }}>DAY</button>
-          <button className={`order-action-btn ${tif === "GTC" ? "order-action-active" : ""}`} onClick={() => { setTif("GTC"); disarm(); }}>GTC</button>
+          <button className={`order-action-btn ${tif === "DAY" ? "order-action-active" : ""}`} onClick={() => { applyTif("DAY"); disarm(); }}>DAY</button>
+          <button className={`order-action-btn ${tif === "GTC" ? "order-action-active" : ""}`} onClick={() => { applyTif("GTC"); disarm(); }}>GTC</button>
         </div>
       </div>
 
@@ -714,7 +719,7 @@ function NewOrderForm({
       ) && (
         <OvernightToggle
           checked={overnight}
-          onChange={(next) => { setOvernight(next); disarm(); }}
+          onChange={(next) => { setOvernight(next); if (next) setTif("DAY"); disarm(); }}
         />
       )}
 
