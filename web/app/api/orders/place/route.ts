@@ -414,11 +414,13 @@ export async function POST(request: Request): Promise<Response> {
     const explicitOvernight = body.overnight ?? body.includeOvernight;
     const tif = body.tif || "DAY";
     const stockLimit = (body.type || "stock") === "stock" && orderType === "LMT";
-    const overnight = explicitOvernight ?? (stockLimit && isEquityOvernightEt(new Date()));
-    if (overnight && (!stockLimit || (tif !== "DAY" && tif !== "GTC"))) {
+    // IBEOS, the overnight venue, refuses GTC (IB error 201): DAY only.
+    const overnightEligible = stockLimit && tif === "DAY";
+    const overnight = explicitOvernight ?? (overnightEligible && isEquityOvernightEt(new Date()));
+    if (overnight && !overnightEligible) {
       return setNoStoreResponseHeaders(
         jsonApiError({
-          message: "Overnight session supports limit (LMT) stock orders with TIF DAY or GTC only",
+          message: "Overnight session supports limit (LMT) stock orders with TIF DAY only",
           status: 400,
           code: "VALIDATION_ERROR",
           requestId,

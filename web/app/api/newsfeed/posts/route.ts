@@ -68,19 +68,18 @@ type FeedRow = PostRow & {
 
 type FeedPost = ReturnType<typeof rowToPost> & { feedback?: PostFeedback };
 
+// Latest vote is one index probe per returned post (PERF-089). A derived
+// table of every post-target row walks the append-only feedback table on
+// every cache miss.
 const POSTS_WITH_FEEDBACK_SQL = `SELECT p.*, r.provenance_json,
        f.vote AS feedback_vote, f.reasons AS feedback_reasons, f.comment AS feedback_comment
 FROM posts p
 LEFT JOIN research_post_sources r ON r.post_id = p.id
-LEFT JOIN (
-  SELECT f.post_id, f.vote, f.reasons, f.comment
-  FROM research_feedback f
-  WHERE f.target = 'post' AND f.rowid = (
-    SELECT g.rowid FROM research_feedback g
-    WHERE g.post_id = f.post_id AND g.target = 'post'
-    ORDER BY g.created_at DESC, g.rowid DESC LIMIT 1
-  )
-) f ON f.post_id = p.id
+LEFT JOIN research_feedback f ON f.rowid = (
+  SELECT g.rowid FROM research_feedback g
+  WHERE g.post_id = p.id AND g.target = 'post'
+  ORDER BY g.created_at DESC, g.rowid DESC LIMIT 1
+)
 ORDER BY p.timestamp DESC
 LIMIT 500`;
 

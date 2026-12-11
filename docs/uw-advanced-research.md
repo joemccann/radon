@@ -36,8 +36,11 @@ settings). Legacy observations without the exact identity cannot satisfy TTL
 reuse or be retained as stale for another request. `observed_at` is ingestion time. `as_of` is unavailable unless backed by
 an explicit adapter contract; provider timestamps remain unchanged in the payload.
 
-Authentication, entitlement denial, rate limiting, malformed schema and exhausted
-request budget have distinct safe `error_code` values. A failed refresh retains
+Authentication, entitlement denial, rate limiting, not-found, malformed schema and exhausted
+request budget have distinct safe `error_code` values. A 200 body is an observation
+when it carries `data` or any field outside an error envelope. Volatility context is
+that document, not a `data` list. A company profile 404 with no retained rows stays
+`not_found` and does not fail the scheduled writer; a 403 still does. A failed refresh retains
 matching old data as stale with its original observation/expiry timestamps. It
 never replaces missing data with zero or a successful empty observation. Provider
 exception strings, URLs and response error bodies do not enter snapshots or stdout.
