@@ -1,0 +1,51 @@
+name: Research failure issues
+
+# Counts-only GitHub issues for persistent research-pipeline failures.
+# Read-only Turso SELECT. Dry-run unless a dispatch sets apply=true. # pragma: allowlist secret
+# Issue text is service names, kinds, counts, ages, and timestamps only.
+on:
+  schedule:
+    - cron: "17 */2 * * *"
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: Write GitHub issues. Default is dry-run.
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  track:
+    # Holds the production Turso token and runs repository code, so it runs
+    # only from main: a dispatch on any other ref would hand the token to that
+    # branch's code.
+    if: github.ref == 'refs/heads/main'
+    environment: research-cut
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.13"
+      - name: Track research pipeline failures
+        env:
+          TURSO_DB_URL: ${{ secrets.TURSO_DB_URL }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          # String true or false. A schedule has no inputs, so it stays false. # pragma: allowlist secret
+          APPLY: ${{ github.event_name == 'workflow_dispatch' && inputs.apply && 'true' || 'false' }} # pragma: allowlist secret
+        run: |
+          set -euo pipefail
+          test -n "${TURSO_DB_URL:-}" && test -n "${TURSO_AUTH_TOKEN:-}"
+          test -n "${GH_TOKEN:-}"
+          if [ "$APPLY" = "true" ]; then # pragma: allowlist secret
+            set -- --apply
+          else
+            set -- --dry-run
+          fi
+          PYTHONPATH=scripts python3 -m research.failure_issues "$@"
