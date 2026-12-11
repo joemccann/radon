@@ -137,7 +137,7 @@ test.describe("/regime/quant — quant sleeve tab", () => {
     await chips.waitFor({ timeout: 10_000 });
     const target = chips.locator("button", { hasText: "Monthly inverse volatility" });
     await target.click();
-    await expect(target).toHaveClass(/is-active/);
+    await expect(target).toHaveAttribute("aria-pressed", "true");
     await expect(page.locator('[data-testid="quant-strip-sharpe"]')).toContainText("0.93");
   });
 

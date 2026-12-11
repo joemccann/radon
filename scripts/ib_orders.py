@@ -34,6 +34,7 @@ except Exception:
     pass
 
 from clients.ib_client import IBClient, CLIENT_IDS, DEFAULT_HOST, DEFAULT_GATEWAY_PORT
+from utils.overnight_orders import is_overnight_exchange
 
 DEFAULT_PORT = DEFAULT_GATEWAY_PORT
 DEFAULT_CLIENT_ID = CLIENT_IDS["ib_orders"]
@@ -199,7 +200,7 @@ def fetch_open_orders(client: IBClient) -> list:
             "includeOvernight": getattr(order, "includeOvernight", None) is True,
             "overnight": (
                 getattr(order, "includeOvernight", None) is True
-                or str(getattr(contract, "exchange", "") or "").upper() == "OVERNIGHT"
+                or is_overnight_exchange(getattr(contract, "exchange", None))
             ),
         })
 

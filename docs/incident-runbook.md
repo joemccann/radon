@@ -5842,6 +5842,17 @@ The article path must not request a PDF. It persists every discovered reference 
 - **Regression:** `scripts/tests/test_uw_advanced_research.py::test_scheduled_rate_limit_keeps_observations_and_exits_zero`, `test_ticker_refresh_stays_failed_when_every_section_is_rate_limited`, `test_scheduled_schema_failure_with_retained_rows_still_exits_one`, `test_scheduled_mixed_rate_limit_and_schema_failure_still_exits_one`.
 - **Code:** `scripts/uw_research.py` (`_rate_limit_only`, `_scheduled_cycle_ok`, `main`). The owner doc is `docs/uw-advanced-research.md`.
 
+## uw-research-incomplete-dataset
+
+**`uw-research` stays `error` for two hourly runs (`runs=2`, `error_age_h=1`) when a finished cycle is not a complete dataset.**
+
+- **Observed:** service `uw-research`, kind `uw_incomplete`, state `error`, counts `runs=2` and `error_age_h=1`. The health message is the fixed incomplete sentence. No provider body is stored on the row.
+- **Mechanism:** the hourly timer refreshes short-TTL sections every fire. Volatility context returns the document itself. The adapter required a `data` key, so that 200 became `configuration_or_schema_invalid` and the section stayed stale. The default universe is two funds. A company profile 404 became `upstream_unavailable` with no retained rows, so the section never reached `ok` or `empty`. Either condition makes `_health_complete` false, and `_record_health` writes `error`. Two fires cross the issue threshold. Rate-limit-only cycles still write the non-ok row. A 403 stays incomplete.
+- **Discriminating check:** the snapshot section for volatility is `ok` with the document fields and no `error_code`. A company section with `error_code=not_found` and null data does not by itself write writer `error`. `entitlement_denied`, `configuration_or_schema_invalid`, `rate_limited`, and unavailable legs still do. Do not copy provider bodies into the issue.
+- **Remediation (code):** accept a non-empty 200 that is not an error envelope. Map 404 to `not_found`. Writer health treats a company `not_found` with no retained rows as absence. Other failures stay `error`.
+- **Regression:** `scripts/tests/test_uw_advanced_research.py::test_scheduled_volatility_document_is_a_complete_dataset`, `test_scheduled_missing_company_profile_does_not_fail_the_writer`, `test_scheduled_lost_company_profile_stays_incomplete`, `test_scheduled_pulse_not_found_stays_incomplete`, `test_scheduled_profile_denial_stays_incomplete`, `test_malformed_200_is_not_empty_success`.
+- **Code:** `scripts/uw_research.py` (`_require_observation`, `_health_complete`). The owner doc is `docs/uw-advanced-research.md`.
+
 ---
 
 ## marketdesk-summary-deadline-oneshot

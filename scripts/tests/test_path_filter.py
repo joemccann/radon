@@ -407,6 +407,13 @@ def test_every_tree_read_by_a_python_test_routes_to_the_python_gate() -> None:
     )
 
 
+def test_newsfeed_posts_sql_budget_runs_on_a_web_only_route_change() -> None:
+    """PERF-089: the vote-join budget reads the posts route."""
+    selection = select_gates(["web/app/api/newsfeed/posts/route.ts"])
+    assert selection.python is False
+    assert "scripts/tests/test_newsfeed_posts_feedback_vm_budget.py" in selection.contract_tests
+
+
 def test_every_python_test_that_reads_web_has_a_cross_tree_contract() -> None:
     discovered = _direct_web_reader_modules() | _DYNAMIC_WEB_READER_MODULES
     undeclared = discovered - _declared_cross_tree_modules()
