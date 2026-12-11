@@ -456,7 +456,14 @@ line here whenever you ship a security fix.**
   inside a value exempts it only when no long component stays opaque
   without that word. A line-oriented header rule (`Authorization`, auth
   token, `Cookie`) leaves every quoted value to the tokenizer, prefixed and
-  template literals included.
+  template literals included. The detector reads every quoted literal on the
+  value line of an inline collection (`KEYS = ["<v>"]`, `tokens: {"a": "<v>"}`)
+  once, so a shape the scrubber redacts is one the publication gate also
+  detects. A commented excerpt (`# password:` then `#   <v>`) repeats its `#`
+  lead on every line like a `> ` quote: when the key line carries that lead
+  and the next non-bare line repeats it indented deeper, the line is the
+  value, not a YAML comment. The gap is matched apart from the key so that
+  walk reads each skipped line once.
   (`scripts/tests/test_credential_redaction_value_tokenizer.py`)
 
 - **A redaction regex over attacker-shaped text starts each token once.** The

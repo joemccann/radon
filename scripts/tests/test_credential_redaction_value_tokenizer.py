@@ -796,3 +796,72 @@ def test_a_url_rule_keeps_the_escape_in_front_of_a_quote(quote, url):
     scrubbed = scrub_credential_text(text)
     assert _clean(scrubbed), scrubbed
     assert "next = 1" in scrubbed
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        f'API_KEYS = ["{OPAQUE}"]\n',
+        f"API_KEYS = ['placeholder', '{OPAQUE}']\n",
+        f'tokens: {{"a": "{OPAQUE}"}}\n',
+        f'tokens = {{"primary": "{OPAQUE}", "fallback": "{TAIL}"}}\n',
+        f'secrets = (["{OPAQUE}"],)\n',
+    ],
+    ids=["list", "list-second", "dict", "dict-two", "nested"],
+)
+def test_a_literal_inside_an_inline_collection_is_detected(text):
+    """DS-2026-11-18-11: a collection value (`[...]`, `{...}`) holds its
+    literals behind an opener the tokenizer reads as an unquoted value. The
+    scrubber already redacts the line; the publication gate's detector must
+    see the same literal, or the two drift."""
+    assert _clean(scrub_credential_text(text))
+    assert find_secret_assignments(text) == ["[redacted-secret]"], text
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'API_KEYS = ["placeholder", "another_name"]\n',
+        "tokens: {\"a\": uuid4().hex}\n",
+        "tokens = {}\n",
+        "scopes = [read_token(), 'short']\n",
+    ],
+)
+def test_an_inline_collection_of_non_literals_is_not_reported(text):
+    assert find_secret_assignments(text) == []
+
+
+@pytest.mark.parametrize("lead", ["# ", "#   ", "  # "])
+@pytest.mark.parametrize("head", ["", " "])
+def test_a_commented_excerpt_repeats_its_lead_on_the_next_line_value(lead, head):
+    """DS-2026-11-20-03: a `# ` excerpt repeats its lead on every line, the
+    same shape as a `> ` quote, but the key's comment-gap rule read the
+    repeated `#` lines as YAML comments and dropped the value entirely."""
+    text = f"{lead}password:{head}\n{lead}  {OPAQUE}\n{lead}next: ok\n"
+    scrubbed = scrub_credential_text(text)
+    assert _clean(scrubbed), scrubbed
+    assert f"{lead}next: ok" in scrubbed, scrubbed
+    assert find_secret_assignments(text), text
+
+
+def test_a_commented_excerpt_without_deeper_indentation_is_a_sibling():
+    text = f"# password: !!str\n# next: {TAIL}\n"
+    scrubbed = scrub_credential_text(text)
+    assert f"# next: {TAIL}" in scrubbed, scrubbed
+    assert "[redacted" in scrubbed, scrubbed
+
+
+def test_a_bare_hash_line_inside_a_commented_value_is_blank():
+    text = f"# password:\n#\n#   {OPAQUE}\n# next: ok\n"
+    scrubbed = scrub_credential_text(text)
+    assert _clean(scrubbed), scrubbed
+    assert "# next: ok" in scrubbed, scrubbed
+    assert find_secret_assignments(text), text
+
+
+def test_yaml_comment_lines_before_a_value_still_keep_no_value():
+    """The real YAML comment gap (key line not itself a comment) is unchanged."""
+    text = f"password:\n  # rotated monthly\n  {OPAQUE}\nnext: 1\n"
+    scrubbed = scrub_credential_text(text)
+    assert _clean(scrubbed), scrubbed
+    assert "# rotated monthly" in scrubbed and "next: 1" in scrubbed
