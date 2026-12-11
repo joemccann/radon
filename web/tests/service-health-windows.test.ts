@@ -524,7 +524,7 @@ describe("unregistered-writer regression — informed-flow and portfolio-archive
     expect(requiresIb("hy-ad")).toBe(false);
   });
 
-  // ``hhlev``: radon-hhlev.timer fires daily 13:20 UTC every calendar day,
+  // ``hhlev``: radon-hhlev.timer fires daily 18:20 UTC every calendar day,
   // a cheap conditional check of the quarterly Fed Z.1 household leverage
   // source (weekend and unchanged-day runs still heartbeat), so a uniform
   // 26h window matches its margin-debt sibling. Quarterly data age is
