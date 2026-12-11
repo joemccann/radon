@@ -709,6 +709,35 @@ class TestDeepSeed:
 
         assert durations == ["1 Y"]
 
+    def test_a_deep_store_does_not_ask_the_lower_rungs(self, persist_calls, monkeypatch):
+        import fetch_iei_hyg as fih
+
+        deep = [{**ROW, "date": "2007-04-11"}, ROW]
+        fih.IEI_HYG_JSON.write_text(json.dumps(build_output(deep, scan_time=CACHED_SCAN_TIME, source="ib")))
+        asked: list[str] = []
+
+        def fake_ib(tickers, duration="1 Y"):
+            return {
+                "IEI": {ROW["date"]: IEI_LAST},
+                "HYG": {ROW["date"]: HYG_LAST},
+                "DXY": {ROW["date"]: DXY_LAST},
+            }
+
+        def boom(label):
+            def fetch(tickers):
+                asked.append(label)
+                raise AssertionError(f"{label} asked on a deep store")
+            return fetch
+
+        monkeypatch.setattr(fih, "fetch_ib_closes", fake_ib)
+        monkeypatch.setattr(fih, "fetch_rh_closes", boom("rh"))
+        monkeypatch.setattr(fih, "fetch_uw_closes", boom("uw"))
+        monkeypatch.setattr(fih, "fetch_yahoo_closes", boom("yahoo"))
+
+        fih.run()
+
+        assert asked == []
+
 
 class TestDeepenShallowTicker:
     """IB serves HYG back to 2007 but IEI only to 2017-08. The dates IB cannot
