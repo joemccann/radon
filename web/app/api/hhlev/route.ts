@@ -23,7 +23,7 @@ const MISSING_HHLEV = Object.freeze({
 });
 
 // Quarterly source but DAILY writer heartbeat (radon-hhlev.timer runs the
-// cheap conditional check every day at 13:20 UTC): a snapshot older than
+// cheap conditional check every day at 18:20 UTC): a snapshot older than
 // 48h means the writer is down, not the data stale.
 const HHLEV_MAX_AGE_MS = 48 * 60 * 60_000;
 
