@@ -50,10 +50,13 @@ function secTypeOf(order: SessionOrderLike): string {
   return String(order.contract?.secType ?? "").toUpperCase();
 }
 
+/** IBEOS is IB's overnight venue; OVERNIGHT is the legacy route string. */
+const OVERNIGHT_EXCHANGES = new Set(["IBEOS", "OVERNIGHT"]);
+
 export function orderRoutesOvernight(order: SessionOrderLike): boolean {
   if (secTypeOf(order) !== "STK") return false;
   if (order.overnight === true || order.includeOvernight === true) return true;
-  return String(order.contract?.exchange ?? "").toUpperCase() === "OVERNIGHT";
+  return OVERNIGHT_EXCHANGES.has(String(order.contract?.exchange ?? "").toUpperCase());
 }
 
 export function sessionEligibility(order: SessionOrderLike): SessionEligibility {

@@ -75,13 +75,15 @@ def test_fetch_open_orders_marks_overnight_exchange_and_flag():
     import ib_orders
 
     by_exchange = _stk_trade(order_id=1, outside_rth=True)
-    by_exchange.contract.exchange = "OVERNIGHT"
+    by_exchange.contract.exchange = "IBEOS"
+    legacy = _stk_trade(order_id=4, outside_rth=True)
+    legacy.contract.exchange = "OVERNIGHT"
     by_flag = _stk_trade(order_id=2, outside_rth=True)
     by_flag.contract.exchange = "SMART"
     by_flag.order.includeOvernight = True
     plain = _stk_trade(order_id=3, outside_rth=True)
     plain.contract.exchange = "SMART"
-    client = SimpleNamespace(get_open_orders=lambda: [by_exchange, by_flag, plain])
+    client = SimpleNamespace(get_open_orders=lambda: [by_exchange, by_flag, plain, legacy])
 
     rows = ib_orders.fetch_open_orders(client)
 
@@ -91,3 +93,4 @@ def test_fetch_open_orders_marks_overnight_exchange_and_flag():
     assert rows[1]["includeOvernight"] is True
     assert rows[2]["overnight"] is False
     assert rows[2]["includeOvernight"] is False
+    assert rows[3]["overnight"] is True

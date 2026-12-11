@@ -330,10 +330,13 @@ _ASSIGNMENT_HEAD = re.compile(
     r"(?:\[[A-Za-z0-9_., \t\r\n\[\]()]{0,96}\])?"
     r"(?:[ \t]*\|[ \t]*[A-Za-z_][A-Za-z0-9_.]{0,64}(?:\[[A-Za-z0-9_., \t\r\n\[\]()]{0,96}\])?){0,4}"
     r"(?P=annotation_quote)[ \t]*(?==))?"
-    r"[ \t]*[:=][ \t]*"
-    rf"{_HEAD_GAP}",
+    r"[ \t]*[:=][ \t]*",
     re.IGNORECASE,
 )
+_HEAD_GAP_RE = re.compile(_HEAD_GAP)
+# The gap's first line break only: the trailing comment and one newline plus
+# indentation, no comment lines.
+_HEAD_GAP_LINE_RE = re.compile(r"(?:(?<=[ \t])\#[^\r\n]*)?\r?\n[ \t]*")
 
 
 def _scan_value(text: str, pos: int, *, heredoc: bool = True) -> tuple[int, int, str]:
@@ -690,13 +693,50 @@ def _iter_assignments(text: str):
     an already-consumed value is not re-reported.
     """
     cursor = 0
+    line_start = _LineStarts(text)
     while cursor < len(text):
         head = _ASSIGNMENT_HEAD.search(text, cursor)
         if head is None:
             return
-        body_start, body_end, delimiter = _scan_value(text, head.end())
-        yield head.start(), head.end(), body_start, body_end, delimiter
-        cursor = max(body_end + len(delimiter), head.end() + 1)
+        head_end = _head_gap_end(text, head.end(), line_start(head.start()))
+        body_start, body_end, delimiter = _scan_value(text, head_end)
+        yield head.start(), head_end, body_start, body_end, delimiter
+        cursor = max(body_end + len(delimiter), head_end + 1)
+
+
+def _head_gap_end(text: str, separator_end: int, line_start: int) -> int:
+    """Where the value starts after the key's separator at ``separator_end``.
+
+    Whole comment lines may sit between the key and its value
+    (DS-2026-10-25-11). DS-2026-11-20-03: a commented excerpt repeats its
+    `#` lead on every line, like a `> ` quote, so those lines are the value,
+    not comments: when the key line carries a `#` lead and the next line
+    (past bare `#` lines) repeats it indented deeper, that line's lead is the
+    value position and the quoted-excerpt continuation rule takes over.
+    Otherwise the comment gap applies. Both walks read each skipped line
+    once, and the scan resumes past what they consumed.
+    """
+    indent = line_start + _span_of(text, line_start, " \t")
+    lead = _CONTINUATION_LEAD.match(text, indent)
+    if lead is not None and lead.group("mark").startswith("#"):
+        mark = lead.group("mark")
+        gap = _HEAD_GAP_LINE_RE.match(text, separator_end)
+        first = separator_end if gap is None else gap.end()
+        while first > separator_end and text.startswith(mark, first):
+            inner = first + len(mark)
+            padding = _span_of(text, inner, " \t")
+            if inner + padding == _end_of_line(text, inner):
+                # A line carrying only the bare marker is blank; the next decides.
+                first = inner + padding
+                if first >= len(text):
+                    break
+                first += 2 if text.startswith("\r\n", first) else 1
+                first += _span_of(text, first, " \t")
+                continue
+            if text.startswith(lead.group(0), first) and padding > len(lead.group(0)) - len(mark):
+                return first
+            break
+    return _HEAD_GAP_RE.match(text, separator_end).end()
 
 
 # The idempotency opt-out tests the value in FULL. `startswith` let a value
@@ -909,6 +949,27 @@ _WRAPPER_PAREN = re.compile(r"\(+(?=(?:[rRbBuUfF]{1,2})?[\"'])")
 _NODE_PROPERTY = re.compile(r"[!&][^\s]*")
 
 
+def _collection_holds_secret(text: str, body_start: int) -> bool:
+    """A quoted opaque literal inside an inline collection on the value line.
+
+    DS-2026-11-18-11: `KEYS = ["<v>"]` or `tokens: {"a": "<v>"}` opens with
+    a bracket the tokenizer reads as an unquoted value, so the literals behind
+    it were redacted but never detected. Each quoted run on the line is read
+    once, so the cost is the line's length.
+    """
+    end = _end_of_line(text, body_start)
+    cursor = body_start
+    while cursor < end:
+        if text[cursor] in "\"'`":
+            body, close, delimiter = _scan_quoted(text, cursor)
+            if _quoted_value_is_secret(text[body:close]):
+                return True
+            cursor = max(close + len(delimiter), cursor + 1)
+            continue
+        cursor += 1
+    return False
+
+
 def _wrapped_value_is_secret(text: str, body_start: int, body_end: int) -> bool:
     """A literal behind a same-line wrapper: ``("<v>")`` or a YAML tag or
     anchor then the value. The tokenizer reads the wrapper as an unquoted
@@ -917,6 +978,8 @@ def _wrapped_value_is_secret(text: str, body_start: int, body_end: int) -> bool:
     paren = _WRAPPER_PAREN.match(text, body_start, body_end)
     if paren is not None:
         return _quoted_value_is_secret(text[paren.end() : body_end])
+    if text[body_start:body_end].startswith(("[", "{", "(")):
+        return _collection_holds_secret(text, body_start)
     if _NODE_PROPERTY.fullmatch(text, body_start, body_end) is None:
         return False
     following = body_end

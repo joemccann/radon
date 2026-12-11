@@ -187,6 +187,8 @@ CMD ["uvicorn", "scripts.api.server:app", "--host", "0.0.0.0", "--port", "8321",
 # (`runtime-deps`). The torch lock is installed before vendor CLIs, Darwin
 # clients, or application source so a scripts-only push (CIP-025) or a CLI
 # payload miss on a CIP-027 sibling runner (CIP-028) reuses those layers.
+# CIP-044 links the Darwin payload after the Linux smokes. Those smokes do
+# not read it, and a scripts miss must not extract that cached parent.
 FROM runtime-deps AS model-gateway
 USER root
 # DS-2026-10-28-02: torch 2.12.1+cpu, chronos-forecasting 2.3.0, scipy 1.17.1
@@ -202,7 +204,6 @@ RUN python /opt/radon-clis/install-antigravity.py \
     && chmod -R a-w /opt/radon-clis
 ENV DISABLE_AUTOUPDATER=1
 
-COPY --from=vendor-clis-darwin /opt/radon-darwin /opt/radon-darwin
 COPY scripts ./scripts
 USER radon
 # Run by GitHub's image build: verify real native payloads and root ownership.
@@ -237,6 +238,11 @@ assert importlib.metadata.version("chronos-forecasting") == "2.3.0"
 assert torch.__version__ == "2.12.1+cpu"
 assert torch.version.cuda is None
 PY_FORECAST
+
+# CIP-044: independent cache layer. COPY runs as root; restore the runtime user.
+USER root
+COPY --link --from=vendor-clis-darwin /opt/radon-darwin /opt/radon-darwin
+USER radon
 
 # CIP-024: deploy reuses verified client receipts when this matches a donor.
 # Empty default is fail-closed (no reuse) for builds that omit the arg.

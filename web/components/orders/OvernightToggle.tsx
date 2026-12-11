@@ -23,7 +23,7 @@ export default function OvernightToggle({
       />
       <span className="modify-rth-label">OVERNIGHT</span>
       <span className="modify-rth-hint">
-        20:00-03:50 ET. Limit, DAY or GTC.
+        20:00-03:50 ET. Limit, DAY only.
         {detail ? ` ${detail}` : ""}
       </span>
     </label>
