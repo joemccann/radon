@@ -1557,3 +1557,11 @@ Per-finding pre-commit focused gates passed 133 (T-538), 361 (T-540), 8 (T-541) 
 |---|---|---|
 | T-631 | DONE | Non-object elements threw `SQLITE_ERROR: malformed JSON`: 1 failed / 1 passed (`/tmp/t631-red.log`). Guarded the history SQL. Green 3 passed (`/tmp/t631-green.log`). Closing rounds: pytest 20,589 passed each round after the credentials clock flake passed serially. Vitest r1 11,797 passed; r2/r3 orders-shell load flake then serial 1 passed. Cloud 58 failed / 4,363 passed each round, 0 added / 0 removed against `0b40de6bc`. |
 | T-632 | BLOCKED | Both P0-financial shards exit 1 on main at `091fb4298` before any spec, missing `lastCompletedSessionDate` and `buildCompleteRvRatioFixture`. Local list is 9 tests (`/tmp/pw-list.log`). Image Node 26 and the existing JSON import attribute do not fail here. Hypothesis: the 1.65.2 jammy image evaluates those modules as native ESM and fails the calendar JSON import. |
+
+## 2026-12-11
+
+| ID | Status | Evidence |
+|---|---|---|
+| T-633 | DONE | Sign inversion left the old file 50 passed (`/tmp/t633-mutation.log`) and the new payload cases 2 failed / 7 passed (`/tmp/t633-red.log`). Restored product source. Green 2 passed (`/tmp/t633-green.log`). Product source unchanged. Closing rounds: pytest r1/r2 credentials clock flake then serial 2 passed; r3 20,631 passed / 12 skipped. Vitest r1/r2 11,799 passed / 21 skipped; r3 orders-shell load flake then serial 1 passed. Cloud 58 failed / 4,363 passed / 23 skipped each round, 0 added / 0 removed against `357445d9d`. |
+| T-634 | DONE | Duration gate removed: 1 failed / 1 passed, `rh asked on a deep store` (`/tmp/t634-red.log`). The one-year test stayed green. Restored product source. Green 1 passed (`/tmp/t634-green.log`). Product source unchanged. Closing rounds: same as T-633. |
+| T-635 | DONE | Depth stop removed with an empty source map: 8 passed (`/tmp/t635-mutation.log`). Same deletion with IB sources: 1 failed, `Failed: asked` (`/tmp/t635-red.log`). Green 1 passed (`/tmp/t635-green.log`). Product source unchanged. Closing rounds: same as T-633. |
