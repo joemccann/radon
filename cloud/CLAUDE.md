@@ -1062,7 +1062,7 @@ Image pre-pull skips the second layer fetch when the exact SHA set is already lo
 
 ### ASK-BID imbalance scheduled comparison
 
-`setup-vps.sh` inventories `radon-imbalance.{service,timer}` and enables the timer on full-host setup. The bounded auto-sync manifest installs both files on existing app-plane hosts. The daily 18:25 America/New_York run (10 minutes after record-high-breadth) reads `USI:TRDS.ASK.US` and `USI:TRDS.BID.US` through the same official TradingView MCP client, writes `imbalance` service health, and retains prior data on authentication failure. Units are trade counts, not share volume. BATD is a parity check only. Missing ASK or BID stays null. Provision the production OAuth store through explicit consent and configure `TRADINGVIEW_MCP_TOKEN_FILE`; setup does not install or copy account credentials. Spec: `docs/indicators/imbalance.md`.
+`setup-vps.sh` inventories `radon-imbalance.{service,timer}` and enables the timer on full-host setup. The bounded auto-sync manifest installs both files on existing app-plane hosts. The Mon..Fri 16:00 America/New_York run reads `USI:TRDS.ASK.US` and `USI:TRDS.BID.US` through the same official TradingView MCP client, writes `imbalance` service health, and retains prior data on authentication failure. Units are trade counts, not share volume. BATD is a parity check only. Missing ASK or BID stays null. Provision the production OAuth store through explicit consent and configure `TRADINGVIEW_MCP_TOKEN_FILE`; setup does not install or copy account credentials. Spec: `docs/indicators/imbalance.md`.
 
 
 ### Unusual Whales Advanced collectors

@@ -21,7 +21,7 @@ import time
 from typing import Any
 
 from clients.uw_advanced_client import UWAdvancedClient, decimal_string, symbol
-from clients.uw_client import UWAPIError, UWAuthError, UWRateLimitError
+from clients.uw_client import UWAPIError, UWAuthError, UWNotFoundError, UWRateLimitError
 from utils.atomic_io import atomic_save, verified_load
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data" / "uw_research"
@@ -52,6 +52,16 @@ class RequestBudgetExceeded(Exception):
     pass
 
 
+# A 200 that is only an error envelope is not an observation. A document
+# such as volatility context has no data wrapper and is the observation.
+_ERROR_ENVELOPE = frozenset({"message", "error", "errors", "status", "code"})
+
+
+def _require_observation(result: Any) -> None:
+    if not isinstance(result, dict) or not result or ("data" not in result and set(result).issubset(_ERROR_ENVELOPE)):
+        raise ValueError("Provider response must contain data")
+
+
 class _BoundedClient:
     def __init__(self, client: UWAdvancedClient, maximum: int):
         self.client = client
@@ -65,8 +75,7 @@ class _BoundedClient:
                 raise RequestBudgetExceeded()
             self.calls += 1
             result = method(*args, **kwargs)
-            if not isinstance(result, dict) or "data" not in result:
-                raise ValueError("Provider response must contain data")
+            _require_observation(result)
             # A response accepted by the client must also be finite, bounded JSON.
             if len(json.dumps(result, allow_nan=False).encode()) > MAX_RESPONSE_BYTES:
                 raise ValueError("Provider response exceeds research snapshot bound")
@@ -299,6 +308,8 @@ def _collect_research(ticker: str, *, sections: list[str] | tuple[str, ...] | No
                     code = "entitlement_denied" if exc.status_code == 403 else "authentication_required"
                 elif isinstance(exc, UWRateLimitError):
                     code = "rate_limited"
+                elif isinstance(exc, UWNotFoundError):
+                    code = "not_found"
                 elif isinstance(exc, RequestBudgetExceeded):
                     code = "request_budget_exhausted"
                 elif isinstance(exc, ValueError):
@@ -424,15 +435,21 @@ def _health_complete(result: dict) -> bool:
 
     `coverage.truncated` is the declared page bound (two 50-row multi-leg
     pages). A liquid ticker exceeds it every session, so it stays disclosed in
-    the snapshot status and coverage but is not a failed dataset.
+    the snapshot status and coverage but is not a failed dataset. A company
+    profile 404 with no retained rows is absence for a non-issuer, not a
+    failed dataset. Denial, schema, budget and other upstream failures stay
+    incomplete.
     """
     if result.get("status") == "ok":
         return True
     sections = result.get("sections")
     if result.get("status") != "partial" or not isinstance(sections, dict) or not sections:
         return False
-    for section in sections.values():
-        if not isinstance(section, dict) or section.get("state") not in {"ok", "empty"}:
+    for name, section in sections.items():
+        if not isinstance(section, dict):
+            return False
+        absent_profile = name == "company" and section.get("error_code") == "not_found" and section.get("data") is None
+        if not absent_profile and section.get("state") not in {"ok", "empty"}:
             return False
         data = section.get("data")
         if isinstance(data, dict) and any(isinstance(t, dict) and t.get("legs_state") == "unavailable" for t in data.get("trades", [])):

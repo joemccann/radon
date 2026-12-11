@@ -66,4 +66,11 @@ describe("weekday-only timer rows span the weekend", () => {
     expect(staleAt("cta-sync", "2026-03-06T21:30:00Z", "2026-03-09T21:00:00Z")).toBe(false);
     expect(staleAt("cta-sync", "2026-03-06T21:30:00Z", "2026-03-09T22:00:00Z")).toBe(true);
   });
+
+  it("imbalance (Mon..Fri 16:00 ET) is fresh across the weekend and Monday before its run", () => {
+    const FRI_RUN = "2026-11-13T21:00:00Z"; // 16:00 EST
+    expect(staleAt("imbalance", FRI_RUN, "2026-11-15T12:00:00Z")).toBe(false);
+    expect(staleAt("imbalance", FRI_RUN, "2026-11-16T20:55:00Z")).toBe(false);
+    expect(staleAt("imbalance", FRI_RUN, "2026-11-17T21:00:00Z")).toBe(true);
+  });
 });
