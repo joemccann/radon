@@ -3803,3 +3803,124 @@ The worker subprocess asserts the helper row is not 0% under `-n 2 --cov`.
 No workflow YAML or shell changed. `git diff --check` clean. Full suites,
 Vitest, Docker builds, and workflow lint are left to PR CI. There is no
 node, Docker, or actionlint on this machine.
+
+## CIP-044 - link the Darwin payload after the gateway Linux smokes (2026-12-11) - VALIDATING
+
+**CIP-043 status.** Still `VALIDATING`. Do not rewrite the 2026-12-10 entry.
+Warm successful-deploy clocks after that merge, excluding the cold gateway
+run [48590611549](https://github.com/joemccann/radon/actions/runs/48590611549)
+(clock 480s, gateway job 238s) and the queued prestage run
+[48586554715](https://github.com/joemccann/radon/actions/runs/48586554715)
+(clock 425s; prestage started 61s after the gateway job ended): 342, 369,
+377, 396, 403, 410. n=6, linear p50 387s, against the before p50 of 392s.
+That is not a 10% and 15s win. No revert. Do not allocate another
+coverage-pause experiment.
+
+**CIP-042 status.** Remains `REJECTED` for the time claim. No revert. Do
+not ship another label or digest reader.
+
+**Audit.** Previous marker `0b40de6bca97d16bcced21b2cf61f7abf7f57a73` was
+stale: `origin/main` is `357445d9d20ba5546290e87ea8567dac0ce1f999` (run
+48671480989). No open `ci-performance/` pull request. Next free id is
+CIP-044. `deploy.needs` still lists secret-scan, changes, app-images,
+contract-cloud-tests, contract-script-tests, contract-root-tests,
+web-tests, web-coverage, py-tests, py-coverage, cloud-tests,
+perimeter-smoke, stage-release, and prepull-images. Lint and Playwright
+stay outside that closure. Ruleset `main-review` has no required status
+checks. Classic branch protection is admin-only and was not compared.
+
+**Sample.** Warm mixed, successful `Deploy to VPS`, node image job under
+180s, gateway image job under 220s, clock under 500s. Queue on the cited
+runs is 2-3s and is not part of the gain. Excluded from this window: cold
+gateway [48590611549](https://github.com/joemccann/radon/actions/runs/48590611549)
+(clock 480s, gateway 238s),
+[48403229781](https://github.com/joemccann/radon/actions/runs/48403229781)
+(clock 578s, gateway 282s), and
+[48358480897](https://github.com/joemccann/radon/actions/runs/48358480897)
+(clock 772s, gateway 356s); queued prestage
+[48586554715](https://github.com/joemccann/radon/actions/runs/48586554715)
+(gateway ended at 207s, prestage started at 268s). Workflow conclusion is
+often `failure` only because non-gating Playwright fails; those deploys
+stay in the production clock.
+
+Most recent ten, clocks 342, 365, 369, 377, 395, 396, 400, 401, 403, 410.
+Linear p50 396s, p95 407s. Run IDs: 48671480989, 48670190465, 48669433632,
+48668038432, 48666490189, 48589503557, 48373073858, 48150393320,
+48148222175, 48144984151. Deploy walls on the same runs: 149, 155, 121,
+154, 142, 146, 153, 147, 182, 153. p50 151s, p95 170s. Runner-seconds p50
+2799, p95 3258. 10% of 396s is 40s.
+
+**Bottleneck.** On
+[48671480989](https://github.com/joemccann/radon/actions/runs/48671480989)
+the clock is 396s. `Build gateway image` job 149599342063 runs 23:23:01Z
+to 23:24:30Z (89s) and ends at 213s, 30s after pytest coverage (183s) and
+55s after the node image (158s). The build step is 23:23:11Z to 23:24:17Z
+(66s). Log line `#51` marks
+`COPY --from=vendor-clis-darwin /opt/radon-darwin /opt/radon-darwin`
+CACHED at 23:23:14.212Z, then extracts that parent until 23:23:55.228Z
+(41.2s) so the uncached `COPY scripts` can run. Scripts copy is 3.3s, the
+version check 0.4s, the transport smoke 5.6s, the forecast smoke 4.8s,
+image export 5.6s, cache export 7.6s. The Linux smokes do not read
+`/opt/radon-darwin`. On
+[48668038432](https://github.com/joemccann/radon/actions/runs/48668038432)
+the gateway job also ends last among the gates (209s versus coverage
+174s). On the other warm runs in this window the node image or the
+coverage ratchet ends later, so this extract is not on the clock.
+
+**Hypothesis.** A `COPY --link` of the Darwin payload after those smokes
+keeps `/opt/radon-darwin` in the published image and lets `COPY scripts`
+parent on the Linux CLI snapshot. The linked layer's cache does not depend
+on the scripts parent, so a scripts miss can reuse the cached Darwin blob
+instead of downloading and extracting it on a fresh runner. On
+48671480989 the gate slack is 30s, so the clock can fall by about 30s on
+that shape and not by the full 41.2s. On 48668038432 the slack is 35s.
+Elsewhere the expected clock save is 0. Blended p50 is not expected to
+clear 10% of 396s. Disclose that. Runner-seconds should fall with the
+shorter gateway job. The first build after merge misses the scripts-layer
+cache once, because its parent digest changes, and may re-upload the
+Darwin blob once if the linked layer digest is new.
+
+**Not shipped.** Another model-client identity probe. Registry
+`image_available` still probes the registry before the local image; the
+failed-probe wait is about 12s and under 15s. Scheduled-unit sync still
+fails `invalid manifest digest for radon-cta-sync.service` after the
+40-second window, about 5s. The node image build step was 102s on
+48666490189 (job 149581044339) and that job was the gate tail by 15s on
+that one run only. No per-layer log, so no id allocated. The 40-second
+stability window stays.
+
+**Change.** In the `model-gateway` stage, `COPY scripts` now follows the
+Linux CLI install. The Darwin copy moves to after `PY_FORECAST`, as
+`USER root` then `COPY --link --from=vendor-clis-darwin`, then `USER radon`.
+The version, transport, and forecast smokes still run as `radon` and still
+read only `/opt/radon-clis`. Torch still precedes both CLI copies. Exact
+SHA tags, the 40-second stability window, rollback, health checks, and
+`deploy.needs` stay. No `latest` fallback is added.
+
+**Safety and revert trigger.** Revert if the image smoke or the Darwin
+codesign job fails, if the published image lacks `/opt/radon-darwin`, if
+the default user is not `radon`, or if five comparable after-runs that
+rebuild the gateway with scripts changed and the other layers CACHED show
+the build step no faster than 66s or the warm mixed clock p50 worse by
+more than 15s. A wash that moves the 41.2s extract into export is a
+revert.
+
+| Job | Before | After | % change |
+|---|---|---|---|
+| Build gateway image | 89s | pending | TBD until 5 samples |
+
+Before is the job wall of `Build gateway image` on run 48671480989
+(job 149599342063, 23:23:01Z to 23:24:30Z). Acceptance remains five
+comparable warm mixed before-runs and five after-runs: same-class p50 at
+least 10% and 15s faster; p95 no worse than 5% or 15s; cold p50 no worse
+than 10%; runner-seconds no more than 20% higher. The expected save clears
+15s only when the gateway job is strictly the gate tail, and does not
+clear 10% of the 396s mixed p50. Status `VALIDATING`.
+
+**Verification.** `cloud/tests/test_cip044_darwin_link_layer.py` was red
+(`ValueError: substring not found` for the linked copy) then green.
+Related gateway, Darwin, torch-order, and payload-hasher tests: 36 passed
+in `cloud/tests`, then 60 passed, then 28 passed in `scripts/tests`. No
+workflow YAML or shell changed. `git diff --check` clean. Full suites,
+Vitest, Docker builds, and workflow lint are left to PR CI. There is no
+node, Docker, or actionlint on this machine.

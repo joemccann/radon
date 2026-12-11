@@ -88,7 +88,7 @@ afterEach(() => {
 
 const EMPTY_PORTFOLIO = { positions: [], bankroll: 1_000_000 } as unknown as PortfolioData;
 
-function StockTicket() {
+function StockTicket({ defaultTif = "DAY" }: { defaultTif?: "DAY" | "GTC" } = {}) {
   const [quantity, setQuantity] = useState("10");
   const [limitPrice, setLimitPrice] = useState("100");
   const qty = parseInt(quantity, 10);
@@ -111,7 +111,7 @@ function StockTicket() {
   return (
     <SingleLegOrderTicket
       defaultAction="BUY"
-      defaultTif="DAY"
+      defaultTif={defaultTif}
       quantity={quantity}
       onQuantityChange={setQuantity}
       quantityPlaceholder="Shares"
@@ -199,6 +199,44 @@ describe("SingleLegOrderTicket overnight flag matches the checkbox at send time"
   });
 });
 
+describe("SingleLegOrderTicket overnight is DAY only (IBEOS refuses GTC)", () => {
+  it("starts unchecked in the session when the ticket defaults to GTC", async () => {
+    vi.setSystemTime(AFTER_OPEN);
+    render(<StockTicket defaultTif="GTC" />);
+    expect(screen.getByTestId("overnight-toggle")).toHaveProperty("checked", false);
+
+    await confirmPlace();
+
+    expect(placeBodies()).toHaveLength(1);
+    expect(placeBodies()[0].body).toMatchObject({ tif: "GTC", overnight: false });
+  });
+
+  it("checking overnight on a GTC ticket switches TIF to DAY on the wire", async () => {
+    vi.setSystemTime(RTH);
+    render(<StockTicket defaultTif="GTC" />);
+    fireEvent.click(screen.getByTestId("overnight-toggle"));
+
+    await confirmPlace();
+
+    expect(placeBodies()).toHaveLength(1);
+    expect(placeBodies()[0].url).toBe("/api/orders/place");
+    expect(placeBodies()[0].method).toBe("POST");
+    expect(placeBodies()[0].body).toMatchObject({ tif: "DAY", overnight: true });
+  });
+
+  it("choosing GTC clears the overnight box", async () => {
+    vi.setSystemTime(AFTER_OPEN);
+    render(<StockTicket />);
+    expect(screen.getByTestId("overnight-toggle")).toHaveProperty("checked", true);
+    fireEvent.click(screen.getByRole("button", { name: "GTC" }));
+    expect(screen.getByTestId("overnight-toggle")).toHaveProperty("checked", false);
+
+    await confirmPlace();
+
+    expect(placeBodies()[0].body).toMatchObject({ tif: "GTC", overnight: false });
+  });
+});
+
 describe("OrderTab overnight flag matches the checkbox at send time", () => {
   function renderTab() {
     render(
@@ -240,5 +278,30 @@ describe("OrderTab overnight flag matches the checkbox at send time", () => {
     });
     expect(placeBodies()).toHaveLength(1);
     expect(placeBodies()[0].body.overnight).toBe(true);
+  });
+
+  it("checking overnight after choosing GTC sends TIF DAY", async () => {
+    vi.setSystemTime(RTH);
+    renderTab();
+    fireEvent.click(screen.getByRole("button", { name: "GTC" }));
+    fireEvent.click(screen.getByTestId("overnight-toggle"));
+    const confirm = arm();
+    await act(async () => {
+      fireEvent.click(confirm);
+    });
+    expect(placeBodies()).toHaveLength(1);
+    expect(placeBodies()[0].body).toMatchObject({ tif: "DAY", overnight: true });
+  });
+
+  it("choosing GTC clears a checked overnight box", async () => {
+    vi.setSystemTime(AFTER_OPEN);
+    renderTab();
+    fireEvent.click(screen.getByRole("button", { name: "GTC" }));
+    expect(screen.getByTestId("overnight-toggle")).toHaveProperty("checked", false);
+    const confirm = arm();
+    await act(async () => {
+      fireEvent.click(confirm);
+    });
+    expect(placeBodies()[0].body).toMatchObject({ tif: "GTC", overnight: false });
   });
 });

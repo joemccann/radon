@@ -178,7 +178,11 @@ MAIN_GUARD = "github.ref == 'refs/heads/main'"
 # pasted into the shell before it parses the line (expression injection).
 UNTRUSTED_EXPR_RE = re.compile(r"\$\{\{[^}]*\b(inputs\.|github\.event\.|github\.head_ref)")
 # Secret-bearing dispatch workflows: no `${{ }}` in `run:` at all.
-SECRET_DISPATCH_WORKFLOWS = ("research-pdf-cut.yml", "external-health-probe.yml")
+SECRET_DISPATCH_WORKFLOWS = (
+    "research-pdf-cut.yml",
+    "research-failure-issues.yml",
+    "external-health-probe.yml",
+)
 
 
 def _push_main_only(wf: dict) -> bool:
@@ -329,6 +333,7 @@ ENVIRONMENT_SECRETS = {
         {"TURSO_DB_URL", "TURSO_AUTH_TOKEN", "RADON_PROBE_FRESHNESS_TOKEN"},
     ),
     "research-pdf-cut.yml": ("cut", "research-cut", {"TURSO_DB_URL", "TURSO_AUTH_TOKEN"}),
+    "research-failure-issues.yml": ("track", "research-cut", {"TURSO_DB_URL", "TURSO_AUTH_TOKEN"}),
 }
 PROD_DATA_SECRETS = {"TURSO_DB_URL", "TURSO_AUTH_TOKEN", "RADON_PROBE_FRESHNESS_TOKEN"}
 
