@@ -241,6 +241,16 @@ describe("QuantPanel — gating and chips", () => {
     expect(mockUseQuant).toHaveBeenCalledWith("trend_inverse_vol");
   });
 
+  it("describes each strategy chip with its rule summary", () => {
+    renderPanel(hookState({ data: buildData() }));
+    for (const s of QUANT_STRATEGIES) {
+      const chip = screen.getByRole("button", { name: s.label });
+      const describedBy = chip.getAttribute("aria-describedby");
+      expect(describedBy).toBeTruthy();
+      expect(document.getElementById(describedBy!)?.textContent).toBe(s.rule);
+    }
+  });
+
   it("re-requests the selected strategy when a chip is clicked", () => {
     renderPanel(hookState({ data: buildData() }));
     fireEvent.click(screen.getByRole("button", { name: "Monthly inverse volatility" }));

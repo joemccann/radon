@@ -91,9 +91,13 @@ test in `test_quant_strategies.py` that pins the rule on synthetic closes.
 
 `load_price_matrix(symbols, since=...)` reads `price_history_daily` through
 `db.readers.read_price_history_closes` (chunked, bounded by `since`). A
-symbol with fewer than 252 rows or a latest close older than 10 days goes
-through `backfill_closes`: one IB connection for every symbol, duration sized
-to `since` (capped 20 years), then Robinhood, UW and Yahoo per symbol, with
+symbol with fewer than 252 rows, a latest close older than 10 days, or a
+first close more than 30 days after `since` goes through `backfill_closes`:
+one IB connection for every symbol, duration sized to `since` (capped 20
+years). IB's SMART history for an ETF that moved its primary listing starts
+at the move (TLT 2016-02, IEF 2017-08), so when SMART starts after `since`
+the ARCA-routed contract supplies the earlier closes and SMART keeps every
+date it covers. Then Robinhood, UW and Yahoo per symbol, with
 the rows written back through `upsert_price_history_rows` so the next run is
 a pure read. Only IB serves multi-year history; the fallback rungs serve about
 a year, enough to keep targets current, not to backtest. `--no-backfill`

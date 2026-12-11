@@ -68,16 +68,23 @@ export default function QuantPanel() {
   const [strategy, setStrategy] = useState<QuantStrategyKey>(DEFAULT_QUANT_STRATEGY);
 
   const chips = (
-    <nav className="history-range-chips" aria-label="Quant strategy" data-testid="quant-strategy-chips">
+    <nav className="quant-strategy-rail" aria-label="Quant strategy" data-testid="quant-strategy-chips">
       {QUANT_STRATEGIES.map((s) => (
         <button
           key={s.key}
           type="button"
-          className={`history-range-chip${strategy === s.key ? " is-active" : ""}`}
+          className="quant-strategy-chip"
           aria-pressed={strategy === s.key}
+          aria-labelledby={`quant-strategy-${s.key}-label`}
+          aria-describedby={`quant-strategy-${s.key}-rule`}
           onClick={() => setStrategy(s.key)}
         >
-          {s.label}
+          <span id={`quant-strategy-${s.key}-label`} className="quant-strategy-chip__label">
+            {s.label}
+          </span>
+          <span id={`quant-strategy-${s.key}-rule`} className="quant-strategy-chip__rule">
+            {s.rule}
+          </span>
         </button>
       ))}
     </nav>
