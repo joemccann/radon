@@ -655,7 +655,7 @@ BUCKETS: dict[str, list[str]] = {
         # of the window expiring.
         "llm-token-index",
         "margin-debt",
-        # Daily 13:20 UTC FRED Z.1 household-leverage pull — hourly check
+        # Daily 18:20 UTC FRED Z.1 household-leverage pull — hourly check
         # surfaces a missed run within 1h of the 26h window expiring.
         "hhlev",
         # Daily 03:10 UTC LLM provider frontier model list refresh — hourly
