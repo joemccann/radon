@@ -781,7 +781,11 @@ class TestDeepenShallowTicker:
         import fetch_iei_hyg as fih
 
         closes = {"IEI": {"2007-04-11": 60.0}, "HYG": {"2007-04-11": 100.0}}
-        fih.deepen_shallow_tickers(closes, {}, [("yahoo", lambda t: pytest.fail("asked"))])
+        fih.deepen_shallow_tickers(
+            closes,
+            {"IEI": "ib", "HYG": "ib"},
+            [("yahoo", lambda t: pytest.fail("asked"))],
+        )
 
     def test_a_structural_uw_failure_does_not_stop_the_deeper_rungs(self):
         import fetch_iei_hyg as fih
