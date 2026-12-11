@@ -849,7 +849,12 @@ export default function ModifyOrderModal({ order, loading, prices, portfolio, op
                 <OvernightToggle
                   checked={overnight}
                   onChange={setOvernight}
-                  detail="Changing this cancels the working order and places a new one with the same quantity, limit, and TIF."
+                  disabled={!overnight && order.tif !== "DAY"}
+                  detail={
+                    !overnight && order.tif !== "DAY"
+                      ? `Not available for a ${order.tif} order.`
+                      : "Changing this cancels the working order and places a new one with the same quantity, limit, and TIF."
+                  }
                 />
               )}
 

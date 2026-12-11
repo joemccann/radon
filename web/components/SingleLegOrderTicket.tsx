@@ -186,7 +186,10 @@ export default function SingleLegOrderTicket({
 }: SingleLegOrderTicketProps) {
   const [action, setAction] = useState<SingleLegOrderAction>(defaultAction);
   const [tif, setTif] = useState<SingleLegOrderTif>(defaultTif);
-  const [overnight, setOvernight] = useState(() => isEquityOvernightEt(new Date()));
+  // IBEOS (overnight) is DAY only, so a GTC ticket starts off the overnight route.
+  const [overnight, setOvernight] = useState(
+    () => defaultTif === "DAY" && isEquityOvernightEt(new Date()),
+  );
   const [innerOrderType, setInnerOrderType] = useState<IbOrderType>("LMT");
   const [innerStopPrice, setInnerStopPrice] = useState("");
   const orderType = orderTypeProp ?? innerOrderType;
@@ -241,13 +244,30 @@ export default function SingleLegOrderTicket({
     [onActionChange, disarm],
   );
 
-  const selectTif = useCallback(
+  const applyTif = useCallback(
     (next: SingleLegOrderTif) => {
       setTif(next);
-      disarm();
+      if (next !== "DAY") setOvernight(false);
       onTifChange?.(next);
     },
-    [onTifChange, disarm],
+    [onTifChange],
+  );
+
+  const selectTif = useCallback(
+    (next: SingleLegOrderTif) => {
+      applyTif(next);
+      disarm();
+    },
+    [applyTif, disarm],
+  );
+
+  const selectOvernight = useCallback(
+    (next: boolean) => {
+      setOvernight(next);
+      if (next) applyTif("DAY");
+      disarm();
+    },
+    [applyTif, disarm],
   );
 
   const setQuickPrice = useCallback(
@@ -265,10 +285,7 @@ export default function SingleLegOrderTicket({
 
   const selectOrderType = (next: IbOrderType) => {
     setOrderType(next);
-    if (isStopOrderType(next)) {
-      setTif("GTC");
-      onTifChange?.("GTC");
-    }
+    if (isStopOrderType(next)) applyTif("GTC");
     disarm();
   };
 
@@ -488,10 +505,7 @@ export default function SingleLegOrderTicket({
       {showOvernight && orderType === "LMT" && (
         <OvernightToggle
           checked={overnight}
-          onChange={(next) => {
-            setOvernight(next);
-            disarm();
-          }}
+          onChange={selectOvernight}
         />
       )}
 

@@ -78,15 +78,15 @@ def modify_is_confirmed(trade, new_price, new_quantity, outside_rth, overnight=N
 
 
 def _order_routes_overnight(trade) -> bool:
-    """True only for a real overnight flag or OVERNIGHT exchange string.
+    """True only for a real overnight flag or an overnight exchange string.
 
     A MagicMock attribute is not ``True`` and is not a str, so tests that
     never set the field stay on the SMART path.
     """
     if getattr(trade.order, "includeOvernight", None) is True:
         return True
-    exchange = getattr(trade.contract, "exchange", None)
-    return isinstance(exchange, str) and exchange.upper() == "OVERNIGHT"
+    from utils.overnight_orders import is_overnight_exchange
+    return is_overnight_exchange(getattr(trade.contract, "exchange", None))
 
 
 def _replace_for_overnight_route(client, trade, *, order_id, perm_id, new_price,
