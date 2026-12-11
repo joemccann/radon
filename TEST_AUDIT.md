@@ -13229,3 +13229,51 @@ Serial from the repo root, Python 3.13.18, `/bin/bash` 3.2.57, caddy on PATH (`/
 | 1 | credentials clock flake, one serial miss, then 2 passed; 20,589 passed / 1 failed / 12 skipped / 40 subtests (127.29s) | 11,797 passed / 21 skipped / 1,240 files (47.16s) | 58 failed / 4,363 passed / 23 skipped (1178.71s) | 0 added / 0 removed |
 | 2 | credentials clock flake then serial 2 passed; 20,589 passed / 1 failed / 12 skipped / 40 subtests (245.38s) | orders-shell load flake then serial 1 passed; 11,796 passed / 1 failed / 21 skipped (124.05s) | 58 failed / 4,363 passed / 23 skipped (1259.14s) | 0 added / 0 removed |
 | 3 | credentials clock flake then serial 2 passed; 20,589 passed / 1 failed / 12 skipped / 40 subtests (265.36s) | orders-shell load flake then serial 1 passed; 11,796 passed / 1 failed / 21 skipped (163.63s) | 58 failed / 4,363 passed / 23 skipped (1019.17s) | 0 added / 0 removed |
+
+## Delta audit 2026-12-11
+
+Range `091fb42982636e3a0998964f711bdf5df7ad6ec2..357445d9d20ba5546290e87ea8567dac0ce1f999`: 46 commits / 50 paths. The pre-run checkpoint on issue #83 is `audited-through: 0b40de6bca97d16bcced21b2cf61f7abf7f57a73` and carried no open verified finding. The 2026-12-10 ledger already covered `0b40de6bc..091fb4298` (T-631 DONE, T-632 BLOCKED), so tonight judged the net tree after that ledger. No open `testing/` pull request. Open pull requests #1776, #1777 and #1778 do not carry a `T-###`. Highest id before tonight T-632. Next ids T-633, T-634, T-635. T-632 was not retried: three attempts are already recorded, and this host still has no Playwright image.
+
+Coverage thresholds are unchanged: `vitest.config.ts:121-123` lines 75 / functions 71 / branches 65. `.github/workflows/ci.yml` is not in the range. No new `skip` / `xfail` / `it.skip` / `test.skip` in the range. Re-triaged `TEST_LOG.md`: the checkpoint carried no open `T-###`. T-632 stays BLOCKED. Older non-DONE rows were later marked DONE and were not reopened.
+
+The delta does not touch most of the suite. After the pins, `scripts/tests/test_gex_scan.py` and `scripts/tests/test_iei_hyg.py` were 110 passed ×3 (`/tmp/delta-touched-1.log` through `-3`). The standing full gates are the closing rounds below.
+
+Not filed: the gamma-flip finder, the IEI deepen product path, the HHLEV and imbalance timers, the single-TCP gateway probe, and the redaction bound already shipped with tests that stay green when the named pin is present. A 13:20 UTC note at `web/tests/service-health-windows.test.ts:527` is a comment; the assertion at `:536` is the 26h window. The timer is 18:20 UTC (`cloud/services/radon-hhlev.timer:8`).
+
+### T-633 — P1 — the panel's resistance label trusts a distance the scan tests do not pin
+
+`web/components/GexPanel.tsx:69-70` labels resistance when `levels.gex_flip.distance > 0`. `scripts/gex_scan.py:656-662` sets that field to `round(flip - spot, 2)`. Inverting the sign left all 50 existing `scripts/tests/test_gex_scan.py` cases green (`/tmp/t633-mutation.log`). An absolute distance left the above-spot case green and failed only the below-spot case. The panel fixture never runs this builder.
+
+Acceptance: an above-spot flip of 5475 at spot 5430 reports `distance` 45.0 and `distance_pct` 0.83. A below-spot flip reports a negative `distance` equal to `round(strike - spot, 2)`.
+
+### T-634 — P1 — a deep IEI store can ask the lower rungs and the one-year test stays green
+
+`scripts/fetch_iei_hyg.py:636` calls `deepen_shallow_tickers` only when `duration == IB_DEEP_DURATION` and a source served. Dropping that duration gate left `test_run_asks_ib_for_1y_once_the_store_is_deep` green and asked Robinhood on a store that already starts on 2007-04-11 (`/tmp/t634-red.log`, `AssertionError: rh asked on a deep store`).
+
+Acceptance: a store whose first row is on or before 2007-04-30, served by IB for the daily cycle, does not call Robinhood, Unusual Whales, or Yahoo.
+
+### T-635 — P2 — the deepen stop was tested with an empty source map
+
+`scripts/fetch_iei_hyg.py:365-367` deepens a ticker only when `sources.get(ticker) == "ib"` and `min(series) > HISTORY_DEPTH_TARGET`. `test_deep_tickers_ask_no_rung` passed `{}`, so the source guard returned before the depth stop was reached. Removing `min(series) <= HISTORY_DEPTH_TARGET` left that case green (`/tmp/t635-mutation.log`, 8 passed).
+
+Acceptance: IEI and HYG series that start on 2007-04-11, with sources `{"IEI": "ib", "HYG": "ib"}`, call no lower rung.
+
+Audited through: 357445d9d20ba5546290e87ea8567dac0ce1f999 on 2026-12-11 — 3 new findings
+
+## Remediation 2026-12-11
+
+| Finding | Status | Red / green evidence |
+|---|---|---|
+| T-633 | DONE | Sign inversion: 2 failed / 7 passed, `-45 == 45.0` and `20.0 == -20.0` (`/tmp/t633-red.log`). Existing file stayed 50 passed under the same inversion (`/tmp/t633-mutation.log`). Restored `scripts/gex_scan.py`. Green: 2 passed (`/tmp/t633-green.log`). Product source unchanged. |
+| T-634 | DONE | Duration gate removed: 1 failed / 1 passed, `rh asked on a deep store` (`/tmp/t634-red.log`). The one-year duration test stayed green. Restored `scripts/fetch_iei_hyg.py`. Green: 1 passed (`/tmp/t634-green.log`). Product source unchanged. |
+| T-635 | DONE | Depth stop removed, empty source map: 8 passed (`/tmp/t635-mutation.log`). Same deletion with `{"IEI": "ib", "HYG": "ib"}`: 1 failed, `Failed: asked` (`/tmp/t635-red.log`). Green: 1 passed (`/tmp/t635-green.log`). Product source unchanged. |
+
+### Closing gates 2026-12-11
+
+Serial from the repo root, Python 3.13.18, `/bin/bash` 3.2.57, caddy on PATH (`/opt/homebrew/bin/caddy`), node v26.15.0. Pytest rounds 1 and 2 hit `test_real_stalled_vault_stops_at_request_deadline_or_disconnect[True]` under xdist (elapsed about 1.00s against a 1.0s bound). Serial re-run 2 passed (`/tmp/pytest-1-serial.log`, `/tmp/pytest-2-serial.log`). Round 3 passed with no flake. Vitest rounds 1 and 2 EXIT 0. Round 3 failed `web/tests/orders-shell-error-wire.test.tsx` under load (element not found); the file passed alone (`/tmp/vitest-3-serial.log`, 1 passed). Cloud EXIT 1 each round. Sorted FAILED lists are identical across the three rounds and identical to a worktree of `357445d9d` (0 added / 0 removed, 58 nodes). Linux CI is the authority for that suite. The Darwin failures are `pin[@]` unbound under bash 3.2, in `test_ib_gateway_control.py` (35), `test_sync_control_plane.py` (9), `test_control_service_wiring.py` (6), `test_operator_topology_lifecycle.py` (5), and one each in `test_app_runtime.py`, `test_media_publication.py` and `test_monorepo_cutover.py`.
+
+| Round | Root pytest | Vitest | cloud/tests | FAILED vs `357445d9d` |
+|---|---|---|---|---|
+| 1 | credentials clock flake then serial 2 passed; 20,630 passed / 1 failed / 12 skipped / 40 subtests (129.09s) | 11,799 passed / 21 skipped / 1,240 files (47.53s) | 58 failed / 4,363 passed / 23 skipped (1049.88s) | 0 added / 0 removed |
+| 2 | credentials clock flake then serial 2 passed; 20,630 passed / 1 failed / 12 skipped / 40 subtests (169.91s) | 11,799 passed / 21 skipped / 1,240 files (89.88s) | 58 failed / 4,363 passed / 23 skipped (1079.30s) | 0 added / 0 removed |
+| 3 | 20,631 passed / 12 skipped / 40 subtests (236.24s) | orders-shell load flake then serial 1 passed; 11,798 passed / 1 failed / 21 skipped (164.73s) | 58 failed / 4,363 passed / 23 skipped (1054.00s) | 0 added / 0 removed |

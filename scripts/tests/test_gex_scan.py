@@ -182,6 +182,51 @@ class TestGexFlip:
         bias = compute_directional_bias(spot, flip, -450, levels, -1)
         assert bias["direction"] == "BEAR"
 
+    def test_above_spot_flip_payload_distance_is_positive(self):
+        # The panel labels resistance from distance > 0. Strike and bias
+        # tests stay green if this sign flips or becomes absolute, and the
+        # panel fixture never runs this builder.
+        data = _make_strike_data([
+            (5400, 10, -100),
+            (5425, 10, -200),
+            (5450, 10, -150),
+            (5475, 300, -10),
+            (5500, 200, -10),
+        ])
+        spot = 5430
+        result = build_gex_output(
+            ticker="SPX",
+            strike_data=data,
+            aggregate_history=[],
+            spot=spot,
+            close=spot,
+            atm_iv=0.20,
+            vol_pc=1.0,
+            prior_history=[],
+            market_open=True,
+        )
+        flip = result["levels"]["gex_flip"]
+        assert flip["strike"] == 5475
+        assert flip["distance"] == 45.0
+        assert flip["distance_pct"] == 0.83
+
+    def test_below_spot_flip_payload_distance_is_negative(self):
+        result = build_gex_output(
+            ticker="SPX",
+            strike_data=SAMPLE_STRIKES,
+            aggregate_history=[],
+            spot=SPOT,
+            close=SPOT,
+            atm_iv=0.20,
+            vol_pc=1.0,
+            prior_history=[],
+            market_open=True,
+        )
+        flip = result["levels"]["gex_flip"]
+        assert flip["strike"] == 5500
+        assert flip["distance"] == round(5500 - SPOT, 2)
+        assert flip["distance"] < 0
+
 
 # ── Key Levels ───────────────────────────────────────────────────
 
