@@ -508,6 +508,15 @@ describe("session chip — overnight is not extended hours", () => {
     expect(session.hint).toMatch(/Cancelled at 03:50 ET/);
   });
 
+  it("treats an IBEOS stock order as overnight", () => {
+    const session = classifyOrderSession(
+      makeOrder({ tif: "DAY", contract: { conId: 1, symbol: "ANTQ", secType: "STK", strike: null, right: null, expiry: null, exchange: "IBEOS" } }),
+      OVERNIGHT_NOW,
+    );
+    expect(session.eligibility).toBe("overnight");
+    expect(session.label).toBe("OVN LIVE");
+  });
+
   it("does not treat an option as overnight", () => {
     const session = classifyOrderSession(
       opt({ tif: "GTC", overnight: true }),

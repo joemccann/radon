@@ -24,6 +24,12 @@ MIN_SESSIONS = 252
 STALE_DAYS = 10
 IB_HISTORY_TIMEOUT_S = 60.0
 IB_MAX_YEARS = 20
+#: A stored series whose first close lands more than this after ``since`` is a
+#: coverage hole, not a late listing the loader should accept as-is.
+COVERAGE_GRACE_DAYS = 30
+#: IB's SMART history for an ETF that moved its primary listing (TLT 2016,
+#: IEF 2017) starts at the move; the ARCA-routed contract keeps the years before.
+IB_LEGACY_HISTORY_EXCHANGE = "ARCA"
 
 
 @dataclass
@@ -72,11 +78,18 @@ def align_closes(
     return PriceMatrix(dates=dates, symbols=names, closes=closes)
 
 
-def _needs_backfill(closes: Optional[Mapping[str, float]], today: date) -> bool:
+def _starts_late(closes: Mapping[str, float], since: Optional[str]) -> bool:
+    if since is None:
+        return False
+    first = date.fromisoformat(min(closes))
+    return (first - date.fromisoformat(since)).days > COVERAGE_GRACE_DAYS
+
+
+def _needs_backfill(closes: Optional[Mapping[str, float]], today: date, since: Optional[str] = None) -> bool:
     if not closes or len(closes) < MIN_SESSIONS:
         return True
     latest = date.fromisoformat(max(closes))
-    return (today - latest).days > STALE_DAYS
+    return (today - latest).days > STALE_DAYS or _starts_late(closes, since)
 
 
 def _ib_duration(since: str, today: date) -> str:
@@ -84,7 +97,35 @@ def _ib_duration(since: str, today: date) -> str:
     return f"{max(1, min(years, IB_MAX_YEARS))} Y"
 
 
-def _fetch_ib_closes_batch(symbols: Sequence[str], duration: str) -> Dict[str, Dict[str, float]]:
+def _ib_daily_closes(client: Any, contract: Any, duration: str) -> Dict[str, float]:
+    bars = client.get_historical_data(
+        contract,
+        duration=duration,
+        bar_size="1 day",
+        what_to_show="TRADES",
+        use_rth=True,
+        timeout=IB_HISTORY_TIMEOUT_S,
+    )
+    return {str(bar.date)[:10]: float(bar.close) for bar in bars or [] if float(bar.close) > 0}
+
+
+def _fetch_ib_symbol_closes(client: Any, symbol: str, duration: str, *, since: Optional[str] = None) -> Dict[str, float]:
+    """SMART closes, extended back with the ARCA contract's earlier closes when
+    SMART history starts after ``since``. SMART wins every date it covers."""
+    from ib_insync import Stock
+
+    closes = _ib_daily_closes(client, Stock(symbol, "SMART", "USD"), duration)
+    if not closes or not _starts_late(closes, since):
+        return closes
+    first = min(closes)
+    legacy = _ib_daily_closes(client, Stock(symbol, IB_LEGACY_HISTORY_EXCHANGE, "USD"), duration)
+    earlier = {d: c for d, c in legacy.items() if d < first}
+    return {**earlier, **closes}
+
+
+def _fetch_ib_closes_batch(
+    symbols: Sequence[str], duration: str, *, since: Optional[str] = None
+) -> Dict[str, Dict[str, float]]:
     """One IB connection for every symbol; bounded awaits inside the client."""
     try:
         from portfolio_risk import _ib_reachable
@@ -94,7 +135,6 @@ def _fetch_ib_closes_batch(symbols: Sequence[str], duration: str) -> Dict[str, D
         return {}
     try:
         from clients.ib_client import IBClient
-        from ib_insync import Stock
     except ImportError:
         return {}
     out: Dict[str, Dict[str, float]] = {}
@@ -103,18 +143,10 @@ def _fetch_ib_closes_batch(symbols: Sequence[str], duration: str) -> Dict[str, D
         client.connect(client_id="auto", timeout=10)
         for symbol in symbols:
             try:
-                bars = client.get_historical_data(
-                    Stock(symbol, "SMART", "USD"),
-                    duration=duration,
-                    bar_size="1 day",
-                    what_to_show="TRADES",
-                    use_rth=True,
-                    timeout=IB_HISTORY_TIMEOUT_S,
-                )
+                closes = _fetch_ib_symbol_closes(client, symbol, duration, since=since)
             except Exception as exc:  # noqa: BLE001 - the ladder falls through
                 print(f"  IB daily closes failed for {symbol}: {exc}", file=sys.stderr)
                 continue
-            closes = {str(bar.date)[:10]: float(bar.close) for bar in bars or [] if float(bar.close) > 0}
             if closes:
                 out[symbol] = closes
     except Exception as exc:  # noqa: BLE001
@@ -132,7 +164,7 @@ def backfill_closes(symbols: Sequence[str], *, since: str, today: Optional[date]
     today = today or datetime.now(timezone.utc).date()
     fetched: Dict[str, Dict[str, float]] = {}
     sources: Dict[str, str] = {}
-    for symbol, closes in _fetch_ib_closes_batch(symbols, _ib_duration(since, today)).items():
+    for symbol, closes in _fetch_ib_closes_batch(symbols, _ib_duration(since, today), since=since).items():
         fetched[symbol] = closes
         sources[symbol] = "ib"
     try:
@@ -179,7 +211,7 @@ def load_price_matrix(
     today = today or datetime.now(timezone.utc).date()
     series: Dict[str, Dict[str, float]] = dict(read_price_history_closes(symbols, since=since, db=db))
     sources = {s: "turso" for s in symbols if series.get(s)}
-    missing = [s for s in symbols if _needs_backfill(series.get(s), today)]
+    missing = [s for s in symbols if _needs_backfill(series.get(s), today, since)]
     if missing and allow_backfill:
         print(f"backfilling {', '.join(missing)} from {since}", file=sys.stderr)
         for symbol, closes in backfill_closes(missing, since=since, today=today).items():

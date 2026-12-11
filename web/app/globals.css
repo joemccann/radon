@@ -12268,6 +12268,93 @@ body[data-mobile="true"] .vol-cone-analysis .vol-cone-analysis-metrics {
   border-color: var(--signal-core-text);
 }
 
+/* Quant strategy rail (/regime/quant): one card per registered strategy,
+   name plus its rule, in an even grid instead of a ragged chip wrap. */
+.quant-strategy-rail {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+@media (max-width: 1023px) {
+  .quant-strategy-rail { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+.quant-strategy-chip {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-height: 56px;
+  padding: 10px 12px;
+  text-align: left;
+  font-family: var(--font-sans);
+  color: var(--text-muted);
+  background: var(--bg-panel);
+  border: 0;
+  border-radius: var(--radius-sm);
+  box-shadow: inset 0 0 0 1px var(--border-dim);
+  cursor: pointer;
+  transition-property: color, background-color, box-shadow, scale;
+  transition-duration: 140ms;
+  transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
+}
+
+.quant-strategy-chip:active { scale: 0.96; }
+
+.quant-strategy-chip:focus-visible {
+  outline: 2px solid var(--signal-core);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .quant-strategy-chip:hover {
+    color: var(--text-secondary);
+    background: var(--bg-subtle);
+  }
+}
+
+.quant-strategy-chip__label {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: inherit;
+}
+
+.quant-strategy-chip__rule {
+  font-family: var(--font-mono);
+  font-size: var(--text-meta);
+  line-height: 1.35;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.quant-strategy-chip[aria-pressed="true"] {
+  color: var(--text-primary);
+  background: color-mix(in srgb, var(--signal-core) 10%, var(--bg-panel));
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--signal-core) 55%, transparent),
+    inset 0 2px 0 0 var(--signal-core);
+}
+
+@media (max-width: 640px) {
+  .quant-strategy-rail {
+    display: flex;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    scrollbar-width: none;
+    margin-inline: -16px;
+    padding-inline: 16px;
+    scroll-padding-inline: 16px;
+  }
+  .quant-strategy-rail::-webkit-scrollbar { display: none; }
+  .quant-strategy-chip {
+    flex: 0 0 72%;
+    scroll-snap-align: start;
+  }
+}
+
 /* SignalAreaChart — single-series chart with positive/negative band
    coloring + line. Mirrors the visual treatment of the Correlation
    Risk Premium chart on /regime/cri without the brush minimap. */

@@ -202,7 +202,9 @@ class TestLimitOrderKwargsContract:
 
 class TestOvernightRouting:
     """ib_insync 0.9.86 has no includeOvernight. Overnight stock limits
-    qualify SMART, then the contract exchange becomes OVERNIGHT."""
+    qualify SMART, then the contract exchange becomes IBEOS. IB answers
+    error 200 (no security definition) for exchange OVERNIGHT on every
+    stock, and IBEOS refuses TIF GTC (error 201)."""
 
     def test_pinned_client_has_no_include_overnight_field(self):
         from utils.overnight_orders import supports_include_overnight
@@ -217,8 +219,8 @@ class TestOvernightRouting:
 
         assert result["status"] == "ok", result
         assert result["overnight"] is True
-        assert result["overnightRoute"] == "OVERNIGHT"
-        assert qualified.exchange == "OVERNIGHT"
+        assert result["overnightRoute"] == "IBEOS"
+        assert qualified.exchange == "IBEOS"
         kwargs = limit_order_cls.call_args.kwargs
         assert kwargs["tif"] == "DAY"
         assert kwargs["outsideRth"] is True
@@ -232,20 +234,20 @@ class TestOvernightRouting:
         result, _ = _invoke_place_order(params, client)
 
         assert result["status"] == "ok", result
-        assert qualified.exchange != "OVERNIGHT"
+        assert qualified.exchange != "IBEOS"
         assert "overnight" not in result
 
     def test_include_overnight_field_stays_on_smart(self):
         client = _make_client(_make_trade())
         qualified = client.qualify_contracts.return_value[0]
-        params = dict(_BASE_PARAMS, includeOvernight=True, tif="GTC")
+        params = dict(_BASE_PARAMS, includeOvernight=True, tif="DAY")
 
         with patch("utils.overnight_orders.supports_include_overnight", return_value=True):
             result, limit_order_cls = _invoke_place_order(params, client)
 
         assert result["status"] == "ok", result
         assert result["overnightRoute"] == "includeOvernight"
-        assert qualified.exchange != "OVERNIGHT"
+        assert qualified.exchange != "IBEOS"
         assert limit_order_cls.return_value.includeOvernight is True
 
     def test_stop_is_rejected(self):
@@ -277,4 +279,11 @@ class TestOvernightRouting:
         import ib_place_order
         result = ib_place_order.place_order(dict(_BASE_PARAMS, overnight=True, tif="IOC"))
         assert result["status"] == "error"
-        assert "DAY or GTC" in result["message"]
+        assert "TIF DAY only" in result["message"]
+
+    def test_gtc_tif_is_rejected_before_ib(self):
+        """IBEOS refuses GTC; fail with a clear message, not IB error 201."""
+        import ib_place_order
+        result = ib_place_order.place_order(dict(_BASE_PARAMS, overnight=True, tif="GTC"))
+        assert result["status"] == "error"
+        assert "TIF DAY only" in result["message"]
