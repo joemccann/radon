@@ -80,6 +80,7 @@ class World:
     writer_error: Exception | None = None
     clock: list = field(default_factory=list)
     images: int = 2
+    image_pad: int = 0
     publisher: str | None = "Acme Research"
     auth_error: Exception | None = None
     list_error: Exception | None = None
@@ -164,7 +165,10 @@ def build_deps(world: World):
         paths = []
         for index in range(min(world.images, limit)):
             path = Path(dest) / f"img{index}.png"
-            path.write_bytes(b"\x89PNG\r\n\x1a\n" + f"{article.ref.article_id}-{index}".encode())
+            payload = b"\x89PNG\r\n\x1a\n" + f"{article.ref.article_id}-{index}".encode()
+            if world.image_pad:
+                payload += b"\x00" * world.image_pad
+            path.write_bytes(payload)
             paths.append(path)
         world.calls.append(("download_images", limit))
         return paths
@@ -172,6 +176,11 @@ def build_deps(world: World):
     def write_copy(*, title, publisher, summary, body_text, images, finding=None):
         image_ids = [label for label, _ in images]
         world.calls.append(("copy_finding", (finding or {}).get("title")))
+        # The live client maps GatewayError request_too_large to this sentence
+        # before any provider runs. A chart set over 10_000_000 decoded bytes
+        # is that rejection (2026-12-12).
+        if sum(Path(path).stat().st_size for _, path in images) > 10_000_000:
+            raise CopyUnavailable("Gateway returned an incomplete or invalid model response")
         assert all(Path(path).read_bytes().startswith(b"\x89PNG") for _, path in images)
         world.calls.append(("write_copy", title, publisher, tuple(image_ids)))
         world.calls.append(("copy_summary", tuple(summary)))
@@ -362,6 +371,30 @@ def test_new_article_published_once_with_article_timestamp(world, db):
     assert world.published == [] and world.uploads == []
     assert not [c for c in world.calls if c[0] == "fetch_article"]
     assert db.execute("SELECT count(*) FROM posts").fetchone()[0] == 1
+
+
+def test_chart_set_over_the_gateway_image_budget_still_publishes(world, db):
+    """Four charts under the per-image cap still exceed the gateway sum.
+
+    2026-12-12 08:29Z and 08:34Z: radon-marketdesk.service exited 1 in about
+    9 seconds. marketdesk-research last_error ended in
+    "Gateway returned an incomplete or invalid model response". A text canary
+    succeeded, so this was not a ladder abort. The client maps
+    request_too_large to that sentence before any later provider runs.
+    Overflow charts stay extra images. The article still publishes.
+    """
+    world.refs = [make_ref("Imgbudget1", title="Four charts")]
+    world.images = 4
+    world.image_pad = 3_000_000
+    counts = run(world)
+    assert counts["published"] == 1
+    attached = [c for c in world.calls if c[0] == "write_copy"][0][3]
+    assert attached == ("i1", "i2")
+    source = json.loads(db.execute("SELECT provenance_json FROM research_post_sources").fetchone()[0])
+    assert len(source["figures"]) == 2
+    assert len(source["extraImages"]) == 2
+    assert ("marketdesk-research", "ok", None) in world.health
+    assert ledger(db, "Imgbudget1")["last_error"] is None
 
 
 def test_images_beyond_twelve_become_extra_images(world, db):

@@ -71,6 +71,12 @@ MAX_IMAGES_STORED = 40
 MAX_FIGURES = 12
 # Figures are attached to the copy request (captions are read off them); larger PNGs stay extra images.
 ATTACH_MAX_BYTES = 3_750_000
+# The gateway rejects a JSON image set before any provider runs when decoded
+# RGB PNG bytes sum over 10_000_000. The client maps that request_too_large to
+# "Gateway returned an incomplete or invalid model response", and the oneshot
+# exits 1. This cap is the file-size budget, under that decoded limit, so a
+# second RGB encode still fits. Each chart is already under ATTACH_MAX_BYTES.
+GATEWAY_IMAGE_SUM_BYTES = 9_000_000
 MAX_SUMMARY = 20
 MAX_SUMMARY_CHARS = 3000  # Input-only facts; never silently trim away a trailing hedge.
 MAX_TAGS = 12
@@ -188,6 +194,27 @@ def _positive_int(env, name: str, default: int) -> int:
     except ValueError:
         return default
     return value if value > 0 else default
+
+
+def _figures_for_copy(stored: list[tuple[Path, str]]) -> list[tuple[Path, str]]:
+    """Attach the earliest charts that fit the gateway image budget.
+
+    A later chart that does not fit stays an extra image. The copy request
+    still runs, so one oversized set cannot fail the oneshot.
+    """
+    figures: list[tuple[Path, str]] = []
+    total = 0
+    for path, url in stored:
+        size = path.stat().st_size
+        if size <= 0 or size > ATTACH_MAX_BYTES:
+            continue
+        if len(figures) >= MAX_FIGURES:
+            break
+        if total + size > GATEWAY_IMAGE_SUM_BYTES:
+            continue
+        figures.append((path, url))
+        total += size
+    return figures
 
 
 def _safe_error(exc: BaseException) -> str:
@@ -374,7 +401,7 @@ def _process(ref, *, session, workdir: Path, deps: Deps, counts: dict, summary_w
         if url not in {u for _, u in stored}:
             stored.append((Path(path), url))
     stored = stored[:MAX_IMAGES_STORED]
-    figures = [(path, url) for path, url in stored if path.stat().st_size <= ATTACH_MAX_BYTES][:MAX_FIGURES]
+    figures = _figures_for_copy(stored)
     figure_urls = [url for _, url in figures]
     extra_urls = [url for _, url in stored if url not in figure_urls]
     image_ids = [f"i{n}" for n in range(1, len(figures) + 1)]
