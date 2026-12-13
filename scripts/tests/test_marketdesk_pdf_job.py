@@ -559,3 +559,20 @@ def test_growing_backlog_still_records_error(monkeypatch):
     monkeypatch.setattr(job, "default_deps", lambda: dependency)
     job.main([])
     assert rows == [("error", message)]
+
+
+@pytest.mark.parametrize("has_work", [False, True])
+def test_backlog_uses_claim_timestamp_on_both_cycle_paths(tmp_path, has_work):
+    from datetime import timedelta
+
+    dependency = deps(tmp_path)
+    claimed = []
+    checked = []
+    work = dependency.store.work
+    dependency.store.claim_batch = lambda **kwargs: claimed.append(kwargs["now"]) or ([work] if has_work else [])
+    dependency.store.backlog_breach = lambda **kwargs: checked.append(kwargs["now"])
+    ticks = iter(NOW + timedelta(seconds=i) for i in range(20))
+    dependency.now = lambda: next(ticks)
+    counts = job.run_cycle(env={}, deps=dependency)
+    assert counts["downloaded"] == int(has_work)
+    assert checked == claimed == [NOW + timedelta(seconds=2)]

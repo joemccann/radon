@@ -830,3 +830,52 @@ def test_file_missing_is_not_reactivated_by_a_selection_refresh(db):
     store.retry(store.claim_next(now=NOW), "file_missing", now=NOW)
     assert store.claim_next(now=NOW + timedelta(days=30)) is None
     assert db.execute("SELECT disposition FROM marketdesk_pdf_queue").fetchone() == ("exhausted",)
+
+
+def _growing_backlog(db):
+    for i in range(store.GROWTH_FLOOR):
+        key = f"Grow{i:05d}"
+        published(db, key)
+        store.enqueue(ref(key), now=NOW)
+    db.execute("UPDATE marketdesk_pdf_throttle SET observed_pending=1")
+    db.execute("INSERT INTO marketdesk_pdf_admissions(article_id,admitted_at) VALUES('recent',?)",
+               ((NOW - timedelta(minutes=10)).isoformat(),))
+
+
+@pytest.mark.parametrize("delay,paging", [(1, False), (0, True), (-1, True)])
+def test_backlog_growth_requires_due_account_clock(db, monkeypatch, delay, paging):
+    monkeypatch.setenv("MARKETDESK_PDF_DAILY_CAP", "70")
+    _growing_backlog(db)
+    due = (NOW + timedelta(seconds=delay)).isoformat()
+    db.execute("UPDATE marketdesk_pdf_throttle SET next_attempt_at=?", (due,))
+    breach = store.backlog_breach(now=NOW)
+    assert "growing=1 stalled=0 capped=0" in str(breach)
+    assert breach.paging is paging
+
+
+def test_cycle_checks_cap_at_claim_instant_before_slot_expires(db, monkeypatch):
+    from contextlib import contextmanager
+    from research import marketdesk_pdf_job as job
+
+    monkeypatch.setenv("MARKETDESK_PDF_DAILY_CAP", "2")
+    _growing_backlog(db)
+    db.execute("INSERT INTO marketdesk_pdf_admissions(article_id,admitted_at) VALUES('expiring',?)",
+               ((NOW - timedelta(days=1) + timedelta(seconds=1)).isoformat(),))
+    db.execute("UPDATE marketdesk_pdf_throttle SET next_attempt_at=?", (NOW.isoformat(),))
+    later = NOW + timedelta(seconds=2)
+    assert store._daily_cap_full(NOW)
+    assert not store._daily_cap_full(later)
+    clock = iter([NOW, NOW, NOW, later, later])
+    handle = SimpleNamespace(warning=None, finished_at=None)
+
+    @contextmanager
+    def cycle(*args, **kwargs):
+        yield handle
+
+    dependency = SimpleNamespace(
+        store=SimpleNamespace(seed_missing=lambda **kwargs: 0, attach_downloads=lambda **kwargs: 0,
+                              claim_batch=store.claim_batch, blocked=lambda: None,
+                              backlog_breach=store.backlog_breach),
+        service_cycle=cycle, now=lambda: next(clock))
+    assert job.run_cycle(env={}, deps=dependency)["throttled"] == 1
+    assert handle.warning.endswith("growing=1 stalled=0 capped=1")
