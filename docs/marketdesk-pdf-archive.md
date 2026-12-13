@@ -193,9 +193,11 @@ within the hour). The message is
 A backlog that is still being admitted reports `warn`, which never pages
 (2026-11-17: 588 rows admitted oldest-first every ~48 min held the row red).
 It reports `error` and pages when the depth is growing while the rolling 24h
-cap still has room, no row was admitted in the last 6 hours (`stalled=1`), or
-the oldest row is older than 14 days. Growth with the cap full (`capped=1`)
-warns: intake above the ~74/day allowance grows the queue by design and the age
+cap still has room and the account clock is due, no row was admitted in the
+last 6 hours (`stalled=1`), or the oldest row is older than 14 days. Backlog
+health uses the same instant as the claim decision; growth while the account
+clock is not yet due warns. Growth with the cap full (`capped=1`) warns:
+intake above the ~74/day allowance grows the queue by design and the age
 window retires the excess (2026-11-21: 70/day admitted, `growing=1` paged daily).
 Only `marketdesk-pdf` reports this breach. `marketdesk-dropbox` reflects the Dropbox
 outbox alone (2026-11-16): one condition on two rows read as a Dropbox fault, and the

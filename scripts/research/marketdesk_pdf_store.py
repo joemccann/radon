@@ -523,8 +523,11 @@ def backlog_breach(*, now=None):
         (context_hash, context_hash))
     depth = int(rows[0][0] or 0) if rows else 0
     oldest = rows[0][1] if rows else None
-    previous = hrana_execute("SELECT observed_pending FROM marketdesk_pdf_throttle WHERE singleton=1")
+    previous = hrana_execute(
+        "SELECT observed_pending,next_attempt_at IS NULL OR julianday(next_attempt_at)<=julianday(?) "
+        "FROM marketdesk_pdf_throttle WHERE singleton=1", (_stamp(current),))
     prior = previous[0][0] if previous else None
+    clock_due = bool(previous and previous[0][1])
     growing = prior is not None and depth > int(prior) and depth >= GROWTH_FLOOR
     hrana_execute("UPDATE marketdesk_pdf_throttle SET observed_pending=? WHERE singleton=1", (depth,))
     age = 0
@@ -540,9 +543,9 @@ def backlog_breach(*, now=None):
     message = (f"PDF archive backlog: pending={depth} oldest_h={age // 3600} "
                f"growing={int(bool(growing))} stalled={int(stalled)} capped={int(capped)}")
     # Intake above the provider allowance grows the queue by design and the age
-    # window retires the excess. Growth while the rolling 24h cap is full is
-    # not actionable, so it warns; a stall or the 14-day ceiling still pages.
-    return BacklogBreach(message, paging=(bool(growing) and not capped) or stalled or age > PAGING_AGE_SECONDS)
+    # window retires the excess. Growth while capped or awaiting the account
+    # clock warns; a stall or the 14-day ceiling still pages.
+    return BacklogBreach(message, paging=(bool(growing) and not capped and clock_due) or stalled or age > PAGING_AGE_SECONDS)
 
 
 def _daily_cap_full(current):
