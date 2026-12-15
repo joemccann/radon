@@ -37,6 +37,9 @@ SET outcome = 'dropped',
     expired_at = ?
 WHERE outcome = 'held'
   AND datetime(replace(COALESCE(held_at, updated_at), 'Z', '')) < datetime(replace(?, 'Z', ''))
+  AND NOT EXISTS (SELECT 1 FROM marketdesk_articles a
+    WHERE research_outcomes.work_key = 'marketdesk:' || a.article_id
+    AND a.status IN ('held', 'pending'))
 RETURNING work_key"""
 
 _EXPIRE_SELECT_SQL = """SELECT rowid, work_key, publisher, series, file_name, context_json
@@ -45,6 +48,9 @@ WHERE rowid IN (
   SELECT rowid FROM research_outcomes WHERE outcome = 'held'
   AND rowid > ?
   AND datetime(replace(COALESCE(held_at, updated_at), 'Z', '')) < datetime(replace(?, 'Z', ''))
+  AND NOT EXISTS (SELECT 1 FROM marketdesk_articles a
+    WHERE research_outcomes.work_key = 'marketdesk:' || a.article_id
+    AND a.status IN ('held', 'pending'))
   ORDER BY rowid LIMIT ?
 )
 ORDER BY rowid"""
@@ -59,6 +65,9 @@ SET outcome = 'dropped',
 WHERE outcome = 'held'
   AND work_key IN ({keys})
   AND datetime(replace(COALESCE(held_at, updated_at), 'Z', '')) < datetime(replace(?, 'Z', ''))
+  AND NOT EXISTS (SELECT 1 FROM marketdesk_articles a
+    WHERE research_outcomes.work_key = 'marketdesk:' || a.article_id
+    AND a.status IN ('held', 'pending'))
 RETURNING work_key"""
 
 

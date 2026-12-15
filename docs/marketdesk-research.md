@@ -45,8 +45,12 @@ dropped, and so are duplicates. An item with no source text is dropped
 heal whose published post is no longer visible is dropped
 (EXISTING_POST_NOT_VISIBLE). At the start of each scrape, before the 24h expiry sweep, each cycle reopens up to 500 articles that are
 still held (marketdesk_store.requeue_held), and they go through admission again,
-so they publish or drop. A hold that already expired is not reopened. The 24h
-expiry sweep stays for any held outcome row left over. The older hold wording
+so they publish or drop. Joe McCann, 2026-12-15 1:59 PM PT: holds that expired at or
+after the fixed cutoff 2026-12-13T22:00:00Z (2:00 PM PT Dec 13) are replayed too, as a
+one-time catch-up; holds that expired before it stay as they are. Replaying clears
+expired_at and HELD_EXPIRED on the outcome row. The 24h expiry sweep skips MarketDesk
+rows whose ledger status is still held or pending, so a cycle stopped before the replay
+cannot expire items waiting to be replayed; it stays for any other held outcome row. The older hold wording
 below describes the policy before this change.
 
 The operator clarified the standing restriction on 2026-10-28: company-focused
