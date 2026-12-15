@@ -145,7 +145,7 @@ def test_macro_wrapper_cannot_hide_explicit_company_rating_section():
  ('Brazil equity valuation','Fiscal concerns remain; the desk favors buying Vale near $12.'),
 ])
 def test_issuer_thesis_cannot_use_late_macro_or_flow_footer(title,body):
-    assert decide(title=title,pages={1:body},book={'HOOD','MU'}).outcome!='held'
+    assert decide(title=title,pages={1:body},book={'HOOD','MU'}).outcome in ('publish','dropped')
 
 
 @pytest.mark.parametrize('title,body', [
@@ -176,7 +176,7 @@ def test_watched_title_with_incidental_peer_mention_stays_eligible():
  ('Company research update', 'Robinhood Markets Inc. (HOOD) Rating: BUY\n\nTransUnion (TRU) has a price target of $150.'),
 ])
 def test_partial_primary_resolution_cannot_skip_other_issuer_claims(title,body):
-    assert decide(title=title,pages={1:body},book={'HOOD','MU'}).outcome!='held'
+    assert decide(title=title,pages={1:body},book={'HOOD','MU'}).outcome in ('publish','dropped')
 
 
 def test_source_desk_wrapper_cannot_admit_company_cash_flow_thesis():
@@ -319,7 +319,7 @@ def test_primary_non_equity_scope_can_include_company_or_market_measurements(tit
     ('Crude up 2% as industrials earnings split', '$GPI missed on EPS at $9.36 vs $9.50; $AOS is exiting its China business. Brent is up 2%.'),
 ])
 def test_market_context_does_not_exempt_company_guidance_or_stock_thesis(title, body):
-    assert decide(title=title, pages={1:body}, book={'HOOD','MU'}).outcome != 'held'
+    assert decide(title=title, pages={1:body}, book={'HOOD','MU'}).outcome in ('publish', 'dropped')
 
 
 @pytest.mark.parametrize('issuer', [
