@@ -15,6 +15,7 @@ import { RegimeStrip, RegimeStripCell } from "./RegimeStrip";
 import { chartSeriesColor } from "@/lib/chartSystem";
 import { presetRange, type RangePresetSlug } from "@/lib/historyRange";
 import { formatEma, formatSpx, formatTrades, type ImbalancePoint } from "@/lib/imbalance";
+import { isUsTradingDay } from "@/lib/marketCalendar";
 import { IMBALANCE_REFRESH } from "@/lib/refreshSchedule";
 import { useImbalance } from "@/lib/useImbalance";
 
@@ -29,7 +30,10 @@ const finite = (value: number | null) =>
 
 export default function ImbalancePanel() {
   const { data, loading, syncing, error, syncNow } = useImbalance();
-  const series = data?.series ?? [];
+  const series = useMemo(
+    () => (data?.series ?? []).filter((point) => isUsTradingDay(point.date)),
+    [data?.series],
+  );
   const [range, setRange] = useState<RangePresetSlug | "custom">("1y");
   const [customRange, setCustomRange] = useState<[number, number] | null>(null);
   const total = series.length;
@@ -123,11 +127,11 @@ export default function ImbalancePanel() {
         history={rows} series={[positive, negative]} sharedAxis
         title="ASK-BID TRADE COUNT" xTickFormat={monthTick}
         referenceLevels={[{ value: 0, label: "ZERO" }]}
-        maxGapMs={5 * 86_400_000}
+        maxGapMs={5 * 86_400_000} xAxis="session"
       />
       <CriHistoryChart
         history={rows} series={[spx]} title="S&P 500 INDEX"
-        xTickFormat={monthTick} maxGapMs={5 * 86_400_000}
+        xTickFormat={monthTick} maxGapMs={5 * 86_400_000} xAxis="session"
       />
       {total >= 2 && (
         <BrushMinimap

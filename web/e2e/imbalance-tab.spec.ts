@@ -80,6 +80,23 @@ test.describe("ASK-BID trade-count imbalance (labeled fixture, not production)",
     await expect.poll(() => section.locator(".history-bar").count()).toBeLessThan(before);
   });
 
+  test("plots trading sessions only, with no weekend or holiday gaps", async ({ page }, testInfo) => {
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await setupMocks(page);
+    await page.goto("/regime/imbalance");
+    const section = page.getByTestId("imbalance-chart-section");
+    await section.getByRole("button", { name: "1M", exact: true }).click();
+    const histogram = section.getByTestId("cri-history-chart").first();
+    await expect.poll(() => histogram.locator(".history-bar").count()).toBe(21);
+    const xs = await histogram.locator(".history-bar").evaluateAll((bars) =>
+      bars.map((bar) => Number(bar.getAttribute("x")) + Number(bar.getAttribute("width")) / 2)
+        .sort((a, b) => a - b));
+    const steps = xs.slice(2, -1).map((x, i) => x - xs[i + 1]);
+    for (const step of steps) expect(step).toBeCloseTo(steps[0], 3);
+    await histogram.scrollIntoViewIfNeeded();
+    await histogram.screenshot({ path: testInfo.outputPath("imbalance-sessions-1m.png") });
+  });
+
   test("keeps units visible on mobile without overflow", async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await setupMocks(page);

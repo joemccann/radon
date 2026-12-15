@@ -47,4 +47,21 @@ describe("CriHistoryChart rendering", () => {
     expect(container.querySelectorAll("circle.dot-other")).toHaveLength(2);
     for (const circle of container.querySelectorAll("circle")) expect(Number.isFinite(Number(circle.getAttribute("cy")))).toBe(true);
   });
+  it("session axis spaces trading days evenly across weekends and holidays", () => {
+    const sessions = ["2026-11-20", "2026-11-23", "2026-11-24", "2026-11-25", "2026-11-27"].map((date) => ({ date, value: 0.5, other: 1 }));
+    const { container } = render(<CriHistoryChart history={sessions} series={[{ ...base, renderAs: "points" }]} title="Sessions" xAxis="session" />);
+    const xs = [...container.querySelectorAll("circle.dot-value")].map((dot) => Number(dot.getAttribute("cx")));
+    const steps = xs.slice(1).map((x, i) => x - xs[i]);
+    expect(steps).toHaveLength(4);
+    for (const step of steps) expect(step).toBeCloseTo(steps[0], 6);
+    expect(xs[0]).toBe(0);
+    expect(xs.at(-1)).toBeCloseTo(800 - 48 - 56, 6);
+  });
+  it("session axis labels ticks with the session dates", () => {
+    const sessions = ["2026-11-20", "2026-11-23", "2026-11-24"].map((date) => ({ date, value: 0.5, other: 1 }));
+    const { container } = render(<CriHistoryChart history={sessions} series={[base]} title="Ticks" xAxis="session" />);
+    const labels = [...container.querySelectorAll("[data-testid='chart-x-axis'] .tick text")].map((t) => t.textContent);
+    expect(labels[0]).toBe("Nov 20");
+    expect(labels.at(-1)).toBe("Nov 24");
+  });
 });

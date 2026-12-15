@@ -6,8 +6,8 @@ import { formatTrades, MISSING_IMBALANCE, type ImbalanceData } from "@/lib/imbal
 const hook = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/useImbalance", () => ({ useImbalance: hook }));
 vi.mock("../components/CriHistoryChart", () => ({
-  default: ({ history, title }: { history: unknown[]; title: string }) =>
-    <div data-testid="pane" data-history={JSON.stringify(history)}>{title}</div>,
+  default: ({ history, title, xAxis }: { history: unknown[]; title: string; xAxis?: string }) =>
+    <div data-testid="pane" data-x-axis={xAxis} data-history={JSON.stringify(history)}>{title}</div>,
 }));
 vi.mock("../components/FreshnessRail", () => ({ default: () => <div /> }));
 vi.mock("../components/BrushMinimap", () => ({
@@ -81,5 +81,16 @@ describe("ASK-BID trade-count imbalance", () => {
     fireEvent.click(screen.getByRole("button", { name: "1M", exact: true }));
     const lengths = screen.getAllByTestId("pane").map((p) => JSON.parse(p.getAttribute("data-history")!).length);
     expect(lengths).toEqual([21, 21]);
+  });
+
+  it("plots trading sessions only: no weekend or holiday rows, session-spaced axis", () => {
+    const dates = ["2026-11-25", "2026-11-26", "2026-11-27", "2026-11-28", "2026-11-29", "2026-11-30"];
+    hook.mockReturnValue({ data: { ...data, series: dates.map((date) => ({ ...point, date })) }, loading: false });
+    render(<Panel />);
+    for (const pane of screen.getAllByTestId("pane")) {
+      expect(pane.getAttribute("data-x-axis")).toBe("session");
+      expect(JSON.parse(pane.getAttribute("data-history")!).map((r: { date: string }) => r.date))
+        .toEqual(["2026-11-25", "2026-11-27", "2026-11-30"]);
+    }
   });
 });
