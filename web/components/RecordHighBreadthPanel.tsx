@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { Activity } from "lucide-react";
 import styles from "./RecordHighBreadthPanel.module.css";
+import BrushMinimap from "./BrushMinimap";
 import CriHistoryChart, { type ChartSeries } from "./CriHistoryChart";
 import FreshnessRail from "./FreshnessRail";
 import { RECORD_HIGH_BREADTH_REFRESH } from "@/lib/refreshSchedule";
@@ -22,16 +23,26 @@ const finite = (value: number | null) => value != null && Number.isFinite(value)
 
 export default function RecordHighBreadthPanel() {
   const { data, loading, syncing, error, syncNow } = useRecordHighBreadth();
-  const [range, setRange] = useState<RangePresetSlug>("1y");
+  const [range, setRange] = useState<RangePresetSlug | "custom">("1y");
+  const [customRange, setCustomRange] = useState<[number, number] | null>(null);
   const series = data?.series ?? [];
+  const total = series.length;
+  const chartRange = useMemo<[number, number]>(() => {
+    if (total < 2) return [0, Math.max(total - 1, 0)];
+    if (range === "custom" && customRange) {
+      const end = Math.min(customRange[1], total - 1);
+      return [Math.max(0, Math.min(customRange[0], end)), end];
+    }
+    return presetRange(range === "custom" ? "1y" : range, total);
+  }, [range, customRange, total]);
   const rows = useMemo(() => {
-    const [start, end] = presetRange(range, series.length);
+    const [start, end] = chartRange;
     return series.slice(start, end + 1).map((point): Row => {
       const net = finite(point.net_high_low_per_500);
       return { ...point, spx_close: finite(point.spx_close), above_200_pct: finite(point.above_200_pct),
         positive: net != null && net >= 0 ? net : null, negative: net != null && net < 0 ? net : null };
     });
-  }, [series, range]);
+  }, [series, chartRange]);
   const requestError = <RequestError error={error} onRetry={syncNow} retainedData={!!data?.current} />;
   if ((loading || syncing) && !data) return <>{requestError}<SpectralLoader label="Loading S&P 500 breadth history" /></>;
   if (!data?.current || data.missing) return <>{requestError}<SectionEmptyState icon={Activity}
@@ -65,10 +76,11 @@ export default function RecordHighBreadthPanel() {
       </div>
     </div>
     <div className="breadth-history-block" data-testid="record-high-breadth-chart-section">
-      <HistoryRangeChips active={range} onChange={setRange} maxSessions={series.length} ariaLabel="S&P 500 breadth chart range" dataTestId="record-high-breadth-range" />
+      <HistoryRangeChips active={range} onChange={(slug) => { setCustomRange(null); setRange(slug); }} maxSessions={series.length} ariaLabel="S&P 500 breadth chart range" dataTestId="record-high-breadth-range" />
       <CriHistoryChart history={rows} series={[spx]} title="S&P 500 INDEX" xTickFormat={monthTick} maxGapMs={5 * 86_400_000} />
       <CriHistoryChart history={rows} series={[above]} title="S&P 500 STOCKS ABOVE 200-DAY SMA" xTickFormat={monthTick} maxGapMs={5 * 86_400_000} />
       <CriHistoryChart history={rows} series={[positive, negative]} sharedAxis title="NET HIGH-LOW % (500 BASE)" xTickFormat={monthTick} referenceLevels={[{ value: 0, label: "ZERO" }]} />
+      {total >= 2 && <BrushMinimap values={series.map((point) => finite(point.net_high_low_per_500))} range={chartRange} onRangeChange={(next) => setCustomRange(next)} onCustom={() => setRange("custom")} testIdPrefix="record-high-breadth-brush" ariaLabel="S&P 500 breadth history range brush" />}
       <details className="section-footnote" data-testid="record-high-breadth-methodology">
         <summary>Sources and reference parity</summary>
         <p>Aligned coverage: {available[0]?.date ?? "---"} to {available.at(-1)?.date ?? "---"}, {available.length.toLocaleString("en-US")} sessions. Latest aligned session: {data.data_date ?? "---"}.</p>

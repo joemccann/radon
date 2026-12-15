@@ -47,11 +47,11 @@ async function setupMocks(
 }
 
 async function expectVisibleAxisLabels(section: import("@playwright/test").Locator) {
-  await expect(section.locator("svg")).toHaveCount(3);
+  await expect(section.locator("[data-testid=cri-history-chart] svg")).toHaveCount(3);
   for (let pane = 0; pane < 3; pane++) {
-    await expect.poll(() => section.locator("svg").nth(pane).locator(".tick text").count()).toBeGreaterThan(0);
+    await expect.poll(() => section.locator("[data-testid=cri-history-chart] svg").nth(pane).locator(".tick text").count()).toBeGreaterThan(0);
   }
-  await expect.poll(async () => section.locator("svg").evaluateAll((svgs) => {
+  await expect.poll(async () => section.locator("[data-testid=cri-history-chart] svg").evaluateAll((svgs) => {
     const clipped: string[] = [];
     for (const [pane, svg] of svgs.entries()) {
       const bounds = svg.getBoundingClientRect();
@@ -74,7 +74,7 @@ test.describe("S&P 500 breadth source variant", () => {
     await expect(page.getByTestId("record-high-breadth-net")).toHaveText("-4.80%");
     const section = page.getByTestId("record-high-breadth-chart-section");
     await expect(section.getByTestId("cri-history-chart")).toHaveCount(3);
-    await expect(section.locator("svg")).toHaveCount(3);
+    await expect(section.locator("[data-testid=cri-history-chart] svg")).toHaveCount(3);
     await expect(page.getByTestId("record-high-breadth-source")).toContainText("actual issue denominator is unverified");
     await page.evaluate(async () => { await document.fonts.ready; });
     await expectVisibleAxisLabels(section);
@@ -92,6 +92,25 @@ test.describe("S&P 500 breadth source variant", () => {
     await section.getByRole("button", { name: "1M", exact: true }).click();
     await expect(section.getByRole("button", { name: "1M", exact: true })).toHaveAttribute("aria-pressed", "true");
     await expect.poll(() => section.locator(".history-bar").count()).toBeLessThan(before);
+  });
+  test("drives every pane from the range chips and the brush", async ({ page }, testInfo) => {
+    await setupMocks(page); await page.goto("/regime/record-high-breadth");
+    const section = page.getByTestId("record-high-breadth-chart-section");
+    const chips = section.getByTestId("record-high-breadth-range");
+    for (const label of ["1M", "3M", "6M", "All"]) await expect(chips.getByRole("button", { name: label, exact: true })).toBeVisible();
+    const brush = section.getByTestId("record-high-breadth-brush");
+    await expect(brush).toBeVisible();
+    await page.evaluate(async () => { await document.fonts.ready; });
+    await section.scrollIntoViewIfNeeded();
+    await section.screenshot({ path: testInfo.outputPath("record-high-breadth-range-controls.png") });
+    const before = await section.locator(".history-bar").count();
+    const startHandle = brush.getByTestId("record-high-breadth-brush-handle-left");
+    await startHandle.focus();
+    for (let step = 0; step < 120; step++) await startHandle.press("ArrowRight");
+    await expect(startHandle).toHaveAttribute("aria-valuenow", "120");
+    await expect(chips.getByTestId("record-high-breadth-range-custom")).toBeVisible();
+    await expect.poll(() => section.locator(".history-bar").count()).toBeLessThan(before);
+    await section.screenshot({ path: testInfo.outputPath("record-high-breadth-brush-custom.png") });
   });
   test("keeps source limitations visible on mobile without overflow", async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 390, height: 844 }); await setupMocks(page);

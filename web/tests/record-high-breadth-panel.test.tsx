@@ -7,6 +7,8 @@ const hook = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/useRecordHighBreadth", () => ({ useRecordHighBreadth: hook }));
 vi.mock("../components/CriHistoryChart", () => ({ default: ({ history, title }: { history: unknown[]; title: string }) => <div data-testid="pane" data-history={JSON.stringify(history)}>{title}</div> }));
 vi.mock("../components/FreshnessRail", () => ({ default: () => <div /> }));
+vi.mock("../components/BrushMinimap", () => ({ default: ({ values, range, onRangeChange, onCustom }: { values: unknown[]; range: [number, number]; onRangeChange: (r: [number, number]) => void; onCustom: () => void }) =>
+  <div data-testid="record-high-breadth-brush" data-values={values.length} data-range={range.join(",")}><button type="button" onClick={() => { onCustom(); onRangeChange([10, 19]); }}>drag</button></div> }));
 import Panel from "../components/RecordHighBreadthPanel";
 const point = { date: "2026-09-18", spx_close: 7650.5, above_200_pct: 49.5, new_highs: 5, new_lows: 29, net_high_low_per_500: -4.8 };
 const data: RecordHighBreadthData = { scan_time: "2026-09-19T00:00:00Z", data_date: point.date, current: point, series: [point], source: { provider: "tradingview", denominator: 500, denominator_verified: false, history_complete: false, source_finality: "unverified" } };
@@ -49,5 +51,23 @@ describe("S&P 500 breadth source variant", () => {
     fireEvent.click(screen.getByRole("button", { name: "1M", exact: true }));
     const lengths = screen.getAllByTestId("pane").map(p => JSON.parse(p.getAttribute("data-history")!).length);
     expect(lengths).toEqual([21, 21, 21]);
+    expect(screen.getByTestId("record-high-breadth-brush").getAttribute("data-range")).toBe("79,99");
+  });
+  it("renders the range chips and a brush over the full history", () => {
+    const series = Array.from({ length: 300 }, (_, i) => ({ ...point, date: new Date(Date.UTC(2025, 0, i + 1)).toISOString().slice(0, 10) }));
+    hook.mockReturnValue({ data: { ...data, series }, loading: false }); render(<Panel />);
+    const chips = screen.getByTestId("record-high-breadth-range");
+    for (const label of ["1M", "3M", "6M", "1Y", "All"]) expect(chips.textContent).toContain(label);
+    const brush = screen.getByTestId("record-high-breadth-brush");
+    expect(brush.getAttribute("data-values")).toBe("300");
+    expect(brush.getAttribute("data-range")).toBe("48,299");
+  });
+  it("applies a brush selection to every pane as a custom range", () => {
+    const series = Array.from({ length: 100 }, (_, i) => ({ ...point, date: new Date(Date.UTC(2026, 0, i + 1)).toISOString().slice(0, 10) }));
+    hook.mockReturnValue({ data: { ...data, series }, loading: false }); render(<Panel />);
+    fireEvent.click(screen.getByRole("button", { name: "drag" }));
+    const lengths = screen.getAllByTestId("pane").map(p => JSON.parse(p.getAttribute("data-history")!).length);
+    expect(lengths).toEqual([10, 10, 10]);
+    expect(screen.getByTestId("record-high-breadth-range-custom")).toBeTruthy();
   });
 });
