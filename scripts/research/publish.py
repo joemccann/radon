@@ -315,7 +315,11 @@ def outcome_row(work: dict, review: dict) -> dict:
     elif posts:
         outcome, codes = "published", sorted({entry["held"] for entry in audit})
     else:
-        outcome, codes = "held", sorted({entry["held"] for entry in audit}) or ["NO_CANDIDATES"]
+        # A later admission block records its reason on the review, not in the audit;
+        # keep that reason instead of the retired selector's NO_CANDIDATES label.
+        recorded = review.get("reason_code")
+        outcome, codes = "held", sorted({entry["held"] for entry in audit}) or (
+            [recorded] if isinstance(recorded, str) and recorded else ["NO_CANDIDATES"])
     extra = []
     if review.get("always_publish_fallback"):
         extra.append("ALWAYS_PUBLISH_FALLBACK")

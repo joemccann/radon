@@ -36,6 +36,19 @@ numeric firewall (below).
 
 ## Admission: portfolio/watchlist equity research only
 
+**Research holds removed (Joe McCann, 2026-12-15).** Nothing is written as held any
+more. An unknown publisher, an unresolved or mixed equity subject, and missing,
+stale or partial book data now publish, including at the final-copy and
+publication checks. A resolved issuer that is not in the current book is still
+dropped, and so are duplicates. An item with no source text is dropped
+(SOURCE_MATERIAL_MISSING), because there is nothing to ground copy on; a crash
+heal whose published post is no longer visible is dropped
+(EXISTING_POST_NOT_VISIBLE). At the start of each scrape, before the 24h expiry sweep, each cycle reopens up to 500 articles that are
+still held (marketdesk_store.requeue_held), and they go through admission again,
+so they publish or drop. A hold that already expired is not reopened. The 24h
+expiry sweep stays for any held outcome row left over. The older hold wording
+below describes the policy before this change.
+
 The operator clarified the standing restriction on 2026-10-28: company-focused
 equity research is eligible only when every primary subject is in the current
 portfolio or watchlist. The earlier interpretation that broad MarketDesk

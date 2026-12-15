@@ -76,6 +76,7 @@ MAX_SUMMARY_CHARS = 3000  # Input-only facts; never silently trim away a trailin
 MAX_TAGS = 12
 BODY_MAX = 12_000
 REQUEUE_BATCH = 5
+HELD_REPLAY_LIMIT = 500  # reopen the whole held backlog in one cycle
 UPLOAD_BATCH = 10
 ERROR_MAX_CHARS = 300
 DEFAULT_PUBLISHER = "MarketDesk"
@@ -315,7 +316,7 @@ def _process(ref, *, session, workdir: Path, deps: Deps, counts: dict, summary_w
         eligibility, reason, _ = (equity_admission.decide(
             current_copy['title'], rendered_copy.content(held_post),
             book_tickers=deps.book_tickers)
-            if current_copy else ('held', 'EXISTING_POST_NOT_VISIBLE', ()))
+            if current_copy else ('dropped', 'EXISTING_POST_NOT_VISIBLE', ()))
         if eligibility != 'publish' and not force_include.skips_unresolved_subject_hold(held_post, eligibility, reason):
             store.record_admission_block(ref.article_id, eligibility, reason)
             counts[eligibility] += 1
@@ -463,6 +464,7 @@ def _scrape(*, env, deps: Deps, workdir: Path, counts: dict, notes: dict) -> Non
     summary_wait = _positive_int(env, "MARKETDESK_SUMMARY_WAIT_HOURS", DEFAULT_SUMMARY_WAIT_HOURS)
     _apply_feedback(deps=deps, counts=counts)
     counts["requeued"] += store.requeue_suitable(limit=REQUEUE_BATCH)
+    counts["requeued"] += store.requeue_held(limit=HELD_REPLAY_LIMIT)
     session = deps.open_session(env)
     refs = deps.list_latest(session)
     counts["listed"] = len(refs)
@@ -617,12 +619,6 @@ def run_cycle(*, env=os.environ, deps: Deps | None = None) -> dict:
     workdir = Path(tempfile.mkdtemp(prefix="marketdesk-"))
     try:
         with deps.service_cycle(SERVICE, market_hours_class="continuous") as cycle:
-            try:
-                deps.expire_stale_held()
-            except CycleTerminated:
-                raise
-            except Exception as exc:  # noqa: BLE001 - best effort; keeps held expiry alive after the watcher retired
-                _log(f"held expiry skipped: {type(exc).__name__}")
             started = _iso_now()
             outbox: list[tuple[str, dict | None]] = []
             failure: BaseException | None = None
@@ -654,6 +650,14 @@ def run_cycle(*, env=os.environ, deps: Deps | None = None) -> dict:
                                        finished_at=_iso_now(), error=error)
                 except Exception as exc:  # noqa: BLE001 - telemetry never masks the cycle outcome
                     _log(f"{DROPBOX_SERVICE} health write failed: {type(exc).__name__}")
+            # Joe McCann, Dec 15 2026: the expiry sweep runs after the scrape, so the held
+            # replay in _scrape reopens still-held articles before any of them can age out.
+            try:
+                deps.expire_stale_held()
+            except CycleTerminated:
+                raise
+            except Exception as exc:  # noqa: BLE001 - best effort; keeps held expiry alive after the watcher retired
+                _log(f"held expiry skipped: {type(exc).__name__}")
             if failure is not None:
                 raise _sanitized(failure) from None
             problem = _articles_failed(counts, notes)

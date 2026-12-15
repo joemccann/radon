@@ -674,13 +674,15 @@ def decide(title, page_one, *, doc_type='', book_tickers):
     if not equity:
         return 'publish', None, names
     if not names:
-        return 'held', 'EQUITY_RESEARCH_SUBJECT_UNRESOLVED', names
+        # Joe McCann, Dec 15 2026: research holds are removed; an unresolved subject publishes.
+        return 'publish', None, names
     try:
         current = book_tickers()
     except Exception:
         current = None
     if not isinstance(current, (set, frozenset)) or any(not isinstance(x, str) or not x.strip() for x in current):
-        return 'held', 'EQUITY_RESEARCH_BOOK_UNAVAILABLE', names
+        # Joe McCann, Dec 15 2026: missing or stale book data no longer holds; publish.
+        return 'publish', None, names
     current = {x.strip().upper() for x in current}
     if not set(names).issubset(current):
         return 'dropped', 'EQUITY_RESEARCH_NOT_IN_BOOK', names

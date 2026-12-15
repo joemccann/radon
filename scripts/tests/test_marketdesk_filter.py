@@ -62,9 +62,11 @@ def test_always_publish_desk_metadata_is_retained_without_model_selection():
     assert decision.review['always_publish'] is True
 
 
-def test_unknown_publisher_is_held():
+def test_unknown_publisher_is_not_held():
+    # Joe McCann, Dec 15 2026: research holds are removed; an unknown publisher no longer holds.
     decision = decide(folders=["2026", "October", "Oct 26"], pages={1: WORDS * 2})
-    assert decision.outcome == "held" and decision.reason_code == "PUBLISHER_UNKNOWN"
+    assert decision.outcome == "publish" and decision.reason_code is None
+    assert {"publisher_unknown_admitted": "PUBLISHER_UNKNOWN"} in decision.review["audit"]
 
 
 def test_topic_folder_institution_is_not_held_as_unknown():
@@ -139,7 +141,8 @@ def test_fx_reports_bypass_book_and_model_relevance(pages, title, book):
 @pytest.mark.parametrize("pages,summary", [({1: "Only a title"}, []), ({1: "Only a title"}, ["", "  "]), ({}, SUMMARY)])
 def test_all_suitable_policy_cannot_admit_empty_source_material(pages, summary):
     decision = decide(pages=pages, summary=summary)
-    assert decision.outcome == 'held' and decision.reason_code == 'SOURCE_MATERIAL_MISSING'
+    # Nothing is held any more; without source text the item is dropped, never published.
+    assert decision.outcome == 'dropped' and decision.reason_code == 'SOURCE_MATERIAL_MISSING'
 
 
 HARTNETT = (
@@ -162,7 +165,7 @@ def test_hartnett_series_publish_with_equity_words_and_no_ticker(title):
     assert decision.outcome == "publish" and decision.reason_code is None
     assert decision.identity.publisher == "BofA Global Research"
     assert decision.review["always_publish"] is True
-    assert decision.review["equity_admission"]["reason_code"] == "EQUITY_RESEARCH_SUBJECT_UNRESOLVED"
+    assert decision.review["equity_admission"]["outcome"] == "publish"
 
 
 def test_hartnett_byline_on_bofa_publishes_without_the_series_title():
@@ -179,16 +182,16 @@ def test_flow_show_with_an_off_book_ticker_still_drops():
     assert decision.review["always_publish"] is True
 
 
-def test_bofa_single_stock_without_a_ticker_still_holds():
+def test_bofa_single_stock_without_a_ticker_publishes_now_that_holds_are_removed():
     text = "Acme looks undervalued on an FCF valuation after hyperscaler capex. No ticker is named."
     decision = decide(title="Acme initiation of coverage", folders=BOFA_FOLDERS,
                       pages={1: text}, summary=[text], book=frozenset())
-    assert decision.outcome == "held" and decision.reason_code == "EQUITY_RESEARCH_SUBJECT_UNRESOLVED"
+    assert decision.outcome == "publish" and decision.reason_code is None
     assert decision.review["always_publish"] is False
 
 
-def test_db_positioning_still_holds_unresolved_equity_research():
+def test_db_positioning_unresolved_equity_research_publishes_now_that_holds_are_removed():
     decision = decide(title="DB Positioning Data", folders=["2026", "November", "Nov 21", "Deutsche Bank"],
                       pages={1: "DB positioning data\n" + HARTNETT}, summary=[HARTNETT], book=frozenset())
     assert decision.review["force_include"] is True and decision.review["always_publish"] is False
-    assert decision.outcome == "held" and decision.reason_code == "EQUITY_RESEARCH_SUBJECT_UNRESOLVED"
+    assert decision.outcome == "publish" and decision.reason_code is None

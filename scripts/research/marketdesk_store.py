@@ -246,6 +246,27 @@ def requeue_suitable(limit: int = 5) -> int:
     return len(rows)
 
 
+def requeue_held(limit: int = 500) -> int:
+    """Replay a bounded batch of articles that are still held, so they publish under the no-hold policy.
+
+    Joe McCann, Dec 15 2026: research holds are removed. Every cycle reopens up to
+    ``limit`` held ledger rows, the way retired relevance decisions are replayed, and
+    the normal admission gates decide again: publish, or drop a resolved off-book
+    issuer or a duplicate. A hold that already expired (research_outcomes dropped
+    with HELD_EXPIRED) stays as it is. Moving a row to pending removes it from this
+    set, so a replayed row is never reopened twice by this migration.
+    """
+    rows = hrana_execute(
+        "UPDATE marketdesk_articles SET status='pending', attempts=0, reason_code=NULL, last_error=NULL, updated_at=? "
+        "WHERE article_id IN (SELECT a.article_id FROM marketdesk_articles a "
+        "WHERE a.status='held' AND NOT EXISTS (SELECT 1 FROM research_outcomes o "
+        "WHERE o.work_key=? || a.article_id AND o.expired_at IS NOT NULL) "
+        "ORDER BY a.updated_at, a.article_id LIMIT ?) "
+        "AND status='held' RETURNING article_id",
+        (_now(), WORK_PREFIX, max(1, min(int(limit), 1000))))
+    return len(rows)
+
+
 def published_fingerprints() -> list[tuple]:
     """(article_id, fingerprint hex, publisher) of published articles: the MarketDesk novelty index."""
     rows = hrana_execute(
