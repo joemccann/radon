@@ -1,12 +1,14 @@
 [Unit]
-Description=Radon imbalance - trading days 16:00 Eastern
+Description=Radon imbalance - trading days 18:45 Eastern
 
 [Timer]
-# Operator cadence: the cash close on every weekday. Not a TradingView
-# finality guarantee; the next day's run upserts any revised bar.
-# Clear of record-high-breadth (18:15/20:15 ET), so no concurrent TV OAuth.
+# After the 18:00 ET session cutoff in fetch_imbalance.normalize_source, so the
+# run publishes that day's session. A 16:00 run dropped today's bar and left the
+# tab one session behind every evening. Not a TradingView finality guarantee;
+# the next day's run upserts any revised bar.
+# Between record-high-breadth (18:15/20:15 ET), so no concurrent TV OAuth.
 # Watchdog ages this row on trading days only (TRADING_DAY_AGE_SERVICES).
-OnCalendar=Mon..Fri *-*-* 16:00:00 America/New_York
+OnCalendar=Mon..Fri *-*-* 18:45:00 America/New_York
 Persistent=true
 RandomizedDelaySec=60
 

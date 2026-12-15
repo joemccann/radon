@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import json
+import re
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
@@ -263,11 +264,25 @@ def test_daily_unit_and_manifest_registration():
     timer = (root / "cloud/services/radon-imbalance.timer").read_text()
     assert "TimeoutStartSec=240" in service
     assert scan.COLLECTION_TIMEOUT < 240
-    assert "OnCalendar=Mon..Fri *-*-* 16:00:00 America/New_York" in timer
+    assert "OnCalendar=Mon..Fri *-*-* 18:45:00 America/New_York" in timer
     for path in ("cloud/config/auto-sync-units.txt", "cloud/config/installed-units.sha256", "cloud/scripts/setup-vps.sh"):
         text = (root / path).read_text()
         assert "radon-imbalance.service" in text
         assert "radon-imbalance.timer" in text
+
+
+def test_scheduled_run_captures_that_days_session():
+    """The timer fires after the session cutoff, so its run publishes today.
+
+    A 16:00 ET run dropped today's bar (cutoff 18:00 ET) and the tab sat one
+    session behind every evening (2026-12-14: as of 12-11, awaiting 12-14).
+    """
+    timer = (Path(__file__).parents[2] / "cloud/services/radon-imbalance.timer").read_text()
+    hour, minute = map(int, re.search(r"OnCalendar=Mon..Fri \*-\*-\* (\d\d):(\d\d):00 America/New_York", timer).groups())
+    run_at = datetime(2026, 12, 14, hour, minute, tzinfo=scan.NY)
+    payload = scan.build_output(sources(("2026-12-11", "2026-12-14")), now=run_at)
+    assert payload["data_date"] == "2026-12-14"
+    assert not payload["degraded"]
 
 
 def test_run_heartbeats_unchanged_and_errors_on_stale_snapshot(monkeypatch):
