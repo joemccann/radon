@@ -1568,9 +1568,10 @@ def test_currently_held_articles_replay_and_publish_once_holds_are_removed(world
     assert run(world)['requeued'] == 0 and len(world.published) == 2
 
 
-def test_expired_holds_are_not_replayed(world, db):
-    old = make_ref('HeldOld001', title='Routine recap', hours_ago=40)
+def test_holds_expired_before_the_cutoff_are_not_replayed(world, db):
+    old = make_ref('HeldOld001', title='Routine recap', hours_ago=80)
     _seed_held(db, old, 'EQUITY_RESEARCH_SUBJECT_UNRESOLVED', expired=True)
+    db.execute("UPDATE research_outcomes SET expired_at='2026-12-13T21:59:59+00:00'")
     world.refs = []
     counts = run(world)
     assert counts['requeued'] == 0 and counts['published'] == 0
@@ -1602,6 +1603,90 @@ def test_hold_past_24h_but_not_yet_expired_is_replayed_before_the_expiry_sweep(w
     assert counts['requeued'] == 1 and counts['published'] == 1
     assert ledger(db, 'HeldDue001')['status'] == 'published'
     assert outcome_row(db, 'HeldDue001')['outcome'] == 'published'
+
+
+def _expire_outcome(db, article_id, expired_at):
+    db.execute("UPDATE research_outcomes SET outcome='dropped', expired_at=?, "
+               "reason_codes=json_insert(reason_codes, '$[#]', 'HELD_EXPIRED') WHERE work_key=?",
+               (expired_at, 'marketdesk:' + article_id))
+
+
+def _outcome_fields(db, article_id):
+    row = db.execute("SELECT outcome, reason_codes, expired_at FROM research_outcomes WHERE work_key=?",
+                     ('marketdesk:' + article_id,)).fetchone()
+    return row[0], json.loads(row[1]), row[2]
+
+
+@pytest.mark.parametrize('expired_at,replayed', [
+    ('2026-12-13T21:59:59+00:00', False),
+    ('2026-12-13T22:00:00+00:00', True),  # cutoff 2026-12-13T22:00:00Z is inclusive
+    ('2026-12-13T14:00:00-08:00', True),  # same instant written with an offset
+    ('2026-12-14T09:30:00Z', True),
+])
+def test_recently_expired_hold_cutoff_boundary(world, db, expired_at, replayed):
+    ref = make_ref('HeldCut001', title='Routine recap', hours_ago=50)
+    _seed_held(db, ref, 'EQUITY_RESEARCH_SUBJECT_UNRESOLVED')
+    _expire_outcome(db, 'HeldCut001', expired_at)
+    world.refs = []
+    counts = run(world)
+    if replayed:
+        assert counts['requeued'] == 1 and counts['published'] == 1
+        assert ledger(db, 'HeldCut001')['status'] == 'published'
+        outcome, codes, expired = _outcome_fields(db, 'HeldCut001')
+        assert outcome == 'published' and expired is None and 'HELD_EXPIRED' not in codes
+    else:
+        assert counts['requeued'] == 0 and counts['published'] == 0
+        assert ledger(db, 'HeldCut001')['status'] == 'held'
+        outcome, codes, expired = _outcome_fields(db, 'HeldCut001')
+        assert outcome == 'dropped' and expired == expired_at and 'HELD_EXPIRED' in codes
+
+
+def test_replaying_a_recently_expired_hold_clears_the_expired_fields(db):
+    ref = make_ref('HeldClr001', title='Routine recap', hours_ago=50)
+    _seed_held(db, ref, 'PUBLISHER_UNKNOWN')
+    _expire_outcome(db, 'HeldClr001', '2026-12-14T12:00:00+00:00')
+    before = _outcome_fields(db, 'HeldClr001')
+    assert before[2] is not None and 'HELD_EXPIRED' in before[1]
+    assert store.requeue_held() == 1
+    assert ledger(db, 'HeldClr001')['status'] == 'pending'
+    outcome, codes, expired = _outcome_fields(db, 'HeldClr001')
+    assert expired is None and 'HELD_EXPIRED' not in codes and codes == ['PUBLISHER_UNKNOWN']
+    assert store.requeue_held() == 0
+
+
+def test_stop_during_the_first_pass_does_not_expire_holds_waiting_for_replay(world, db):
+    from research import publish
+    waiting = make_ref('HeldStop01', title='Routine recap', hours_ago=30)
+    _seed_held(db, waiting, 'EQUITY_RESEARCH_SUBJECT_UNRESOLVED')
+    db.execute("UPDATE research_outcomes SET held_at='2026-12-01T00:00:00+00:00', updated_at='2026-12-01T00:00:00+00:00'")
+    recent = make_ref('HeldStop02', title='Routine recap', hours_ago=50)
+    _seed_held(db, recent, 'PUBLISHER_UNKNOWN')
+    _expire_outcome(db, 'HeldStop02', '2026-12-14T12:00:00+00:00')
+    world.refs = []
+    deps = build_deps(world)
+    deps.expire_stale_held = publish.expire_stale_held
+
+    def stopped(*args, **kwargs):
+        raise job.CycleTerminated('terminated by SIGTERM')
+    deps.writer_from_env = stopped  # stopped in the first Dropbox outbox drain, before the scrape
+    with pytest.raises(job.CycleTerminated):
+        job.run_cycle(env=dict(ENV), deps=deps)
+    assert ledger(db, 'HeldStop01')['status'] == 'held'
+    assert _outcome_fields(db, 'HeldStop01')[0] == 'held' and _outcome_fields(db, 'HeldStop01')[2] is None
+    counts = run(world)
+    assert counts['requeued'] == 2 and counts['published'] == 2
+    assert ledger(db, 'HeldStop01')['status'] == 'published'
+    assert ledger(db, 'HeldStop02')['status'] == 'published'
+
+
+def test_replayed_hold_waiting_as_pending_is_not_expired_before_it_is_processed(db):
+    from research import publish
+    ref = make_ref('HeldPend01', title='Routine recap', hours_ago=30)
+    _seed_held(db, ref, 'EQUITY_RESEARCH_SUBJECT_UNRESOLVED')
+    db.execute("UPDATE research_outcomes SET held_at='2026-12-01T00:00:00+00:00', updated_at='2026-12-01T00:00:00+00:00'")
+    assert store.requeue_held() == 1
+    publish.expire_stale_held()
+    assert _outcome_fields(db, 'HeldPend01')[0] == 'held' and _outcome_fields(db, 'HeldPend01')[2] is None
 
 
 def test_copy_rejection_reasons_reach_the_ledger_and_research_health(world, db):

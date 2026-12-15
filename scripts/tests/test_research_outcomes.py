@@ -186,6 +186,7 @@ def _outcome_db():
     connection.execute("CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)")
     connection.executescript((root / "0079_research_outcomes.sql").read_text())
     connection.executescript((root / "0091_research_outcomes_hold_times.sql").read_text())
+    connection.execute("CREATE TABLE marketdesk_articles (article_id TEXT PRIMARY KEY, status TEXT NOT NULL)")  # expiry skips MarketDesk rows still held or pending
     return connection
 
 

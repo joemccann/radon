@@ -133,19 +133,19 @@ def test_macro_wrapper_cannot_hide_explicit_company_rating_section():
     assert result.outcome=='publish'
 
 
-@pytest.mark.parametrize('title,body', [
- ('Memory shortage through 2030','Hynix memory outlook. Seagate revenue beat; EPS guidance is $9.20. The FOMC meets today.'),
- ('INFICON margins','INFICON EBIT margin is 23.5%; inflation limits expansion.'),
- ('GS flags $RCL bookings and $KO valuation','RCL EPS target is $20; KO trades at 27x.'),
- ('$HLT falls as $RCL rises','Revenue and EPS guidance missed consensus. Flow-driven volatility.'),
- ('Audi factory investment','Audi pretax returns exceed 30%; annual revenues rise. US FX volatility fell.'),
- ('GBX earns $0.39 vs consensus','Greenbrier adjusted EPS was $0.39; Goldman stays Sell despite a better cycle.'),
- ('Oil E&P FCF yield estimates','DVN estimated yield is 14.1%, PR 14.1%, OXY 12%; equity valuations use $73 oil.'),
- ('Nexchip net income estimates cut','Net income forecasts fell 15%; its target implies 64.5% upside. Demand volatility remains.'),
- ('Brazil equity valuation','Fiscal concerns remain; the desk favors buying Vale near $12.'),
+@pytest.mark.parametrize('title,body,expected', [
+ ('Memory shortage through 2030', 'Hynix memory outlook. Seagate revenue beat; EPS guidance is $9.20. The FOMC meets today.', 'publish'),
+ ('INFICON margins', 'INFICON EBIT margin is 23.5%; inflation limits expansion.', 'publish'),
+ ('GS flags $RCL bookings and $KO valuation', 'RCL EPS target is $20; KO trades at 27x.', 'publish'),
+ ('$HLT falls as $RCL rises', 'Revenue and EPS guidance missed consensus. Flow-driven volatility.', 'dropped'),
+ ('Audi factory investment', 'Audi pretax returns exceed 30%; annual revenues rise. US FX volatility fell.', 'publish'),
+ ('GBX earns $0.39 vs consensus', 'Greenbrier adjusted EPS was $0.39; Goldman stays Sell despite a better cycle.', 'publish'),
+ ('Oil E&P FCF yield estimates', 'DVN estimated yield is 14.1%, PR 14.1%, OXY 12%; equity valuations use $73 oil.', 'publish'),
+ ('Nexchip net income estimates cut', 'Net income forecasts fell 15%; its target implies 64.5% upside. Demand volatility remains.', 'publish'),
+ ('Brazil equity valuation', 'Fiscal concerns remain; the desk favors buying Vale near $12.', 'publish'),
 ])
-def test_issuer_thesis_cannot_use_late_macro_or_flow_footer(title,body):
-    assert decide(title=title,pages={1:body},book={'HOOD','MU'}).outcome in ('publish','dropped')
+def test_issuer_thesis_cannot_use_late_macro_or_flow_footer(title,body,expected):
+    assert decide(title=title,pages={1:body},book={'HOOD','MU'}).outcome == expected
 
 
 @pytest.mark.parametrize('title,body', [
@@ -166,17 +166,14 @@ def test_watched_title_with_incidental_peer_mention_stays_eligible():
     assert result.outcome=='publish'
 
 
-@pytest.mark.parametrize('title,body', [
- ('$HOOD outlook', 'Walmart has a price target of $150.'),
- ('Robinhood outlook', 'Robinhood platform flows improved. Enphase revenue guidance rose and its EPS target is $2.'),
- ('Arbor trims Robinhood and Acme targets, keeps Buy ratings',
-  "Arbor Research reduced price targets for Robinhood, Acme Energy and Boreal Water while maintaining Buy ratings in its January 12, 2030 weekly recap. The targets changed while the stock recommendations remained positive.\n\n"
-  "Cinder Data received a higher target and retained Neutral; Arbor cited housing-related demand risk. Delta Labs received a target increase and stayed Buy.\n\n"
-  "In another region, Elm Shipping moved from Neutral to Buy. Fern Gaming received a higher target while its Sell rating was maintained."),
- ('Company research update', 'Robinhood Markets Inc. (HOOD) Rating: BUY\n\nTransUnion (TRU) has a price target of $150.'),
+@pytest.mark.parametrize('title,body,expected', [
+ ('$HOOD outlook', 'Walmart has a price target of $150.', 'publish'),
+ ('Robinhood outlook', 'Robinhood platform flows improved. Enphase revenue guidance rose and its EPS target is $2.', 'publish'),
+ ('Arbor trims Robinhood and Acme targets, keeps Buy ratings', 'Arbor Research reduced price targets for Robinhood, Acme Energy and Boreal Water while maintaining Buy ratings in its January 12, 2030 weekly recap. The targets changed while the stock recommendations remained positive.\n\nCinder Data received a higher target and retained Neutral; Arbor cited housing-related demand risk. Delta Labs received a target increase and stayed Buy.\n\nIn another region, Elm Shipping moved from Neutral to Buy. Fern Gaming received a higher target while its Sell rating was maintained.', 'publish'),
+ ('Company research update', 'Robinhood Markets Inc. (HOOD) Rating: BUY\n\nTransUnion (TRU) has a price target of $150.', 'dropped'),
 ])
-def test_partial_primary_resolution_cannot_skip_other_issuer_claims(title,body):
-    assert decide(title=title,pages={1:body},book={'HOOD','MU'}).outcome in ('publish','dropped')
+def test_partial_primary_resolution_cannot_skip_other_issuer_claims(title,body,expected):
+    assert decide(title=title,pages={1:body},book={'HOOD','MU'}).outcome == expected
 
 
 def test_source_desk_wrapper_cannot_admit_company_cash_flow_thesis():
@@ -307,19 +304,19 @@ def test_primary_non_equity_scope_can_include_company_or_market_measurements(tit
     assert decide(title=title, pages={1:body}, book={'HOOD','MU'}).outcome == 'publish'
 
 
-@pytest.mark.parametrize('title,body', [
-    ('US macro and semiconductor flows', 'Acme raised FY2027 revenue guidance and expects margins to expand.'),
-    ('Cross-asset market update', 'Acme (ACME) keeps its Buy rating with a $150 price target.'),
-    ('Acme data center expansion', 'Acme revenue rose 10% on data center demand.'),
-    ('US macro outlook', 'Acme Inc. quarterly earnings showed revenue rose 10% and EBITDA rose 12%.'),
-    ('Macro update', 'Acme revenue rose 10% and margins reached 20%.'),
-    ('Macro update', 'Contoso earnings increased 10%; sales reached $2bn. GDP growth is 3%.'),
-    ('Arbor consumer-company digest', 'Acme Drinks Q2 revenue grew 7.1%; Boreal Brewing beat volume estimates and retained its FY2032 guidance.'),
-    ('Global shipbuilding update', 'Hengli won 35% of global new ship orders and expects orderbook cover to fall after its capacity additions.'),
-    ('Crude up 2% as industrials earnings split', '$GPI missed on EPS at $9.36 vs $9.50; $AOS is exiting its China business. Brent is up 2%.'),
+@pytest.mark.parametrize('title,body,expected', [
+ ('US macro and semiconductor flows', 'Acme raised FY2027 revenue guidance and expects margins to expand.', 'publish'),
+ ('Cross-asset market update', 'Acme (ACME) keeps its Buy rating with a $150 price target.', 'dropped'),
+ ('Acme data center expansion', 'Acme revenue rose 10% on data center demand.', 'publish'),
+ ('US macro outlook', 'Acme Inc. quarterly earnings showed revenue rose 10% and EBITDA rose 12%.', 'publish'),
+ ('Macro update', 'Acme revenue rose 10% and margins reached 20%.', 'publish'),
+ ('Macro update', 'Contoso earnings increased 10%; sales reached $2bn. GDP growth is 3%.', 'publish'),
+ ('Arbor consumer-company digest', 'Acme Drinks Q2 revenue grew 7.1%; Boreal Brewing beat volume estimates and retained its FY2032 guidance.', 'publish'),
+ ('Global shipbuilding update', 'Hengli won 35% of global new ship orders and expects orderbook cover to fall after its capacity additions.', 'publish'),
+ ('Crude up 2% as industrials earnings split', '$GPI missed on EPS at $9.36 vs $9.50; $AOS is exiting its China business. Brent is up 2%.', 'publish'),
 ])
-def test_market_context_does_not_exempt_company_guidance_or_stock_thesis(title, body):
-    assert decide(title=title, pages={1:body}, book={'HOOD','MU'}).outcome in ('publish', 'dropped')
+def test_market_context_does_not_exempt_company_guidance_or_stock_thesis(title, body, expected):
+    assert decide(title=title, pages={1:body}, book={'HOOD','MU'}).outcome == expected
 
 
 @pytest.mark.parametrize('issuer', [
