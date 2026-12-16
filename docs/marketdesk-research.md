@@ -87,13 +87,35 @@ issuer-research sections cannot be admitted under a broad desk-note title.
    still drops. Deutsche Bank positioning stays on this gate.
 4. Novelty drops `DUPLICATE_OF_PUBLISHED`, retaining the existing cross-publisher
    always-publish desk exception. This exception does not override eligibility.
-5. The source summary and images proceed to grounded copy generation without
+   Duplicate detection stays on `research.novelty` fingerprints; a content score
+   cannot see duplicates.
+5. When `GEMINI_API_KEY` is set and `RADON_GEMINI_DECISIONS` is not `off`,
+   `research.gemini_decisions` asks Gemini Decision 2 (`gemini-decision-2`) for
+   publisher, whether the publisher is identifiable, whether the note is about
+   a named company, scope, a logged `publish_worthy` score, and (only if the
+   title or excerpt looks like single-company research) a subject ticker.
+   Cheap skips (empty source, duplicates, non-PDF bytes) never call the API.
+   Results cache by `pdf_sha256` or the article `content_hash` in
+   `$RADON_RESEARCH_DIR/gemini_decisions.json`. Input is the first two PDF
+   pages when bytes exist (trial mean 12,145 tokens / 6.7 pages for a full
+   file, so two pages about 3,626 tokens, about 70 percent cheaper, about
+   $0.00036/doc at $0.10 per 1M input tokens); otherwise extracted title plus
+   excerpt plus pages 1-2. A confident publisher overlays `research.identify`.
+   A not-named-company macro/strategy answer skips the equity regex. An
+   off-book subject ticker still drops as `EQUITY_RESEARCH_NOT_IN_BOOK`.
+   `publish_worthy` is logged only. Missing key, kill switch, daily USD cap
+   (default $1, `RADON_GEMINI_DECISIONS_DAILY_USD`, 0 is unlimited), or 429/5xx
+   after three retries fall back to identify plus equity_admission. Cycle JSON
+   prints `gemini_calls`, `gemini_cached`, `gemini_skipped`,
+   `gemini_input_tokens`, `gemini_cost_usd`; `research_outcomes.context_json`
+   mirrors the same blob. The model ladder is unchanged.
+6. The source summary and images proceed to grounded copy generation without
    a generic model relevance SELECT. The final generated title, body and rendered figure captions are checked for
    equity eligibility again, with the same always-publish unresolved-subject exception,
    then pass the existing numerical/ticker/source
    validation and exact-copy Humanizer certification. Source bullet lists are
    input facts and are never appended to the article.
-6. The shared `research.publish` boundary checks the exact certified final copy
+7. The shared `research.publish` boundary checks the exact certified final copy
    against the current canonical book immediately before its database write.
    The always-publish unresolved-subject exception applies at this write too. A
    saved certificate or queued payload cannot retain eligibility after an issuer

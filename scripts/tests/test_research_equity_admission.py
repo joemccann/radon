@@ -49,7 +49,7 @@ def test_broad_research_preserved_without_book_io(title):
         raise AssertionError('broad strategy must not need book')
     result = marketdesk_filter.decide(article_id='a', title=title, folders=['2026','October','Oct 26','Goldman Sachs'],
         folder_date='2026-10-26',pages={1:title+'\n'+WORDS},created=None,summary=[WORDS],root='/none',
-        book_tickers=forbidden,index={})
+        book_tickers=forbidden,index={}, env={"RADON_GEMINI_DECISIONS": "off"})
     assert result.outcome == 'publish'
 
 

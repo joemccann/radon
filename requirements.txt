@@ -106,3 +106,5 @@ sse-starlette==3.4.5
 pdf-inspector==1.17.0
 pypdfium2==5.13.0
 Pillow==13.0.0
+# MarketDesk Decision 2 classification (scripts/research/gemini_decisions.py).
+google-genai==3.10.0

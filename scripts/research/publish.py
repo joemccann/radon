@@ -353,6 +353,12 @@ def outcome_row(work: dict, review: dict) -> dict:
         context["date_flag"] = identity["date_flag"]
     if review.get("always_publish"):
         context["alwaysPublish"] = True
+    gemini = review.get("gemini")
+    if isinstance(gemini, dict) and gemini:
+        context["gemini"] = {k: gemini[k] for k in
+                             ("model", "sha256", "cached", "calls", "input_tokens", "cost_usd", "input",
+                              "publisher", "scope", "about_named_company", "publish_worthy",
+                              "subject_ticker", "skipped", "error") if k in gemini}
     return {"context_json": json.dumps(context), "work_key": work["key"], "file_id": metadata.get("id") or "", "file_name": metadata.get("name") or "",
             "publisher": identity.get("publisher") or "unknown", "series": identity.get("series") or "",
             "doc_type": identity.get("doc_type") or "", "folder_date": work.get("folder_date") or "",

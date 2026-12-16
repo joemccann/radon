@@ -90,6 +90,9 @@ EXEMPT: dict[str, str] = {
     "DROPBOX_WRITE_ACCOUNT_ID": "optional write-scoped Dropbox app; unset skips uploads and records marketdesk-dropbox paused",
     "DROPBOX_WRITE_ROOT_NAMESPACE_ID": "optional namespace pin; unset skips the namespace check",
     "DROPBOX_WRITE_ROOT": "optional; unset uploads under /Radon/MarketDesk",
+    "GEMINI_API_KEY": "optional MarketDesk Decision 2 key; unset keeps identify/equity_admission heuristics",
+    "RADON_GEMINI_DECISIONS": "optional kill switch; unset is on when GEMINI_API_KEY is set, off disables the overlay",
+    "RADON_GEMINI_DECISIONS_DAILY_USD": "optional daily spend cap; unset is 1.0 USD, 0 disables the cap",
 }
 
 

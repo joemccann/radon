@@ -895,7 +895,7 @@ render_env_file() {
     # login, and the WRITE-scoped Dropbox app only: never the read-only
     # research reader (DROPBOX_APP_KEY...), B2, IB or Clerk secrets.
     if [[ "$unit" == "radon-marketdesk.service" ]]; then
-      grep -E '^(#|$|(CLAUDE_CODE_OAUTH_TOKEN|CLAUDE_CODE_OAUTH_TOKEN_FILE|CLAUDE_CONFIG_DIR|CODEX_HOME|GROK_AUTH_FILE|GROK_MODEL|XAI_MODEL|ANTIGRAVITY_CLI|ANTIGRAVITY_MODEL|RADON_LADDER_[A-Z0-9_]+|RADON_NVIDIA_LADDER_MAX_WAIT_S|RADON_NVIDIA_RPM|RADON_NVIDIA_TRIP_AFTER_429S|RADON_NVIDIA_TRIP_SECS|RADON_NVIDIA_AUTH_BLOCK_SECS|RADON_RESEARCH_MODEL|RADON_RESEARCH_PARSE_[A-Z0-9_]+|CLAIRIC_[A-Z0-9_]+|NVIDIA_API_KEY|NVIDIA_TEXT_MODEL|NVIDIA_VISION_MODEL|NVIDIA_MODEL|CEREBRAS_API_KEY|TURSO_DB_URL|TURSO_AUTH_TOKEN|THEMARKETEAR_EMAIL|THEMARKETEAR_PASSWORD|MARKETDESK_[A-Z0-9_]+|DROPBOX_WRITE_[A-Z0-9_]+)=)' \
+      grep -E '^(#|$|(CLAUDE_CODE_OAUTH_TOKEN|CLAUDE_CODE_OAUTH_TOKEN_FILE|CLAUDE_CONFIG_DIR|CODEX_HOME|GROK_AUTH_FILE|GROK_MODEL|XAI_MODEL|ANTIGRAVITY_CLI|ANTIGRAVITY_MODEL|RADON_LADDER_[A-Z0-9_]+|RADON_NVIDIA_LADDER_MAX_WAIT_S|RADON_NVIDIA_RPM|RADON_NVIDIA_TRIP_AFTER_429S|RADON_NVIDIA_TRIP_SECS|RADON_NVIDIA_AUTH_BLOCK_SECS|RADON_RESEARCH_MODEL|RADON_RESEARCH_PARSE_[A-Z0-9_]+|CLAIRIC_[A-Z0-9_]+|NVIDIA_API_KEY|NVIDIA_TEXT_MODEL|NVIDIA_VISION_MODEL|NVIDIA_MODEL|CEREBRAS_API_KEY|GEMINI_API_KEY|RADON_GEMINI_DECISIONS|RADON_GEMINI_DECISIONS_DAILY_USD|TURSO_DB_URL|TURSO_AUTH_TOKEN|THEMARKETEAR_EMAIL|THEMARKETEAR_PASSWORD|MARKETDESK_[A-Z0-9_]+|DROPBOX_WRITE_[A-Z0-9_]+)=)' \
         "$temporary" > "${temporary}.filtered"
       status=$?
       [[ "$status" -le 1 ]] || exit 71
@@ -921,9 +921,16 @@ render_env_file() {
     else
       # Provider credentials and direct-provider configuration terminate here.
       # Application/source/broker credentials keep their established scope.
+      kept_gemini=""
+      if [[ "$unit" == "radon-marketdesk.service" ]]; then
+        kept_gemini=$(grep -E '^GEMINI_API_KEY=' "$temporary" || :)
+      fi
       sed -E '/^(ANTHROPIC_[A-Z0-9_]+|CLAUDE_[A-Z0-9_]+|CODEX_[A-Z0-9_]+|GROK_[A-Z0-9_]+|XAI_[A-Z0-9_]+|OPENAI_[A-Z0-9_]+|ANTIGRAVITY_[A-Z0-9_]+|GOOGLE_APPLICATION_CREDENTIALS|GOOGLE_API_KEY|GEMINI_API_KEY|NVIDIA_[A-Z0-9_]+|CEREBRAS_[A-Z0-9_]+|CURSOR_API_KEY|CLOUDFLARE_ACCOUNT_ID|CLOUDFLARE_API_TOKEN|TURSO_SUBSCRIPTION_KEEPER_AUTH_TOKEN)=/d' \
-        "$temporary" > "${temporary}.filtered" || exit 71
+        "$temporary" > "${temporary}.filtered" || exit 71  # pragma: allowlist secret
       mv "${temporary}.filtered" "$temporary" || exit 71
+      if [[ -n "$kept_gemini" ]]; then
+        printf '%s\n' "$kept_gemini" >> "$temporary"
+      fi
     fi
   ) || { rm -f "$temporary" "${temporary}.filtered"; return 71; }
   mv "$temporary" "$out" || { rm -f "$temporary"; return 71; }

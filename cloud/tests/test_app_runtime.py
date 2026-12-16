@@ -2796,6 +2796,9 @@ def test_marketdesk_env_file_carries_only_its_allowlisted_keys(tmp_path: Path) -
         "OPENAI_API_KEY=k-oai\n"
         "NVIDIA_API_KEY=k-nv\n"
         "CEREBRAS_API_KEY=k2\n"
+        "GEMINI_API_KEY=k-gem\n"
+        "RADON_GEMINI_DECISIONS=on\n"
+        "RADON_GEMINI_DECISIONS_DAILY_USD=1\n"
         "THEMARKETEAR_EMAIL=e@example.com\n"
         "THEMARKETEAR_PASSWORD='pw'\n"
         "MARKETDESK_FIREBASE_REFRESH_TOKEN=rt\n"
@@ -2844,6 +2847,9 @@ def test_marketdesk_env_file_carries_only_its_allowlisted_keys(tmp_path: Path) -
         "MARKETDESK_LOOKBACK_HOURS",
         "MARKETDESK_SUMMARY_WAIT_HOURS",
         "MARKETDESK_ASSET_HOSTS",
+        "GEMINI_API_KEY",
+        "RADON_GEMINI_DECISIONS",
+        "RADON_GEMINI_DECISIONS_DAILY_USD",
         "DROPBOX_WRITE_APP_KEY",
         "DROPBOX_WRITE_REFRESH_TOKEN",
         "DROPBOX_WRITE_ACCOUNT_ID",

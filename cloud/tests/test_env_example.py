@@ -146,6 +146,9 @@ class TestMarketDeskResearchVariables:
         "DROPBOX_WRITE_ACCOUNT_ID",
         "DROPBOX_WRITE_ROOT_NAMESPACE_ID",
         "DROPBOX_WRITE_ROOT",
+        "GEMINI_API_KEY",
+        "RADON_GEMINI_DECISIONS",
+        "RADON_GEMINI_DECISIONS_DAILY_USD",
     ]
 
     def test_documents_the_optional_marketdesk_variables(self, root):
