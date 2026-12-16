@@ -89,6 +89,76 @@ interface CriHistoryChartProps<T extends { date: string }> {
 
 const MARGIN = { top: 20, right: 56, bottom: 44, left: 48 };
 const HEIGHT = 440;
+
+/** Picture key for the d3 effect. Parents hand a new `series` array on every
+ * price tick; object identity is not a data change. */
+function chartDrawKey<T extends { date: string }>(input: {
+  chartData: T[];
+  width: number;
+  series: ReadonlyArray<ChartSeries<T> | undefined>;
+  xAxis: "time" | "session";
+  sharedAxis: boolean;
+  maxGapMs?: number;
+  xTickMinSpacing?: number;
+  xTickFormat?: (date: Date) => string;
+  referenceLevels?: ReferenceLevel[];
+  referenceBands?: ReferenceBand[];
+  live: boolean;
+}): string {
+  const chunks: string[] = [
+    String(input.width),
+    input.xAxis,
+    input.sharedAxis ? "1" : "0",
+    String(input.maxGapMs ?? ""),
+    String(input.xTickMinSpacing ?? ""),
+    input.live ? "1" : "0",
+    String(input.chartData.length),
+  ];
+  for (const item of input.series) {
+    if (!item) {
+      chunks.push("-");
+      continue;
+    }
+    let sample = "";
+    let axisSample = "";
+    for (const row of input.chartData) {
+      const value = row[item.key] as unknown;
+      if (typeof value === "number" && Number.isFinite(value)) {
+        sample = item.format ? item.format(value) : "";
+        axisSample = item.axisFormat ? item.axisFormat(value) : "";
+        break;
+      }
+    }
+    chunks.push(
+      String(item.key),
+      item.label,
+      item.color,
+      item.axis,
+      item.scaleType ?? "",
+      item.renderAs ?? "",
+      item.pointMarkers ?? "",
+      item.yDomain ? `${item.yDomain[0]},${item.yDomain[1]}` : "",
+      sample,
+      axisSample,
+    );
+  }
+  for (const row of input.chartData) {
+    chunks.push(row.date);
+    if (input.xTickFormat) chunks.push(input.xTickFormat(new Date(row.date)));
+    for (const item of input.series) {
+      if (!item) continue;
+      const value = row[item.key] as unknown;
+      chunks.push(typeof value === "number" && Number.isFinite(value) ? String(value) : "");
+    }
+  }
+  for (const level of input.referenceLevels ?? []) {
+    chunks.push(String(level.value), level.label, level.color ?? "");
+  }
+  for (const band of input.referenceBands ?? []) {
+    chunks.push(String(band.from), String(band.to), band.label, band.color ?? "", band.axis);
+  }
+  return chunks.join("\u001f");
+}
 const CHART_GRID = "var(--chart-grid, var(--border-dim))";
 const CHART_AXIS = "var(--chart-axis, var(--border-dim))";
 const CHART_AXIS_MUTED = "var(--chart-axis-muted, var(--text-secondary))";
@@ -113,6 +183,7 @@ export default function CriHistoryChart<T extends { date: string }>({
 }: CriHistoryChartProps<T>) {
   const svgRef = useRef<SVGSVGElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const drawnKeyRef = useRef("");
   const [tooltip, setTooltip] = useState<TooltipState<T>>({
     visible: false,
     x: 0,
@@ -152,10 +223,29 @@ export default function CriHistoryChart<T extends { date: string }>({
   const [leftSeries, rightSeries] = series;
 
   useEffect(() => {
-    const svg = d3.select(svgRef.current);
+    const host = svgRef.current;
+    if (!host) return;
+    const drawKey = chartDrawKey({
+      chartData,
+      width,
+      series,
+      xAxis,
+      sharedAxis,
+      maxGapMs,
+      xTickMinSpacing,
+      xTickFormat,
+      referenceLevels,
+      referenceBands,
+      live: Boolean(liveValues && Object.keys(liveValues).length > 0),
+    });
+    if (drawKey === drawnKeyRef.current) return;
+    const svg = d3.select(host);
     svg.selectAll("*").remove();
 
-    if (!chartData || chartData.length < 2) return;
+    if (!chartData || chartData.length < 2) {
+      drawnKeyRef.current = drawKey;
+      return;
+    }
 
     const innerW = width - MARGIN.left - MARGIN.right;
     const innerH = HEIGHT - MARGIN.top - MARGIN.bottom;
@@ -509,6 +599,7 @@ export default function CriHistoryChart<T extends { date: string }>({
       .on("touchend touchcancel", function () {
         setTooltip({ visible: false, x: 0, y: 0, d: null });
       });
+    drawnKeyRef.current = drawKey;
   }, [chartData, width, series, leftSeries, rightSeries, liveValues, xTickFormat, xTickMinSpacing, sharedAxis, referenceLevels, referenceBands, maxGapMs, xAxis]);
 
   const showEmpty = !chartData || chartData.length < 2;
