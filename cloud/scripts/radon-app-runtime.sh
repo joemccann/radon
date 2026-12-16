@@ -1023,6 +1023,14 @@ finally:
     if parent_fd is not None:
         os.close(parent_fd)
 PY_PRIVATE_DIR
+  # Pinning the ancestors while this function works does not pin the NAME it
+  # just prepared: every one of these leaves sits in a radon-owned parent, and
+  # the engine resolves the bind source by name hundreds of lines later. The
+  # private-state directories (secret store, 2FA lease, ai-cycle, subscription
+  # vault and tokens, the gateway and control sockets) are the ones worth
+  # redirecting, so record each one for recheck_bind_sources like every other
+  # bind source.
+  require_bind_source "$ids" "$dir"
 }
 
 # Container bind sources under radon-owned parents. The engine follows links
@@ -1087,8 +1095,18 @@ BIND_SOURCES=()
 # runs, so the long tail of the start path (credential staging, env rendering,
 # the orphan reap, argument assembly) stops being usable swap window.
 require_bind_source() {
-  local ids="$1" dir="$2" identity
+  local ids="$1" dir="$2" identity index=0 entry
   identity="$(resolve_bind_source "$ids" "$dir")" || exit 78
+  # One entry per path: a directory legitimately re-prepared later in the start
+  # path (the vault is prepared by both the app and its own unit) must update
+  # the recorded identity, not leave an older one behind to refuse the start.
+  for entry in ${BIND_SOURCES[@]+"${BIND_SOURCES[@]}"}; do
+    if [[ "${entry%|*}" == "$dir" ]]; then
+      BIND_SOURCES[index]="${dir}|${identity}"
+      return 0
+    fi
+    index=$((index + 1))
+  done
   BIND_SOURCES+=("${dir}|${identity}")
 }
 
