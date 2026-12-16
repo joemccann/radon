@@ -5889,6 +5889,18 @@ The article path must not request a PDF. It persists every discovered reference 
 - **Recovery:** verify the deployed order, successful default JSON response and actual MarketDesk publication with canonical source provenance. A healthy canary alone does not clear missing-source, database or rejected-content failures. Do not reset held articles, provider throttles or the separate PDF queue.
 
 
+## gemini-decisions-client-closed
+
+**MarketDesk Gemini Decision 2 records `skipped error` / `api_error` with `gemini_input_tokens` 0 after `GEMINI_API_KEY` is present.**
+
+- **Observed:** 2026-12-16, after PR #1795 (`d4037f08`) and after the gateway key was added. Cycle JSON showed `gemini_calls` 3, `gemini_input_tokens` 0, and `research_outcomes` recorded `skipped error` / `api_error`. Before the key, the same path recorded `missing_key` / `missing_credentials`.
+- **Mechanism:** `create` called `_client(key).decisions.create(...)`. `google.genai` `Client.decisions` returns a resource that holds the API client, not the Client wrapper. The wrapper is a temporary, so `Client.__del__` runs at attribute lookup and closes the HTTP session. httpx then raises `RuntimeError: Cannot send a request, as the client has been closed.` No request leaves the host. `_wrap` maps that to `GatewayError` `api_error` 502. The caller retries that status up to 3 times.
+- **Discriminating check:** the call fails in under a second, the cause is that `RuntimeError`, and nothing is posted to the decisions URL. Holding the Client in a variable and calling `client.decisions.create` sends the request. `missing_credentials` 503 is the absent-key path. Do not print `GEMINI_API_KEY`.
+- **Remediation:** keep the Client referenced until `decisions.create` returns. Do not collapse that call back to a temporary. Timeouts, SDK retries, the cache, and the daily cap stay as they are.
+- **Recovery:** the deploy restarts the gateway. Documents already cached as failures stay skipped until `FAIL_TTL_S` (3600s). Do not clear that cache as the fix.
+- **Regression:** `scripts/tests/test_model_gateway_specialized.py::test_decisions_keeps_the_client_open_until_the_request_is_sent`.
+- **Code:** `scripts/model_gateway/_decisions_backend.py` (`create`). The owner doc is `docs/model-gateway.md`.
+
 ## model-gateway-preparation-mainpid
 
 **The gateway answers its health probe, then systemd stops it during the first gateway release.**
