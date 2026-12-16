@@ -85,7 +85,7 @@ _MONTH_INDEX['sept'] = 9
 @dataclass
 class Identity:
     publisher: str
-    publisher_source: str        # metadata | sender | title | filename | folder | page | document | gemini | none
+    publisher_source: str        # metadata | sender | title | filename | folder | page | document | none
     publisher_folder: str
     series: str
     date: str | None
