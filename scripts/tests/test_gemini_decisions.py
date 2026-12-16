@@ -247,16 +247,35 @@ def test_doc_budget_stops_retries(tmp_path):
     assert len(client.calls) == 1
 
 
-def test_sdk_http_options_bound_timeout_and_disable_retries():
-    import inspect
+def test_sdk_client_sets_timeout_and_disables_retries(monkeypatch):
+    from google import genai
     from model_gateway import _decisions_backend as backend
-    src = inspect.getsource(backend._client)
-    assert "timeout=HTTP_TIMEOUT_MS" in src
-    assert "attempts=SDK_RETRY_ATTEMPTS" in src
-    assert backend.HTTP_TIMEOUT_MS == 15_000
-    assert backend.SDK_RETRY_ATTEMPTS == 1
-    assert gd.HTTP_TIMEOUT_MS == 15_000
-    assert gd.SDK_RETRY_ATTEMPTS == 1
+    seen = {}
+
+    class Capture:
+        def __init__(self, *, api_key, http_options):
+            seen["api_key"] = api_key
+            seen["http_options"] = http_options
+
+    monkeypatch.setattr(backend, "_new_client", None)
+    monkeypatch.setattr(genai, "Client", Capture)
+    backend._client("service-grant")
+    options = seen["http_options"]
+    assert seen["api_key"] == "service-grant"
+    assert options.timeout == backend.HTTP_TIMEOUT_MS == 15_000
+    assert options.retry_options.attempts == backend.SDK_RETRY_ATTEMPTS == 1
+
+
+def test_classify_bounds_the_gateway_call_at_sixteen_seconds(tmp_path):
+    seen = []
+
+    def gateway(operation, payload, **kwargs):
+        seen.append((operation, kwargs.get("timeout_seconds")))
+        return _reply()
+
+    result = _classify(tmp_path, gateway, content_hash="t" * 64)
+    assert result.skipped is None
+    assert seen == [("decisions", 16.0)]
 
 
 def test_happy_path_maps_typed_answers_onto_identity_and_equity():

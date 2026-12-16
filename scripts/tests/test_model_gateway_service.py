@@ -152,6 +152,20 @@ def test_nvidia_wait_expiring_attempt_slice_allows_next_rung(monkeypatch):
     assert now[0] <= .1
 
 
+def test_decisions_operation_deadline_is_sixteen_seconds(monkeypatch):
+    from model_gateway import engine
+    gateway = service(monkeypatch, clock=lambda: 100.0)
+    observed = []
+
+    def create(payload):
+        observed.append(engine._ATTEMPT_STATE.get().deadline)
+        return {"answers": {}, "usage": {}}
+
+    monkeypatch.setattr("model_gateway._decisions_backend.create", create)
+    gateway.handle("decisions", {"model": "gemini-decision-2", "input": [{"type": "text", "text": "note"}], "questions": {"publisher": {"type": "choice", "instructions": "who"}}})
+    assert observed == [116.0]
+
+
 @pytest.mark.parametrize('requested,expected', [(None,270),(.1,.1),(270,270)])
 def test_native_operation_uses_one_requested_total_budget(monkeypatch, requested, expected):
     from model_gateway import engine, native
