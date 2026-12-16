@@ -246,6 +246,53 @@ def requeue_suitable(limit: int = 5) -> int:
     return len(rows)
 
 
+HELD_REPLAY_EXPIRED_SINCE = "2026-12-13T22:00:00Z"  # 2:00 PM PT Dec 13; Joe McCann, Dec 15 2026 1:59 PM PT
+
+
+def requeue_held(limit: int = 500) -> int:
+    """Replay a bounded batch of articles that are still held, so they publish under the no-hold policy.
+
+    Joe McCann, Dec 15 2026: research holds are removed. Every cycle reopens up to
+    ``limit`` held ledger rows, the way retired relevance decisions are replayed, and
+    the normal admission gates decide again: publish, or drop a resolved off-book
+    issuer or a duplicate. Expiry only updates research_outcomes, so an expired hold
+    keeps its ledger status 'held'. Joe McCann, Dec 15 2026 1:59 PM PT: also replay
+    holds that expired at or after the fixed cutoff HELD_REPLAY_EXPIRED_SINCE (a
+    one-time catch-up, not a rolling window). Holds that expired before the cutoff
+    stay as they are. Replaying clears the expired-hold fields on the outcome row so
+    no stale expired label remains. Moving a row to pending removes it from this
+    set, so a replayed row is never reopened twice by this migration.
+    """
+    eligible = (
+        "a.status='held' AND NOT EXISTS (SELECT 1 FROM research_outcomes o "
+        "WHERE o.work_key=? || a.article_id AND o.expired_at IS NOT NULL "
+        "AND datetime(replace(o.expired_at, 'Z', '')) < datetime(replace(?, 'Z', '')))"
+    )
+    picked = hrana_execute(
+        "SELECT a.article_id FROM marketdesk_articles a WHERE " + eligible
+        + " ORDER BY a.updated_at, a.article_id LIMIT ?",
+        (WORK_PREFIX, HELD_REPLAY_EXPIRED_SINCE, max(1, min(int(limit), 1000))))
+    ids = [str(r[0]) for r in picked]
+    if not ids:
+        return 0
+    marks = ",".join("?" for _ in ids)
+    rows = hrana_execute(
+        "UPDATE marketdesk_articles SET status='pending', attempts=0, reason_code=NULL, last_error=NULL, updated_at=? "
+        f"WHERE article_id IN ({marks}) AND status='held' RETURNING article_id",
+        (_now(), *ids))
+    reopened = [str(r[0]) for r in rows]
+    if reopened:
+        keys = [WORK_PREFIX + a for a in reopened]
+        kmarks = ",".join("?" for _ in keys)
+        hrana_execute(
+            "UPDATE research_outcomes SET expired_at=NULL, "
+            "reason_codes=COALESCE((SELECT json_group_array(value) FROM json_each("
+            "COALESCE(NULLIF(research_outcomes.reason_codes, ''), '[]')) WHERE value<>'HELD_EXPIRED'), '[]') "
+            f"WHERE work_key IN ({kmarks}) AND expired_at IS NOT NULL",
+            tuple(keys))
+    return len(reopened)
+
+
 def published_fingerprints() -> list[tuple]:
     """(article_id, fingerprint hex, publisher) of published articles: the MarketDesk novelty index."""
     rows = hrana_execute(

@@ -210,7 +210,7 @@ export const RECORD_HIGH_BREADTH_REFRESH: RefreshSchedule = [
 
 /** cloud/services/radon-imbalance.timer */
 export const IMBALANCE_REFRESH: RefreshSchedule = [
-  { tz: "America/New_York", weekdays: MON_FRI, hours: [16], minutes: [0] },
+  { tz: "America/New_York", weekdays: MON_FRI, hours: [18], minutes: [45] },
 ];
 
 /** cloud/services/radon-hhlev.timer */

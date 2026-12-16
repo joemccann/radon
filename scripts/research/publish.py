@@ -37,6 +37,9 @@ SET outcome = 'dropped',
     expired_at = ?
 WHERE outcome = 'held'
   AND datetime(replace(COALESCE(held_at, updated_at), 'Z', '')) < datetime(replace(?, 'Z', ''))
+  AND NOT EXISTS (SELECT 1 FROM marketdesk_articles a
+    WHERE research_outcomes.work_key = 'marketdesk:' || a.article_id
+    AND a.status IN ('held', 'pending'))
 RETURNING work_key"""
 
 _EXPIRE_SELECT_SQL = """SELECT rowid, work_key, publisher, series, file_name, context_json
@@ -45,6 +48,9 @@ WHERE rowid IN (
   SELECT rowid FROM research_outcomes WHERE outcome = 'held'
   AND rowid > ?
   AND datetime(replace(COALESCE(held_at, updated_at), 'Z', '')) < datetime(replace(?, 'Z', ''))
+  AND NOT EXISTS (SELECT 1 FROM marketdesk_articles a
+    WHERE research_outcomes.work_key = 'marketdesk:' || a.article_id
+    AND a.status IN ('held', 'pending'))
   ORDER BY rowid LIMIT ?
 )
 ORDER BY rowid"""
@@ -59,6 +65,9 @@ SET outcome = 'dropped',
 WHERE outcome = 'held'
   AND work_key IN ({keys})
   AND datetime(replace(COALESCE(held_at, updated_at), 'Z', '')) < datetime(replace(?, 'Z', ''))
+  AND NOT EXISTS (SELECT 1 FROM marketdesk_articles a
+    WHERE research_outcomes.work_key = 'marketdesk:' || a.article_id
+    AND a.status IN ('held', 'pending'))
 RETURNING work_key"""
 
 
@@ -315,7 +324,11 @@ def outcome_row(work: dict, review: dict) -> dict:
     elif posts:
         outcome, codes = "published", sorted({entry["held"] for entry in audit})
     else:
-        outcome, codes = "held", sorted({entry["held"] for entry in audit}) or ["NO_CANDIDATES"]
+        # A later admission block records its reason on the review, not in the audit;
+        # keep that reason instead of the retired selector's NO_CANDIDATES label.
+        recorded = review.get("reason_code")
+        outcome, codes = "held", sorted({entry["held"] for entry in audit}) or (
+            [recorded] if isinstance(recorded, str) and recorded else ["NO_CANDIDATES"])
     extra = []
     if review.get("always_publish_fallback"):
         extra.append("ALWAYS_PUBLISH_FALLBACK")

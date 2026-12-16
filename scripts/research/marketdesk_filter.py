@@ -92,11 +92,14 @@ def decide(*, article_id: str, title: str, folders: list[str], folder_date: str,
     review.update(force_include=forced, always_publish=always, operator_note=note or None)
     review["admission_policy"] = "current_book_issuer_research"
     if not text.strip() or not any(isinstance(item, str) and item.strip() for item in summary):
-        review["audit"].append({"held": "SOURCE_MATERIAL_MISSING"})
-        return done("held", "SOURCE_MATERIAL_MISSING")
+        # Nothing is held any more (Joe McCann, Dec 15 2026). Without source text there is
+        # nothing to ground copy on, so the item is dropped rather than published or held.
+        review["audit"].append({"dropped": "SOURCE_MATERIAL_MISSING"})
+        review.update(outcome="dropped", reason_code="SOURCE_MATERIAL_MISSING")
+        return done("dropped", "SOURCE_MATERIAL_MISSING")
     if ident.publisher == "unknown":
-        review["audit"].append({"held": "PUBLISHER_UNKNOWN"})
-        return done("held", "PUBLISHER_UNKNOWN")
+        # Joe McCann, Dec 15 2026: an unknown publisher no longer holds; continue admission.
+        review["audit"].append({"publisher_unknown_admitted": "PUBLISHER_UNKNOWN"})
 
     eligibility, reason, subjects = equity_admission.decide(
         metadata["name"], text, doc_type=ident.doc_type, book_tickers=book_tickers)

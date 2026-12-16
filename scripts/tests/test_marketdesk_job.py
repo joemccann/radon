@@ -1313,37 +1313,36 @@ def outcome_row(db, article_id):
     return dict(zip([c[0] for c in cur.description], values)) if values else None
 
 
-def test_unknown_identity_is_held_never_copied_and_independently_stored_pdf_uploads(world, db):
+def test_unknown_identity_publishes_and_independently_stored_pdf_uploads(world, db):
+    # Joe McCann, Dec 15 2026: research holds are removed; an unknown publisher publishes.
     world.refs = [make_ref("Held000001", title="Routine recap")]
     pdf_url, _ = preseed_stored_pdf(world, db, world.refs[0])
     world.folders = ["2026", "October", "Oct 26"]
     counts = run(world)
-    assert counts["held"] == 1 and counts["published"] == 0
-    assert not [c for c in world.calls if c[0] in ("write_copy", "download_images")]
-    assert world.published == []
+    assert counts["held"] == 0 and counts["published"] == 1
     saved = ledger(db, "Held000001")
-    assert saved["status"] == "held" and saved["reason_code"] == "PUBLISHER_UNKNOWN"
+    assert saved["status"] == "published" and saved["reason_code"] is None
     assert saved["dropbox_status"] == "uploaded"
     assert world.uploads[0][0] == "/Radon/MarketDesk/2026/October/Oct 26/Routine recap.pdf"
     out = outcome_row(db, "Held000001")
-    assert out["outcome"] == "held" and json.loads(out["reason_codes"]) == ["PUBLISHER_UNKNOWN"]
+    assert out["outcome"] == "published"
     assert out["pipeline"] == "marketdesk" and out["publisher"] == "unknown"
     assert out["file_id"] == "Held000001" and out["file_name"] == "Routine recap.pdf"
     context = json.loads(out["context_json"])
     assert context["sourceUrl"] == world.refs[0].url and saved["pdf_asset"] == pdf_url
     assert ("marketdesk-research", "ok", None) in world.health
-    assert run(world)["held"] == 0  # terminal: never re-reviewed from the listing
+    assert run(world)["published"] == 0  # terminal: never re-reviewed from the listing
 
 
-def test_held_article_without_stored_pdf_does_not_download_or_wait_for_one(world, db):
+def test_unknown_publisher_without_stored_pdf_publishes_and_does_not_download_one(world, db):
     world.refs = [make_ref("HeldNoPDF1", title="Routine recap")]
     world.folders = ["2026", "October", "Oct 26"]
     counts = run(world)
     saved = ledger(db, "HeldNoPDF1")
-    assert counts["held"] == 1 and counts["uploaded"] == 0
-    assert saved["status"] == "held" and saved["pdf_asset"] is None and saved["pdf_sha256"] is None
+    assert counts["held"] == 0 and counts["published"] == 1 and counts["uploaded"] == 0
+    assert saved["status"] == "published" and saved["pdf_asset"] is None and saved["pdf_sha256"] is None
     assert world.uploads == []
-    assert not [call for call in world.calls if call[0] in ("download_pdf", "pdf_pages", "write_copy")]
+    assert not [call for call in world.calls if call[0] in ("download_pdf", "pdf_pages")]
     context = json.loads(outcome_row(db, "HeldNoPDF1")["context_json"])
     assert context["sourceUrl"] == world.refs[0].url
 
@@ -1356,12 +1355,12 @@ def test_fx_report_enters_grounded_copy_without_relevance_selection(world, db):
     assert ('copy_finding', None) in world.calls
     assert ledger(db, 'Drop000001')['status'] == 'published'
 
-def test_unknown_publisher_is_held(world, db):
+def test_unknown_publisher_publishes(world, db):
     world.refs = [make_ref("Unkn000001", title="Anon note")]
     world.folders = ["2026", "October", "Oct 26"]
     counts = run(world)
-    assert counts["held"] == 1
-    assert ledger(db, "Unkn000001")["reason_code"] == "PUBLISHER_UNKNOWN"
+    assert counts["held"] == 0 and counts["published"] == 1
+    assert ledger(db, "Unkn000001")["status"] == "published"
 
 
 def test_duplicate_of_a_published_article_is_dropped(world, db):
@@ -1392,7 +1391,7 @@ def test_filtered_articles_count_against_the_per_cycle_cap(world, db):
     world.refs = [make_ref(f"Capd00000{n}", title=f"Recap {n}", hours_ago=n) for n in range(1, 5)]
     world.folders = ["2026", "October", "Oct 26"]
     counts = run(world, env={"MARKETDESK_MAX_PER_CYCLE": "2"})
-    assert counts["held"] == 2
+    assert counts["published"] == 2 and counts["held"] == 0
 
 
 def held_vote(article_id, vote_id="v1", comment="should be in the feed"):
@@ -1405,7 +1404,11 @@ def test_should_have_published_vote_requeues_with_the_operator_note(world, db):
     world.refs = [make_ref("Vote000001", title="Routine recap", hours_ago=1)]
     world.folders = ["2026", "October", "Oct 26"]
     run(world)
-    assert ledger(db, "Vote000001")["status"] == "held"
+    # Holds are removed (Joe McCann, Dec 15 2026), so seed the legacy held state this vote reopens.
+    assert ledger(db, "Vote000001")["status"] == "published"
+    db.execute("UPDATE marketdesk_articles SET status='held',reason_code='PUBLISHER_UNKNOWN' WHERE article_id='Vote000001'")
+    db.execute("DELETE FROM research_post_sources")
+    db.execute("DELETE FROM posts")
     world.refs = []
     world.feedback = [held_vote("Vote000001")]
     world.folders = ["2026", "October", "Oct 26", "Acme Research"]
@@ -1522,7 +1525,7 @@ def test_hartnett_flow_show_publishes_when_the_copy_keeps_equity_words(world, db
     assert world.published[0]["source"]["fileName"] == "The Flow Show"
 
 
-def test_bofa_single_stock_without_a_ticker_still_holds_in_the_cycle(world, db):
+def test_bofa_single_stock_without_a_ticker_publishes_in_the_cycle(world, db):
     text = "Acme looks undervalued on an FCF valuation after hyperscaler capex."
     world.refs = [make_ref("BofaStock001", title="Acme initiation of coverage")]
     world.folders = ["2026", "November", "Nov 21", "BofA"]
@@ -1530,28 +1533,34 @@ def test_bofa_single_stock_without_a_ticker_still_holds_in_the_cycle(world, db):
     world.summary = [text]
     counts = run(world)
     saved = ledger(db, "BofaStock001")
-    assert counts["published"] == 0 and saved["status"] == "held"
-    assert saved["reason_code"] == "EQUITY_RESEARCH_SUBJECT_UNRESOLVED"
+    assert counts["published"] == 1 and counts["held"] == 0 and saved["status"] == "published"
 
 
-@pytest.mark.parametrize('members,expected', [(frozenset({'MU'}), 'dropped'), (None, 'held')])
-def test_off_book_single_name_stops_before_images_copy_and_certification(world, db, members, expected):
+@pytest.mark.parametrize('members', [frozenset({'MU'}), None])
+def test_unresolved_single_name_publishes_now_that_holds_are_removed(world, db, members):
+    # This note's subject is unresolved: it was held before, and publishes since holds were removed.
     world.refs = [make_ref('Offbook001', title='Acme Corp (ACME) initiation')]
     world.summary = ['Acme Corp (ACME) Rating: BUY Price Target $50']
     deps = build_deps(world)
     deps.book_tickers = lambda: members
+    counts = job.run_cycle(env=dict(ENV), deps=deps)
+    saved = ledger(db, 'Offbook001')
+    assert counts['published'] == 1 and counts['held'] == 0 and saved['status'] == 'published'
+
+
+def test_resolved_off_book_single_name_still_drops_before_images_copy_and_certification(world, db):
+    world.refs = [make_ref('Offbook002', title='Robinhood (HOOD) earnings')]
+    world.summary = ['Robinhood (HOOD) Rating: BUY Price Target $150']
+    deps = build_deps(world)
+    deps.book_tickers = lambda: frozenset({'MU'})
     def forbidden(*a, **kw):
         raise AssertionError('Ineligible issuer must stop before image or model work')
     deps.download_images = forbidden
     deps.write_copy = forbidden
     counts = job.run_cycle(env=dict(ENV), deps=deps)
-    assert counts['published'] == 0
-    saved = ledger(db, 'Offbook001')
-    assert saved['status'] in ({expected, 'held'} if members is not None else {'held'})
-    allowed_reasons = ({'EQUITY_RESEARCH_NOT_IN_BOOK'} if saved['status'] == 'dropped'
-                       else {'EQUITY_RESEARCH_SUBJECT_UNRESOLVED', 'EQUITY_RESEARCH_BOOK_UNAVAILABLE'})
-    assert saved['reason_code'] in allowed_reasons
-    assert counts[saved['status']] == 1
+    saved = ledger(db, 'Offbook002')
+    assert counts['published'] == 0 and counts['dropped'] == 1
+    assert saved['status'] == 'dropped' and saved['reason_code'] == 'EQUITY_RESEARCH_NOT_IN_BOOK'
     assert not any(c[0] == 'certify' for c in world.calls)
 
 
@@ -1564,6 +1573,153 @@ def test_retired_relevance_holds_replay_automatically_outside_listing_once(world
     assert counts['requeued'] == 1 and counts['published'] == 1
     assert ledger(db, old.article_id)['status'] == 'published'
     assert run(world)['requeued'] == 0 and len(world.published) == 1
+
+
+def _seed_held(db, ref, reason, *, expired=False):
+    store.discover([ref])
+    db.execute("UPDATE marketdesk_articles SET status='held',reason_code=?,attempts=0 WHERE article_id=?",
+               (reason, ref.article_id))
+    db.execute("INSERT INTO research_outcomes (work_key,file_id,file_name,publisher,outcome,reason_codes,updated_at,held_at,expired_at) "
+               "VALUES (?,?,?,?,?,?,?,?,?)",
+               ("marketdesk:" + ref.article_id, ref.article_id, ref.title + ".pdf", "Acme Research",
+                "dropped" if expired else "held", json.dumps([reason] + (["HELD_EXPIRED"] if expired else [])),
+                "2026-12-14T10:00:00+00:00", "2026-12-14T10:00:00+00:00",
+                "2026-12-15T10:00:00+00:00" if expired else None))
+
+
+def test_currently_held_articles_replay_and_publish_once_holds_are_removed(world, db):
+    held = make_ref('HeldNow001', title='Routine recap', hours_ago=3)
+    _seed_held(db, held, 'EQUITY_RESEARCH_SUBJECT_UNRESOLVED')
+    unknown = make_ref('HeldNow002', title='Anon recap', hours_ago=4)
+    _seed_held(db, unknown, 'PUBLISHER_UNKNOWN')
+    world.refs = []
+    counts = run(world)
+    assert counts['requeued'] == 2 and counts['published'] == 2 and counts['held'] == 0
+    assert ledger(db, 'HeldNow001')['status'] == 'published'
+    assert ledger(db, 'HeldNow002')['status'] == 'published'
+    assert outcome_row(db, 'HeldNow001')['outcome'] == 'published'
+    assert run(world)['requeued'] == 0 and len(world.published) == 2
+
+
+def test_holds_expired_before_the_cutoff_are_not_replayed(world, db):
+    old = make_ref('HeldOld001', title='Routine recap', hours_ago=80)
+    _seed_held(db, old, 'EQUITY_RESEARCH_SUBJECT_UNRESOLVED', expired=True)
+    db.execute("UPDATE research_outcomes SET expired_at='2026-12-13T21:59:59+00:00'")
+    world.refs = []
+    counts = run(world)
+    assert counts['requeued'] == 0 and counts['published'] == 0
+    assert ledger(db, 'HeldOld001')['status'] == 'held'
+
+
+def test_replayed_hold_that_resolves_off_book_is_dropped_not_published(world, db):
+    ref = make_ref('HeldBook01', title='Robinhood (HOOD) earnings', hours_ago=3)
+    world.summary = ['Robinhood (HOOD) Rating: BUY Price Target $150']
+    _seed_held(db, ref, 'EQUITY_RESEARCH_BOOK_UNAVAILABLE')
+    world.refs = []
+    deps = build_deps(world)
+    deps.book_tickers = lambda: frozenset({'MU'})
+    counts = job.run_cycle(env=dict(ENV), deps=deps)
+    assert counts['requeued'] == 1 and counts['published'] == 0 and counts['dropped'] == 1
+    saved = ledger(db, 'HeldBook01')
+    assert saved['status'] == 'dropped' and saved['reason_code'] == 'EQUITY_RESEARCH_NOT_IN_BOOK'
+
+
+def test_hold_past_24h_but_not_yet_expired_is_replayed_before_the_expiry_sweep(world, db):
+    from research import publish
+    ref = make_ref('HeldDue001', title='Routine recap', hours_ago=30)
+    _seed_held(db, ref, 'EQUITY_RESEARCH_SUBJECT_UNRESOLVED')
+    db.execute("UPDATE research_outcomes SET held_at='2026-12-01T00:00:00+00:00', updated_at='2026-12-01T00:00:00+00:00'")
+    world.refs = []
+    deps = build_deps(world)
+    deps.expire_stale_held = publish.expire_stale_held
+    counts = job.run_cycle(env=dict(ENV), deps=deps)
+    assert counts['requeued'] == 1 and counts['published'] == 1
+    assert ledger(db, 'HeldDue001')['status'] == 'published'
+    assert outcome_row(db, 'HeldDue001')['outcome'] == 'published'
+
+
+def _expire_outcome(db, article_id, expired_at):
+    db.execute("UPDATE research_outcomes SET outcome='dropped', expired_at=?, "
+               "reason_codes=json_insert(reason_codes, '$[#]', 'HELD_EXPIRED') WHERE work_key=?",
+               (expired_at, 'marketdesk:' + article_id))
+
+
+def _outcome_fields(db, article_id):
+    row = db.execute("SELECT outcome, reason_codes, expired_at FROM research_outcomes WHERE work_key=?",
+                     ('marketdesk:' + article_id,)).fetchone()
+    return row[0], json.loads(row[1]), row[2]
+
+
+@pytest.mark.parametrize('expired_at,replayed', [
+    ('2026-12-13T21:59:59+00:00', False),
+    ('2026-12-13T22:00:00+00:00', True),  # cutoff 2026-12-13T22:00:00Z is inclusive
+    ('2026-12-13T14:00:00-08:00', True),  # same instant written with an offset
+    ('2026-12-14T09:30:00Z', True),
+])
+def test_recently_expired_hold_cutoff_boundary(world, db, expired_at, replayed):
+    ref = make_ref('HeldCut001', title='Routine recap', hours_ago=50)
+    _seed_held(db, ref, 'EQUITY_RESEARCH_SUBJECT_UNRESOLVED')
+    _expire_outcome(db, 'HeldCut001', expired_at)
+    world.refs = []
+    counts = run(world)
+    if replayed:
+        assert counts['requeued'] == 1 and counts['published'] == 1
+        assert ledger(db, 'HeldCut001')['status'] == 'published'
+        outcome, codes, expired = _outcome_fields(db, 'HeldCut001')
+        assert outcome == 'published' and expired is None and 'HELD_EXPIRED' not in codes
+    else:
+        assert counts['requeued'] == 0 and counts['published'] == 0
+        assert ledger(db, 'HeldCut001')['status'] == 'held'
+        outcome, codes, expired = _outcome_fields(db, 'HeldCut001')
+        assert outcome == 'dropped' and expired == expired_at and 'HELD_EXPIRED' in codes
+
+
+def test_replaying_a_recently_expired_hold_clears_the_expired_fields(db):
+    ref = make_ref('HeldClr001', title='Routine recap', hours_ago=50)
+    _seed_held(db, ref, 'PUBLISHER_UNKNOWN')
+    _expire_outcome(db, 'HeldClr001', '2026-12-14T12:00:00+00:00')
+    before = _outcome_fields(db, 'HeldClr001')
+    assert before[2] is not None and 'HELD_EXPIRED' in before[1]
+    assert store.requeue_held() == 1
+    assert ledger(db, 'HeldClr001')['status'] == 'pending'
+    outcome, codes, expired = _outcome_fields(db, 'HeldClr001')
+    assert expired is None and 'HELD_EXPIRED' not in codes and codes == ['PUBLISHER_UNKNOWN']
+    assert store.requeue_held() == 0
+
+
+def test_stop_during_the_first_pass_does_not_expire_holds_waiting_for_replay(world, db):
+    from research import publish
+    waiting = make_ref('HeldStop01', title='Routine recap', hours_ago=30)
+    _seed_held(db, waiting, 'EQUITY_RESEARCH_SUBJECT_UNRESOLVED')
+    db.execute("UPDATE research_outcomes SET held_at='2026-12-01T00:00:00+00:00', updated_at='2026-12-01T00:00:00+00:00'")
+    recent = make_ref('HeldStop02', title='Routine recap', hours_ago=50)
+    _seed_held(db, recent, 'PUBLISHER_UNKNOWN')
+    _expire_outcome(db, 'HeldStop02', '2026-12-14T12:00:00+00:00')
+    world.refs = []
+    deps = build_deps(world)
+    deps.expire_stale_held = publish.expire_stale_held
+
+    def stopped(*args, **kwargs):
+        raise job.CycleTerminated('terminated by SIGTERM')
+    deps.writer_from_env = stopped  # stopped in the first Dropbox outbox drain, before the scrape
+    with pytest.raises(job.CycleTerminated):
+        job.run_cycle(env=dict(ENV), deps=deps)
+    assert ledger(db, 'HeldStop01')['status'] == 'held'
+    assert _outcome_fields(db, 'HeldStop01')[0] == 'held' and _outcome_fields(db, 'HeldStop01')[2] is None
+    counts = run(world)
+    assert counts['requeued'] == 2 and counts['published'] == 2
+    assert ledger(db, 'HeldStop01')['status'] == 'published'
+    assert ledger(db, 'HeldStop02')['status'] == 'published'
+
+
+def test_replayed_hold_waiting_as_pending_is_not_expired_before_it_is_processed(db):
+    from research import publish
+    ref = make_ref('HeldPend01', title='Routine recap', hours_ago=30)
+    _seed_held(db, ref, 'EQUITY_RESEARCH_SUBJECT_UNRESOLVED')
+    db.execute("UPDATE research_outcomes SET held_at='2026-12-01T00:00:00+00:00', updated_at='2026-12-01T00:00:00+00:00'")
+    assert store.requeue_held() == 1
+    publish.expire_stale_held()
+    assert _outcome_fields(db, 'HeldPend01')[0] == 'held' and _outcome_fields(db, 'HeldPend01')[2] is None
 
 
 def test_copy_rejection_reasons_reach_the_ledger_and_research_health(world, db):
@@ -1661,7 +1817,7 @@ def test_crash_heal_does_not_restore_quarantined_provenance_without_live_copy(wo
     db.execute('PRAGMA foreign_keys=ON')
     counts=run(world)
     assert counts['healed']==0 and counts['published']==0
-    assert ledger(db,'NoLive001')['status']=='held'
+    assert ledger(db,'NoLive001')['status']=='dropped'
 
 
 def test_crash_heal_rechecks_issuer_eligibility(world,db):

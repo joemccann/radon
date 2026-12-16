@@ -186,6 +186,7 @@ def _outcome_db():
     connection.execute("CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)")
     connection.executescript((root / "0079_research_outcomes.sql").read_text())
     connection.executescript((root / "0091_research_outcomes_hold_times.sql").read_text())
+    connection.execute("CREATE TABLE marketdesk_articles (article_id TEXT PRIMARY KEY, status TEXT NOT NULL)")  # expiry skips MarketDesk rows still held or pending
     return connection
 
 
@@ -522,3 +523,18 @@ def test_publication_hold_mirror_replay_does_not_extend_existing_ttl(outcome_sto
     clock.now+=timedelta(hours=1)
     publish.record_publication_block(work()['key'],post,'held','EQUITY_RESEARCH_BOOK_UNAVAILABLE',0)
     assert connection.execute('SELECT held_at FROM research_outcomes').fetchone()[0]==original
+
+
+@pytest.mark.parametrize("reason", [
+    "EQUITY_RESEARCH_SUBJECT_UNRESOLVED", "EQUITY_RESEARCH_BOOK_UNAVAILABLE", "EXISTING_POST_NOT_VISIBLE",
+])
+def test_later_admission_block_keeps_its_recorded_reason_instead_of_no_candidates(reason):
+    # marketdesk_job records a later admission block as review outcome/reason_code with no audit entry.
+    row = publish.outcome_row(work(), review(outcome="held", reason_code=reason, audit=[], posts=[]))
+    assert row["outcome"] == "held" and json.loads(row["reason_codes"]) == [reason]
+
+
+def test_held_review_without_any_recorded_reason_still_reads_no_candidates():
+    row = publish.outcome_row(work(), review(audit=[], posts=[], selection={"candidates": []}))
+    assert row["outcome"] == "held" and json.loads(row["reason_codes"]) == ["NO_CANDIDATES"]
+

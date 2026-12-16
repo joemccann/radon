@@ -3,7 +3,7 @@
 import { useRef, useEffect, useMemo, useState } from "react";
 import * as d3 from "d3";
 import ChartPanel from "./charts/ChartPanel";
-import { buildTimeXAxisTickValues, chartXAxisTickAnchor } from "@/lib/chartXAxis";
+import { buildChartXAxisTickIndices, buildTimeXAxisTickValues, chartXAxisTickAnchor } from "@/lib/chartXAxis";
 
 export interface CriHistoryEntry {
   date: string;
@@ -82,6 +82,9 @@ interface CriHistoryChartProps<T extends { date: string }> {
   xTickMinSpacing?: number;
   /** Do not connect observations separated by a known collection gap. */
   maxGapMs?: number;
+  /** "time" spaces rows by elapsed calendar time; "session" spaces each row
+   *  one slot apart, so weekends and holidays take no width. */
+  xAxis?: "time" | "session";
 }
 
 const MARGIN = { top: 20, right: 56, bottom: 44, left: 48 };
@@ -103,6 +106,7 @@ export default function CriHistoryChart<T extends { date: string }>({
   xTickFormat,
   xTickMinSpacing,
   maxGapMs,
+  xAxis = "time",
   sharedAxis = false,
   referenceLevels,
   referenceBands,
@@ -166,10 +170,14 @@ export default function CriHistoryChart<T extends { date: string }>({
     const dates = chartData.map((d) => new Date(d.date));
 
     // Scales
+    const isSessionAxis = xAxis === "session";
     const xScale = d3
       .scaleTime()
       .domain(d3.extent(dates) as [Date, Date])
       .range([0, innerW]);
+    const sessionScale = d3.scaleLinear().domain([0, chartData.length - 1]).range([0, innerW]);
+    const rowIndex = new Map(chartData.map((d, i) => [d, i] as const));
+    const xOf = (d: T) => isSessionAxis ? sessionScale(rowIndex.get(d) ?? 0) : xScale(new Date(d.date));
 
     // A value is plottable on a series' scale — log scales reject <= 0.
     function isPlottable(s: ChartSeries<T>, v: number | null | undefined): v is number {
@@ -253,7 +261,7 @@ export default function CriHistoryChart<T extends { date: string }>({
         const barWidth = Math.min(32, innerW / Math.max(chartData.length, 1) * 0.5);
         g.selectAll(`.bar-${String(s.key)}`).data(validData).enter().append("rect")
           .attr("class", "history-bar")
-          .attr("x", d => Math.max(0, Math.min(innerW - barWidth, xScale(new Date(d.date)) - barWidth / 2)))
+          .attr("x", d => Math.max(0, Math.min(innerW - barWidth, xOf(d) - barWidth / 2)))
           .attr("y", d => yScale(Math.max(0, d[s.key] as number)))
           .attr("width", barWidth)
           .attr("height", d => Math.abs(yScale(d[s.key] as number) - yScale(0)))
@@ -263,7 +271,7 @@ export default function CriHistoryChart<T extends { date: string }>({
       if (s.renderAs === "points") {
         g.selectAll(`.dot-${String(s.key)}`).data(validData).enter().append("circle")
           .attr("class", `dot-${String(s.key)}`)
-          .attr("cx", d => xScale(new Date(d.date)))
+          .attr("cx", d => xOf(d))
           .attr("cy", d => yScale(d[s.key] as number))
           .attr("r", 2).attr("fill", s.color);
         return;
@@ -272,7 +280,7 @@ export default function CriHistoryChart<T extends { date: string }>({
 
       const line = d3
         .line<T>()
-        .x((d) => xScale(new Date(d.date)))
+        .x((d) => xOf(d))
         .y((d) => yScale(d[s.key] as number))
         .curve(d3.curveMonotoneX);
 
@@ -300,7 +308,7 @@ export default function CriHistoryChart<T extends { date: string }>({
         .enter()
         .append("circle")
         .attr("class", `dot-${String(s.key)}`)
-        .attr("cx", (d) => xScale(new Date(d.date)))
+        .attr("cx", (d) => xOf(d))
         .attr("cy", (d) => yScale(d[s.key] as number))
         .attr("r", 2)
         .attr("fill", s.color)
@@ -311,7 +319,7 @@ export default function CriHistoryChart<T extends { date: string }>({
       const lastValid = validData[validData.length - 1];
       if (liveValues && Object.keys(liveValues).length > 0 && lastValid) {
         g.append("circle")
-          .attr("cx", xScale(new Date(lastValid.date)))
+          .attr("cx", xOf(lastValid))
           .attr("cy", yScale(lastValid[s.key] as number))
           .attr("r", 4)
           .attr("fill", s.color)
@@ -430,16 +438,18 @@ export default function CriHistoryChart<T extends { date: string }>({
     }
 
     // X-axis — use explicit sparse ticks so labels stay legible on 20-session charts
-    const xTickValues = buildTimeXAxisTickValues(dates, innerW, xTickMinSpacing);
-    const xAxis = d3
-      .axisBottom(xScale)
-      .tickValues(xTickValues)
-      .tickFormat((d) => (xTickFormat ?? d3.timeFormat("%b %-d"))(d as Date));
+    const xAxisGenerator = isSessionAxis
+      ? d3.axisBottom(sessionScale)
+        .tickValues(buildChartXAxisTickIndices(chartData.length, innerW, xTickMinSpacing))
+        .tickFormat((i) => (xTickFormat ?? d3.utcFormat("%b %-d"))(dates[i as number]))
+      : d3.axisBottom(xScale)
+        .tickValues(buildTimeXAxisTickValues(dates, innerW, xTickMinSpacing))
+        .tickFormat((d) => (xTickFormat ?? d3.timeFormat("%b %-d"))(d as Date));
 
     g.append("g")
       .attr("data-testid", "chart-x-axis")
       .attr("transform", `translate(0,${innerH})`)
-      .call(xAxis)
+      .call(xAxisGenerator as d3.Axis<d3.NumberValue | Date>)
       .call((axis) => {
         axis.select(".domain").attr("stroke", CHART_AXIS);
         axis.selectAll(".tick line").attr("stroke", CHART_GRID);
@@ -454,7 +464,8 @@ export default function CriHistoryChart<T extends { date: string }>({
       });
 
     // Invisible overlay for tooltip — supports both mouse hover and touch drag.
-    const updateTooltip = (clientX: number, clientY: number, mx: number) => {
+    const nearestRowIndex = (mx: number): number => {
+      if (isSessionAxis) return Math.max(0, Math.min(chartData.length - 1, Math.round(sessionScale.invert(mx))));
       const hoveredDate = xScale.invert(mx);
       const bisect = d3.bisector((d: T) => new Date(d.date)).left;
       let idx = bisect(chartData, hoveredDate);
@@ -466,7 +477,10 @@ export default function CriHistoryChart<T extends { date: string }>({
         const tAfter = Math.abs(new Date(after.date).getTime() - hoveredDate.getTime());
         if (tBefore < tAfter) idx = idx - 1;
       }
-      const entry = chartData[idx];
+      return idx;
+    };
+    const updateTooltip = (clientX: number, clientY: number, mx: number) => {
+      const entry = chartData[nearestRowIndex(mx)];
       const svgRect = svgRef.current?.getBoundingClientRect();
       const ex = clientX - (svgRect?.left ?? 0);
       const ey = clientY - (svgRect?.top ?? 0);
@@ -495,7 +509,7 @@ export default function CriHistoryChart<T extends { date: string }>({
       .on("touchend touchcancel", function () {
         setTooltip({ visible: false, x: 0, y: 0, d: null });
       });
-  }, [chartData, width, series, leftSeries, rightSeries, liveValues, xTickFormat, xTickMinSpacing, sharedAxis, referenceLevels, referenceBands, maxGapMs]);
+  }, [chartData, width, series, leftSeries, rightSeries, liveValues, xTickFormat, xTickMinSpacing, sharedAxis, referenceLevels, referenceBands, maxGapMs, xAxis]);
 
   const showEmpty = !chartData || chartData.length < 2;
   const tooltipSideStyle =

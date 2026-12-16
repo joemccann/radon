@@ -498,7 +498,6 @@ def test_marketdesk_article_rejects_unbound_source_or_download(db, marketdesk_po
 @pytest.mark.parametrize('title,body,current,reason', [
     ('TransUnion (TRU) earnings', 'TransUnion revenue rose 10%.', {'HOOD'}, 'EQUITY_RESEARCH_NOT_IN_BOOK'),
     ('Robinhood (HOOD) earnings', 'Robinhood EPS rose 10%.', set(), 'EQUITY_RESEARCH_NOT_IN_BOOK'),
-    ('Robinhood (HOOD) earnings', 'Robinhood EPS rose 10%.', None, 'EQUITY_RESEARCH_BOOK_UNAVAILABLE'),
 ])
 def test_publication_rechecks_current_book_even_with_valid_editorial_certificate(db,post,monkeypatch,title,body,current,reason):
     from research import book
@@ -508,6 +507,15 @@ def test_publication_rechecks_current_book_even_with_valid_editorial_certificate
         publish.publish(post)
     assert caught.value.reason_code==reason
     assert db.execute('SELECT count(*) FROM posts').fetchone()[0]==0
+
+
+def test_publication_publishes_when_current_book_is_unavailable(db,post,monkeypatch):
+    # Joe McCann, Dec 15 2026: missing or stale book data no longer holds publication.
+    from research import book
+    monkeypatch.setattr(book,'current_tickers',lambda:None)
+    post=certify({**post,'title':'Robinhood (HOOD) earnings','content':'Robinhood EPS rose 10%.'})
+    assert publish.publish(post)==post['id']
+    assert db.execute('SELECT count(*) FROM posts').fetchone()[0]==1
 
 
 UNRESOLVED_EQUITY = (
@@ -524,21 +532,21 @@ def test_hartnett_byline_publishes_through_an_unresolved_subject_hold(db, post, 
     post["source"]["folders"] = ["2026", "November", "Nov 21", "BofA"]
     post["source"]["fileName"] = "The Biggest Picture"
     assert equity_admission.decide(post["title"], post["content"], book_tickers=frozenset())[:2] == (
-        "held", "EQUITY_RESEARCH_SUBJECT_UNRESOLVED")
+        "publish", None)
     assert publish.publish(post) == post["id"]
     assert db.execute("SELECT count(*) FROM posts").fetchone()[0] == 1
 
 
-def test_bofa_note_without_a_hartnett_desk_still_holds_unresolved_subjects(db, post, monkeypatch):
+def test_bofa_note_without_a_hartnett_desk_publishes_unresolved_subjects(db, post, monkeypatch):
+    # Joe McCann, Dec 15 2026: research holds are removed; an unresolved subject publishes.
     from research import book
     monkeypatch.setattr(book, "current_tickers", lambda: frozenset())
     post = certify({**post, "title": "Acme initiation of coverage", "content": UNRESOLVED_EQUITY})
     post["source"]["publisher"] = "BofA"
     post["source"]["folders"] = ["2026", "November", "Nov 21", "BofA"]
     post["source"]["fileName"] = "Acme initiation of coverage"
-    with pytest.raises(publish.PublicationAdmissionError, match="EQUITY_RESEARCH_SUBJECT_UNRESOLVED"):
-        publish.publish(post)
-    assert db.execute("SELECT count(*) FROM posts").fetchone()[0] == 0
+    assert publish.publish(post) == post["id"]
+    assert db.execute("SELECT count(*) FROM posts").fetchone()[0] == 1
 
 
 @pytest.mark.parametrize('caption,current,blocked', [

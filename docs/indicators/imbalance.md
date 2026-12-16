@@ -25,7 +25,7 @@ and are not used.
 | Route | `/regime/imbalance` |
 | Tab label | `IMBALANCE` |
 | Ingest | `scripts/fetch_imbalance.py` |
-| Timer | `radon-imbalance.timer` `Mon..Fri *-*-* 16:00:00 America/New_York` |
+| Timer | `radon-imbalance.timer` `Mon..Fri *-*-* 18:45:00 America/New_York` |
 | Migration | `0108_imbalance.sql` |
 
 ## Formula
@@ -76,8 +76,9 @@ Lee-Ready / eligible-trade classification, overnight, TRF / ATS mix.
 
 ## Cadence
 
-Trading-day timer at 16:00 ET (Mon..Fri), clear of `record-high-breadth`
-(18:15 / 20:15 ET) so the two jobs never refresh the same TradingView OAuth
+Trading-day timer at 18:45 ET (Mon..Fri), after the 18:00 ET cutoff so a run
+publishes that day's session (a 16:00 run always lagged one session), and
+between `record-high-breadth` (18:15 / 20:15 ET) so the two jobs never refresh the same TradingView OAuth
 store concurrently. The next day's run upserts any revised bar. Watchdog
 window 26h, aged on trading days only, so a Friday run stays fresh through
 the weekend and holidays. `MAX_BARS=5000` per symbol,

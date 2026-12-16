@@ -180,10 +180,10 @@ def _retry_after(exc):
         return None
 
 
-def _claim(deps, env):
+def _claim(deps, env, now):
     if hasattr(deps.store, "claim_batch"):
-        return list(deps.store.claim_batch(now=deps.now(), jitter_bps=_jitter_bps()))
-    work = deps.store.claim_next(now=deps.now(), interval_seconds=_interval(env))
+        return list(deps.store.claim_batch(now=now, jitter_bps=_jitter_bps()))
+    work = deps.store.claim_next(now=now, interval_seconds=_interval(env))
     return [work] if work is not None else []
 
 
@@ -218,9 +218,9 @@ def _fetch(deps, env, work, receipts):
         shutil.rmtree(temporary, ignore_errors=True)
 
 
-def _report_backlog(deps, cycle):
-    """A draining backlog is a warn row; a growing or stalled one is an error that pages."""
-    breach = getattr(deps.store, "backlog_breach", lambda **_k: None)(now=deps.now())
+def _report_backlog(deps, cycle, now):
+    """Report backlog health at the claim decision instant."""
+    breach = getattr(deps.store, "backlog_breach", lambda **_k: None)(now=now)
     if not breach:
         return
     if getattr(breach, "paging", True):
@@ -234,8 +234,9 @@ def run_cycle(*, env=os.environ, deps=None):
     with deps.service_cycle(SERVICE, market_hours_class="continuous") as cycle:
         counts["seeded"] = deps.store.seed_missing(now=deps.now())
         counts["attached"] += deps.store.attach_downloads(now=deps.now())
+        claim_at = deps.now()
         try:
-            batch = _claim(deps, env)
+            batch = _claim(deps, env, claim_at)
         except SelectionUnavailable:
             raise DownloadDeferred("PDF archive deferred: book_unavailable", code="book_unavailable") from None
         if not batch:
@@ -243,7 +244,7 @@ def run_cycle(*, env=os.environ, deps=None):
             blocked = deps.store.blocked()
             if blocked:
                 raise DownloadDeferred("PDF archive deferred: " + blocked, code=blocked)
-            _report_backlog(deps, cycle)
+            _report_backlog(deps, cycle, claim_at)
             cycle.finished_at = deps.now().isoformat()
             return counts
         root = deps.root()
@@ -296,7 +297,7 @@ def run_cycle(*, env=os.environ, deps=None):
             raise DownloadDeferred("PDF archive deferred: " + fatal, code=fatal)
         if quiet and not verified:
             raise DownloadDeferred("PDF archive deferred: " + quiet, code=quiet)
-        _report_backlog(deps, cycle)
+        _report_backlog(deps, cycle, claim_at)
         cycle.finished_at = deps.now().isoformat()
     return counts
 
