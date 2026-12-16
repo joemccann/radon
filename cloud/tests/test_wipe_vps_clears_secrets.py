@@ -195,6 +195,104 @@ def test_wipe_removes_host_state_and_private_corpus():
     assert not missing, f"wipe-vps.sh leaves host state on disk: {missing}"
 
 
+GATEWAY_SHIM = CLOUD_ROOT / "scripts" / "radon-docker-gw.sh"
+RESPONDER = CLOUD_ROOT / "scripts" / "grok_responder_account.py"
+
+
+def _compose_project() -> str:
+    """The Compose project the Gateway shim pins; it names every Gateway volume."""
+    match = re.search(r"^readonly PROJECT=(\S+)", GATEWAY_SHIM.read_text(encoding="utf-8"), re.M)
+    assert match, "radon-docker-gw.sh no longer pins a Compose project name"
+    return match[1].strip("\"'")
+
+
+def _compose_volumes() -> list[str]:
+    compose = (CLOUD_ROOT / "docker-compose.yml").read_text(encoding="utf-8")
+    declared = compose.split("\nvolumes:\n", 1)
+    assert len(declared) == 2, "docker-compose.yml no longer declares named volumes"
+    return re.findall(r"^  ([\w.-]+):", declared[1], re.M)
+
+
+def test_wipe_removes_the_gateway_named_volume_compose_actually_creates():
+    """The Jts tree holds the Gateway's settings and 2FA state.
+
+    `docker system prune --volumes` reclaims unused ANONYMOUS volumes, so a
+    named volume survives it; the wipe must name the volume the pinned Compose
+    project actually creates, not a historical project prefix.
+    """
+    body = _body(WIPE)
+    project = _compose_project()
+    missing = [
+        f"{project}_{volume}"
+        for volume in _compose_volumes()
+        if not re.search(rf"^docker volume rm\b.*(?<![\w-]){re.escape(project)}_{re.escape(volume)}(?![\w-])", body, re.M)
+    ]
+    assert not missing, (
+        "wipe-vps.sh leaves the Gateway's brokerage state in named Docker "
+        f"volumes a prune does not reclaim: {missing}"
+    )
+
+
+def test_wipe_removes_the_separately_provisioned_responder_account():
+    """The responder is its own account with its own home and loaded credentials."""
+    source = RESPONDER.read_text(encoding="utf-8")
+    account = re.search(r'^ACCOUNT = "([\w-]+)"', source, re.M)
+    home = re.search(r'^ACCOUNT_HOME = Path\("([\w./-]+)"\)', source, re.M)
+    assert account and home, "grok_responder_account.py no longer names its account and home"
+    body = _body(WIPE)
+    assert re.search(rf"^userdel\b.*(?<![\w-]){re.escape(account[1])}(?![\w-])", body, re.M), (
+        f"wipe-vps.sh leaves the {account[1]} account on a host it reports clean"
+    )
+    assert _removes(body, home[1]), (
+        f"wipe-vps.sh leaves {home[1]} on disk; it holds the responder's own state"
+    )
+
+
+def test_wipe_stops_the_whole_unit_fleet_before_deleting_its_unit_files():
+    """Deleting a unit file and reloading systemd does not stop a running workload."""
+    body = _body(WIPE)
+    stop_all = re.search(r"^systemctl (?:disable --now|stop)\b.*\$\{?units", body, re.M)
+    assert stop_all, (
+        "wipe-vps.sh stops only a hand-written list of units; a unit the list "
+        "does not name keeps running with its credentials loaded while the "
+        "wipe removes them"
+    )
+    enumerate_line = re.search(r"^.*list-unit-files.*$", body, re.M)
+    assert enumerate_line and "radon-" in enumerate_line[0], (
+        "the fleet stop must enumerate the installed radon units, not a literal list"
+    )
+    removal = re.search(r"^rm -f /etc/systemd/system/radon-\*\.service", body, re.M)
+    assert removal and body.index(stop_all[0]) < body.index(removal[0]), (
+        "the fleet must be stopped BEFORE its unit files are removed"
+    )
+
+
+def test_wipe_removes_every_transition_path_bootstrap_refuses_to_start_on():
+    """A wiped host must be bootstrappable.
+
+    bootstrap-control-plane.sh exits 75 when a pending-transition marker
+    survives. One left behind by an interrupted deploy outlives a wipe that
+    reports the machine ready for a fresh setup, and the next bootstrap
+    refuses on state whose installation is already gone.
+    """
+    bootstrap = BOOTSTRAP.read_text(encoding="utf-8")
+    block = bootstrap.split("for transition_path in", 1)
+    assert len(block) == 2, "bootstrap-control-plane.sh no longer enumerates transition paths"
+    names = re.findall(r'"\$\{?(\w+)', block[1].split("done", 1)[0])
+    targets = set()
+    for name in names:
+        value = re.search(rf'^readonly {name}="\$\(root_path ([\w./-]+)\)"', bootstrap, re.M)
+        if value:
+            targets.add(value[1])
+    assert targets, "no transition paths resolved from bootstrap-control-plane.sh"
+    body = _body(WIPE)
+    missing = sorted(target for target in targets if not _removes(body, target))
+    assert not missing, (
+        "wipe-vps.sh leaves pending-transition state that makes the next "
+        f"bootstrap refuse with exit 75: {missing}"
+    )
+
+
 def test_wipe_removes_caddy_and_the_apt_sources_setup_adds():
     body = _body(WIPE)
     setup = SETUP.read_text(encoding="utf-8")

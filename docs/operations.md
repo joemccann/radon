@@ -662,7 +662,10 @@ See [Unattended maintenance releases](unattended-releases.md).
 
 `nightly_toolchain_update.py` stages compatible DeepSec and bundled Codex
 CLI/SDK releases, verifies the existing subscription with a real SDK smoke,
-and retains rollback state. The fresh DeepSec prompt repairs its private tree
+and retains rollback state. That smoke drives the reviewer's own wire path, a
+streaming Responses turn on the pinned agent model, not only the model
+service's chat route: the two resolve to different providers, so a reviewer
+that cannot answer no longer reports ready. The fresh DeepSec prompt repairs its private tree
 before reviewing source. Installed loop wrappers hold a shared maintenance
 lock; the root updater checks deployed main and waits for all seven jobs to be
 idle before refreshing installed copies. One legitimate administrator bootstrap
