@@ -259,16 +259,75 @@ def test_sdk_accepts_normal_chatgpt_status():
     toolchain.require_subscription_status('Logged in using ChatGPT\n')
 
 
-def test_toolchain_inference_smoke_uses_only_gateway(tmp_path, monkeypatch):
-    from model_gateway import client
-    policy={'deepsec':'2.3.8','codex':'0.162.1','smoke_model':'gpt-6.1-sol'}
+POLICY={'deepsec':'2.3.8','codex':'0.162.1','smoke_model':'gpt-6.1-sol'}
+REVIEWER_STREAM='event: response.output_text.done\ndata: {"text":"RADON_TOOLCHAIN_OK"}\n\n'
+
+
+def _installed(tmp_path):
     for package,version in [('deepsec','2.3.8'),('@openai/codex','0.162.1'),('@openai/codex-sdk','0.162.1')]:
         path=tmp_path/'node_modules'/package/'package.json';path.parent.mkdir(parents=True);path.write_text(json.dumps({'version':version}))
+
+
+def _gateway(monkeypatch, seen, *, native=None, chat=None):
+    from model_gateway import client
+    def answer(operation,payload,**kw):
+        seen.append((operation,payload))
+        if operation=='native':
+            return native if native is not None else {'status':200,'body':REVIEWER_STREAM,'content_type':'text/event-stream'}
+        return chat if chat is not None else {'text':'RADON_TOOLCHAIN_OK'}
+    monkeypatch.setattr(client,'request',answer)
+
+
+def test_toolchain_inference_smoke_uses_only_gateway(tmp_path, monkeypatch):
+    _installed(tmp_path)
     calls=[]
     monkeypatch.setattr(toolchain,'run',lambda args,**kw:calls.append(args) or 'codex-cli 0.162.1')
     seen=[]
-    monkeypatch.setattr(client,'request',lambda operation,payload,**kw:seen.append((operation,payload)) or {'text':'RADON_TOOLCHAIN_OK'})
-    toolchain.smoke(tmp_path,policy,inference=True)
+    _gateway(monkeypatch, seen)
+    toolchain.smoke(tmp_path,POLICY,inference=True)
     assert len(calls)==2 and all('--version' in command for command in calls)
     assert seen[0][0]=='chat'
     assert not any('login' in command or '/opt/homebrew/bin/node' in command for command in calls)
+
+
+def test_inference_smoke_drives_the_reviewers_own_wire_path(tmp_path, monkeypatch):
+    """Readiness must prove the reviewer's protocol, not only the chat route."""
+    _installed(tmp_path)
+    monkeypatch.setattr(toolchain,'run',lambda args,**kw:'codex-cli 0.162.1')
+    seen=[]
+    _gateway(monkeypatch, seen)
+    toolchain.smoke(tmp_path,POLICY,inference=True)
+    native=[payload for operation,payload in seen if operation=='native']
+    assert len(native)==1, 'the smoke never exercised the reviewer native protocol'
+    assert native[0]['protocol']=='responses' and native[0]['stream'] is True
+    request=native[0]['request']
+    assert request['model']==POLICY['smoke_model'] and request['stream'] is True
+    assert request['store'] is False
+
+
+@pytest.mark.parametrize('native',[
+    {'status':503,'body':'','content_type':'application/json'},
+    {'status':200,'body':'event: response.failed\ndata: {}\n\n','content_type':'text/event-stream'},
+    {'status':200,'body':{'status':'completed'},'content_type':'application/json'},
+])
+def test_reviewer_path_failure_refuses_readiness(tmp_path, monkeypatch, native):
+    """A working chat route must not report a reviewer that cannot answer."""
+    _installed(tmp_path)
+    monkeypatch.setattr(toolchain,'run',lambda args,**kw:'codex-cli 0.162.1')
+    seen=[]
+    _gateway(monkeypatch, seen, native=native)
+    with pytest.raises(RuntimeError,match='reviewer'):
+        toolchain.smoke(tmp_path,POLICY,inference=True)
+
+
+def test_reviewer_path_gateway_error_refuses_readiness(tmp_path, monkeypatch):
+    from model_gateway.client import GatewayError
+    _installed(tmp_path)
+    monkeypatch.setattr(toolchain,'run',lambda args,**kw:'codex-cli 0.162.1')
+    from model_gateway import client
+    def answer(operation,payload,**kw):
+        if operation=='native': raise GatewayError('unavailable')
+        return {'text':'RADON_TOOLCHAIN_OK'}
+    monkeypatch.setattr(client,'request',answer)
+    with pytest.raises((RuntimeError,)):
+        toolchain.smoke(tmp_path,POLICY,inference=True)
