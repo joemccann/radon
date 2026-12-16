@@ -147,6 +147,22 @@ def test_malformed_gateway_envelopes_fail_closed(monkeypatch, reply):
         model_ladder.complete_text_json("test")
 
 
+def test_gemini_decisions_consumer_does_not_read_candidate_credentials(monkeypatch, tmp_path):
+    from research import gemini_decisions as gd
+    calls = []
+    monkeypatch.setattr(gd, "_gateway_request", lambda op, payload, **kw: calls.append((op, payload)) or {
+        "answers": {"publisher": {"type": "choice", "choice": "SEB", "confidence": 0.99},
+                    "publisher_identifiable": {"type": "noul", "noul": 0.99, "confidence": 0.99}},
+        "usage": {"total_input_tokens": 12},
+    })
+    result = gd.classify(title="x", excerpt="SEB note", pages={1: "SEB Nordic Alert " * 20},
+                         root=tmp_path, env={"RADON_GEMINI_DECISIONS": "on", "GEMINI_API_KEY": "must-stay-in-app"},
+                         content_hash="a" * 64)
+    assert calls[0][0] == "decisions"
+    assert "must-stay-in-app" not in repr(calls)
+    assert result.mapped.publisher == "SEB"
+
+
 def test_clairic_consumer_does_not_read_candidate_credentials(monkeypatch):
     from research import clairic
     calls = []

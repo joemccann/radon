@@ -23,10 +23,11 @@ PAGES = {1: "Cboe Global Markets Macro Volatility Digest October 26, 2026\n" + W
 
 
 def decide(*, pages=PAGES, folders=CBOE_FOLDERS, title="Macro Volatility Digest Oct26", root=None,
-           index=None, book=None, note=None, summary=SUMMARY):
+           index=None, book=None, note=None, summary=SUMMARY, env=None):
     return mf.decide(article_id="4AJs5Adl2Yp", title=title, folders=folders, folder_date="2026-10-26",
                      pages=pages, created=None, summary=summary, root=root or Path("/nonexistent"),
-                     book_tickers=lambda: book, index=index or {}, note=note)
+                     book_tickers=lambda: book, index=index or {}, note=note,
+                     env=env if env is not None else {"RADON_GEMINI_DECISIONS": "off"})
 
 
 def test_identity_uses_the_marketdesk_institution_folder_as_publisher():
@@ -73,7 +74,8 @@ def test_topic_folder_institution_is_not_held_as_unknown():
     decision = mf.decide(article_id="4AJs5Adl2Yp", title="Desk note",
                          folders=["2026", "November", "Nov 28", "Nuclear"], folder_date="2026-11-28",
                          pages={1: "Desk note\n" + WORDS}, created=None, summary=SUMMARY, root=Path("/nonexistent"),
-                         book_tickers=lambda: None, index={}, publisher="Nuclear", institution="Stifel")
+                         book_tickers=lambda: None, index={}, publisher="Nuclear", institution="Stifel",
+                         env={"RADON_GEMINI_DECISIONS": "off"})
     assert decision.identity.publisher == "Stifel"
     assert decision.identity.publisher_source == "metadata"
     assert decision.reason_code != "PUBLISHER_UNKNOWN"

@@ -49,7 +49,7 @@ import tempfile  # noqa: E402
 import time  # noqa: E402
 
 from api.db_http import DbHttpError  # noqa: E402
-from research import equity_admission, force_include, rendered_copy
+from research import equity_admission, force_include, gemini_decisions, rendered_copy
 from research.assets import URL_PREFIX  # noqa: E402
 from research.dropbox_writer import DropboxError  # noqa: E402
 from research.marketdesk_auth import PREVIEW_QUOTA  # noqa: E402
@@ -333,7 +333,20 @@ def _enqueue_published_pdf(deps: Deps, ref) -> None:
         _log(f"pdf enqueue for {ref.article_id} skipped: {type(exc).__name__}")
 
 
-def _process(ref, *, session, workdir: Path, deps: Deps, counts: dict, summary_wait_hours: int) -> None:
+def _tally_gemini(counts: dict, review: dict) -> None:
+    blob = review.get("gemini") if isinstance(review.get("gemini"), dict) else {}
+    counts["gemini_calls"] += int(blob.get("calls") or 0)
+    counts["gemini_cached"] += 1 if blob.get("cached") else 0
+    counts["gemini_skipped"] += 1 if blob.get("skipped") else 0
+    counts["gemini_input_tokens"] += int(blob.get("input_tokens") or 0)
+    if blob.get("spend_corrupt") or blob.get("spent_today") == "corrupt":
+        counts["gemini_spend_corrupt"] = 1
+    if not blob.get("skipped"):
+        counts["gemini_cost_usd"] = round(
+            float(counts.get("gemini_cost_usd") or 0) + float(blob.get("cost_usd") or 0), 8)
+
+
+def _process(ref, *, session, workdir: Path, deps: Deps, counts: dict, summary_wait_hours: int, env) -> None:
     store = deps.store
     post_id = stable_post_id("marketdesk:" + ref.article_id, "article")
     existing = store.post_source(post_id)
@@ -381,8 +394,9 @@ def _process(ref, *, session, workdir: Path, deps: Deps, counts: dict, summary_w
         index=fingerprint_index(root, store.published_fingerprints()), note=store.note_for(ref.article_id),
         publisher=getattr(article, "publisher", None),
         institution=getattr(getattr(article, "ref", None), "institution", None),
-        sender=getattr(article, "sender", None))
+        sender=getattr(article, "sender", None), content_hash=sha, env=env)
     review = decision.review
+    _tally_gemini(counts, review)
     review["document"].update(source_url=ref.url, evidence_kind="article", page_count=0)
     work = {"key": "marketdesk:" + ref.article_id, "folder_date": folder_date,
             "metadata": {"id": ref.article_id, "name": f"{title}.pdf"}}
@@ -486,6 +500,7 @@ def _excluded(ref) -> bool:
 def _scrape(*, env, deps: Deps, workdir: Path, counts: dict, notes: dict) -> None:
     store = deps.store
     started = deps.clock()
+    gemini_decisions.reset_cycle()
     max_per_cycle = _positive_int(env, "MARKETDESK_MAX_PER_CYCLE", DEFAULT_MAX_PER_CYCLE)
     lookback = _positive_int(env, "MARKETDESK_LOOKBACK_HOURS", DEFAULT_LOOKBACK_HOURS)
     summary_wait = _positive_int(env, "MARKETDESK_SUMMARY_WAIT_HOURS", DEFAULT_SUMMARY_WAIT_HOURS)
@@ -514,7 +529,7 @@ def _scrape(*, env, deps: Deps, workdir: Path, counts: dict, notes: dict) -> Non
             continue
         try:
             _process(ref, session=session, workdir=workdir, deps=deps, counts=counts,
-                     summary_wait_hours=summary_wait)
+                     summary_wait_hours=summary_wait, env=env)
             attempted += 1
         except SummaryPending as exc:
             store.park(ref.article_id, str(exc))
@@ -641,7 +656,9 @@ def run_cycle(*, env=os.environ, deps: Deps | None = None) -> dict:
     deps = deps or default_deps()
     counts = dict.fromkeys(("listed", "excluded", "unseen", "pending", "published", "held", "dropped", "requeued",
                             "healed", "failed", "parked", "retired", "skipped", "deferred", "quota_deferred", "uploaded",
-                            "upload_skipped", "upload_failed"), 0)
+                            "upload_skipped", "upload_failed", "gemini_calls", "gemini_cached", "gemini_skipped",
+                            "gemini_input_tokens", "gemini_spend_corrupt"), 0)
+    counts["gemini_cost_usd"] = 0.0
     notes: dict = {}
     workdir = Path(tempfile.mkdtemp(prefix="marketdesk-"))
     try:

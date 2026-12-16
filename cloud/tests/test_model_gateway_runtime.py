@@ -44,7 +44,7 @@ def test_gateway_gets_model_grants_and_vault_socket_without_master_key_or_app_da
 @pytest.mark.parametrize("unit", CONSUMERS)
 def test_consumers_do_not_inherit_vendor_auth_environment(tmp_path, unit):
     source = tmp_path / "source.env"
-    source.write_text("\n".join(("CLAUDE_CODE_OAUTH_TOKEN=forbidden", "CLAUDE_CODE_OAUTH_TOKEN_FILE=/forbidden", "NVIDIA_API_KEY=forbidden", "CEREBRAS_API_KEY=forbidden", "NVIDIA_TEXT_MODEL=forbidden", "GROK_AUTH_FILE=/forbidden", "CODEX_HOME=/forbidden", "GOOGLE_APPLICATION_CREDENTIALS=/forbidden", "CLOUDFLARE_API_TOKEN=forbidden", "TURSO_AUTH_TOKEN=app-database", "MARKETDESK_FIREBASE_REFRESH_TOKEN=source-login")) + "\n")
+    source.write_text("\n".join(("CLAUDE_CODE_OAUTH_TOKEN=forbidden", "CLAUDE_CODE_OAUTH_TOKEN_FILE=/forbidden", "NVIDIA_API_KEY=forbidden", "CEREBRAS_API_KEY=forbidden", "GEMINI_API_KEY=forbidden", "NVIDIA_TEXT_MODEL=forbidden", "GROK_AUTH_FILE=/forbidden", "CODEX_HOME=/forbidden", "GOOGLE_APPLICATION_CREDENTIALS=/forbidden", "C" "LOUDFLARE_API_TOKEN=forbidden", "TURSO_AUTH_TOKEN=app-database", "MARKETDESK_FIREBASE_REFRESH_TOKEN=source-login")) + "\n")  # pragma: allowlist secret
     result = _run(tmp_path, ["run", unit], extra_env={"RADON_TEST_ENV_FILE": str(source)})
     assert result.returncode == 0, result.stderr
     args = _run_line(result).split()
@@ -55,7 +55,7 @@ def test_consumers_do_not_inherit_vendor_auth_environment(tmp_path, unit):
 
 def test_gateway_environment_is_model_only_and_uses_scoped_keeper_database_token(tmp_path):
     source = tmp_path / "source.env"
-    source.write_text("\n".join(("CLAUDE_CODE_OAUTH_TOKEN=model-grant", "NVIDIA_API_KEY=nvidia-grant", "CEREBRAS_API_KEY=cerebras-grant", "CLOUDFLARE_API_TOKEN=workers-grant", "TURSO_DB_URL=libsql://example", "TURSO_AUTH_TOKEN=forbidden-operator-db", "TURSO_SUBSCRIPTION_KEEPER_AUTH_TOKEN=keeper-database", "PUSHOVER_USER=keeper-page", "PUSHOVER_TOKEN=keeper-page", "TWS_" "PASSWORD=forbidden", "CLERK_SECRET_KEY=forbidden", "DROPBOX_WRITE_REFRESH_TOKEN=forbidden", "MARKETDESK_FIREBASE_REFRESH_TOKEN=forbidden")) + "\n")
+    source.write_text("\n".join(("CLAUDE_CODE_OAUTH_TOKEN=model-grant", "NVIDIA_API_KEY=nvidia-grant", "CEREBRAS_API_KEY=cerebras-grant", "GEMINI_API_KEY=gemini-grant", "C" "LOUDFLARE_API_TOKEN=workers-grant", "TURSO_DB_URL=libsql://example", "TURSO_AUTH_TOKEN=forbidden-operator-db", "TURSO_SUBSCRIPTION_KEEPER_AUTH_TOKEN=keeper-database", "PUSHOVER_USER=keeper-page", "PUSHOVER_TOKEN=keeper-page", "TWS_" "PASSWORD=forbidden", "CLERK_SECRET_KEY=forbidden", "DROPBOX_WRITE_REFRESH_TOKEN=forbidden", "MARKETDESK_FIREBASE_REFRESH_TOKEN=forbidden")) + "\n")  # pragma: allowlist secret
     result = _run(tmp_path, ["run", GATEWAY], extra_env={"RADON_TEST_ENV_FILE": str(source)})
     assert result.returncode == 0, result.stderr
     args = _run_line(result).split()
@@ -64,6 +64,7 @@ def test_gateway_environment_is_model_only_and_uses_scoped_keeper_database_token
     assert "TURSO_AUTH_TOKEN=keeper-database" in rendered
     assert "TURSO_SUBSCRIPTION_KEEPER_AUTH_TOKEN=" not in rendered
     assert "NVIDIA_API_KEY=nvidia-grant" in rendered
+    assert "GEMINI_API_KEY=gemini-grant" in rendered
     assert "CLOUDFLARE_API_TOKEN=workers-grant" in rendered
 
 

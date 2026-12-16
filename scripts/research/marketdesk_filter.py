@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
-from research import equity_admission, force_include, identify, novelty
+from research import equity_admission, force_include, gemini_decisions, identify, novelty
 
 # The retired PDF pipeline's published-document fingerprints; still read so
 # MarketDesk never republishes a document it already covered.
@@ -65,7 +65,8 @@ def fingerprint_index(root, ledger_rows) -> dict:
 def decide(*, article_id: str, title: str, folders: list[str], folder_date: str, pages: dict, created,
            summary: list[str], root, book_tickers: Callable[[], Any], index: dict,
            note: dict | None = None, publisher: str | None = None, institution: str | None = None,
-           sender: str | None = None) -> Decision:
+           sender: str | None = None, pdf_bytes: bytes | None = None, content_hash: str | None = None,
+           env=None) -> Decision:
     root = Path(root)
     note = note if isinstance(note, dict) else {}
     metadata = _metadata(article_id, title, folders)
@@ -97,9 +98,35 @@ def decide(*, article_id: str, title: str, folders: list[str], folder_date: str,
         review["audit"].append({"dropped": "SOURCE_MATERIAL_MISSING"})
         review.update(outcome="dropped", reason_code="SOURCE_MATERIAL_MISSING")
         return done("dropped", "SOURCE_MATERIAL_MISSING")
+
+    others = {k: v for k, v in index.items() if k != "marketdesk:" + article_id}
+    duplicate = novelty.duplicate_of(fp, {k: v[0] for k, v in others.items()})
+    review["novelty"] = {"fingerprint": fp, "duplicate_of": duplicate}
+    other_pub = others[duplicate][1] if duplicate else None
+    if duplicate and not (always and other_pub and other_pub != ident.publisher):
+        review.update(outcome="dropped", reason_code="DUPLICATE_OF_PUBLISHED")
+        return done("dropped", "DUPLICATE_OF_PUBLISHED")
+
+    gemini = gemini_decisions.classify(
+        title=title, file_name=metadata["name"], excerpt=str(review["document"].get("excerpt") or ""),
+        pages=pages, identity=ident, pdf_bytes=pdf_bytes, content_hash=content_hash, root=root, env=env)
+    review["gemini"] = gemini.audit
+    mapped = gemini.mapped
+    if mapped and mapped.publisher:
+        ident.publisher = mapped.publisher
+        ident.publisher_source = "gemini"
+        review["identity"] = ident.as_dict()
+
     if ident.publisher == "unknown":
         # Joe McCann, Dec 15 2026: an unknown publisher no longer holds; continue admission.
         review["audit"].append({"publisher_unknown_admitted": "PUBLISHER_UNKNOWN"})
+
+    # Skip the equity regex only for a confident not-named-company answer.
+    # Always-publish desks and Deutsche Bank positioning stay on equity_admission.
+    if mapped and mapped.skip_equity and not always and not forced:
+        review["equity_admission"] = {"outcome": "publish", "reason_code": None,
+                                      "subjects": [], "source": "gemini"}
+        return done("publish")
 
     eligibility, reason, subjects = equity_admission.decide(
         metadata["name"], text, doc_type=ident.doc_type, book_tickers=book_tickers)
@@ -112,14 +139,6 @@ def decide(*, article_id: str, title: str, folders: list[str], folder_date: str,
         else:
             review["audit"].append({eligibility: reason})
             return done(eligibility, reason)
-
-    others = {k: v for k, v in index.items() if k != "marketdesk:" + article_id}
-    duplicate = novelty.duplicate_of(fp, {k: v[0] for k, v in others.items()})
-    review["novelty"] = {"fingerprint": fp, "duplicate_of": duplicate}
-    other_pub = others[duplicate][1] if duplicate else None
-    if duplicate and not (always and other_pub and other_pub != ident.publisher):
-        review.update(outcome="dropped", reason_code="DUPLICATE_OF_PUBLISHED")
-        return done("dropped", "DUPLICATE_OF_PUBLISHED")
 
     # Copy generation sees the original source summary and images directly.
     # No preliminary model relevance verdict can exclude eligible research.

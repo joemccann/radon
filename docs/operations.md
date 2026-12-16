@@ -1378,8 +1378,12 @@ of the host state (no data, media or lease binds), plus the newsfeed's
 isolation (the job reads the marketdesk.ai JSON API over HTTPS, no
 browser): bridge network, `/etc/radon/seccomp/chromium.json` (start refused
 without it), `--shm-size 512m`, an env allowlist (Turso, `THEMARKETEAR_*`,
-`MARKETDESK_*`, `DROPBOX_WRITE_*`) and the read-only inference socket.
-Provider grants and model API keys stay on the gateway.
+`MARKETDESK_*`, `DROPBOX_WRITE_*`, `RADON_GEMINI_DECISIONS`,
+`RADON_GEMINI_DECISIONS_DAILY_USD`) and the read-only inference socket.
+Provider grants and model-ladder API keys stay on the gateway.
+`GEMINI_API_KEY` is Decision 2 classification only on
+`radon-model-gateway.service` (`/etc/radon/env`); MarketDesk never receives
+it. Unset keeps identify plus equity_admission. Spec: [MarketDesk research](marketdesk-research.md).
 `TimeoutStartSec=270`, `StartLimitBurst=10` per 1800s. Heartbeats
 `marketdesk-research` (`service_cycle`) and `marketdesk-dropbox` (`ok`, `paused`
 when write credentials are absent, `error`), both 15 minutes. Runbook:
