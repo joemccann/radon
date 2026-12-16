@@ -223,6 +223,12 @@ def refresh_catalog(payload: dict) -> dict:
 
 
 
+def decisions(payload: dict) -> dict:
+    from . import _decisions_backend as backend
+    _fields(payload, {"model", "input", "questions"})
+    return backend.create(payload)
+
+
 def clairic(payload: dict) -> dict:
     from . import _clairic_backend as backend
     _fields(payload, {"state", "folder_date", "include_publisher"})
@@ -246,7 +252,8 @@ def clairic(payload: dict) -> dict:
 
 def dispatch(operation: str, payload: dict) -> dict:
     operations = {"embed": embed, "x-search": x_search,
-                  "forecast": forecast, "clairic": clairic, "validate-credential": validate_credential,
+                  "forecast": forecast, "clairic": clairic, "decisions": decisions,
+                  "validate-credential": validate_credential,
                   "refresh-catalog": refresh_catalog}
     if operation not in operations:
         raise ValueError("unsupported specialized model operation")

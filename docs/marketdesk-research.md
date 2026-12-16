@@ -89,8 +89,9 @@ issuer-research sections cannot be admitted under a broad desk-note title.
    always-publish desk exception. This exception does not override eligibility.
    Duplicate detection stays on `research.novelty` fingerprints; a content score
    cannot see duplicates.
-5. When `GEMINI_API_KEY` is set and `RADON_GEMINI_DECISIONS` is not `off`,
-   `research.gemini_decisions` asks Gemini Decision 2 (`gemini-decision-2`) for
+5. When `RADON_GEMINI_DECISIONS` is not `off`, `research.gemini_decisions`
+   asks the model gateway (`decisions`) for Gemini Decision 2 (`gemini-decision-2`)
+   answers:
    publisher, whether the publisher is identifiable, whether the note is about
    a named company, scope, and a logged `publish_worthy` score, in one call.
    Cheap skips (empty source, duplicates, non-PDF bytes) never call the API.
@@ -110,9 +111,12 @@ issuer-research sections cannot be admitted under a broad desk-note title.
    daily USD cap (default $1, `RADON_GEMINI_DECISIONS_DAILY_USD`, 0 is
    unlimited), HTTP timeout 15s with SDK retries off, a 20s per-doc / 60s
    per-cycle budget, or 429/5xx after three bounded outer retries fall back to
-   identify plus equity_admission. Cycle JSON prints `gemini_calls`,
+   identify plus equity_admission, including a missing gateway key or an
+   unreachable gateway. Cycle JSON prints `gemini_calls`,
    `gemini_cached`, `gemini_skipped`, `gemini_input_tokens`,
-   `gemini_cost_usd`; `research_outcomes.context_json` mirrors the same blob.
+   `gemini_cost_usd`, and `gemini_spend_corrupt` when the spend file cannot
+   be read; `research_outcomes.context_json` mirrors the same blob.
+   `GEMINI_API_KEY` is set on `radon-model-gateway.service` via `/etc/radon/env`.
    The model ladder is unchanged.
 6. The source summary and images proceed to grounded copy generation without
    a generic model relevance SELECT. The final generated title, body and rendered figure captions are checked for
@@ -176,7 +180,7 @@ fetched with a cookie-less opener that never follows redirects.
 |---|---|
 | `scripts/research/marketdesk_job.py` | One cycle: held-expiry sweep, operator feedback, policy replay, scrape, admission, publish, Dropbox outbox, health. Timer entry point, run by path. |
 | `scripts/research/marketdesk_filter.py` | MarketDesk source, issuer eligibility and novelty admission before grounded copy. |
-| `scripts/research/gemini_decisions.py` | Optional Gemini Decision 2 overlay on publisher and named-company gates after cheap skips. |
+| `scripts/research/gemini_decisions.py` | Optional Gemini Decision 2 overlay on publisher and named-company gates after cheap skips. Calls the model gateway `decisions` operation; never holds the SDK or `GEMINI_API_KEY`. |
 | `scripts/research/marketdesk_auth.py` | Firebase refresh-token exchange, password fallback, `POST /api/user/login`, cookie session with one re-login on a signed-out answer. |
 | `scripts/research/marketdesk_bootstrap.py` | Laptop only. `--from-cdp` reads the Firebase refresh token from a signed-in marketdesk.ai tab in Chrome; `--check` exchanges it, logs in and lists. Never run in a unit. |
 | `scripts/research/marketdesk_scrape.py` | JSON API client: latest listing, summary, chart images, folder chain, PDF blob, PNG re-encode. |

@@ -2847,7 +2847,6 @@ def test_marketdesk_env_file_carries_only_its_allowlisted_keys(tmp_path: Path) -
         "MARKETDESK_LOOKBACK_HOURS",
         "MARKETDESK_SUMMARY_WAIT_HOURS",
         "MARKETDESK_ASSET_HOSTS",
-        "GEMINI_API_KEY",
         "RADON_GEMINI_DECISIONS",
         "RADON_GEMINI_DECISIONS_DAILY_USD",
         "DROPBOX_WRITE_APP_KEY",
@@ -2862,6 +2861,9 @@ def test_marketdesk_env_file_carries_only_its_allowlisted_keys(tmp_path: Path) -
         "RADON_LADDER_ALLOW_PREPAID",
         "XAI_API_KEY",
         "OPENAI_API_KEY",
+        "GEMINI_API_KEY",
+        "NVIDIA_API_KEY",
+        "CEREBRAS_API_KEY",
         "PLAYWRIGHT_CHROMIUM_EXECUTABLE",  # no browser in this unit since the JSON API rewrite
         "PLAYWRIGHT_CHROMIUM_SANDBOX",
         "DROPBOX_APP_KEY",

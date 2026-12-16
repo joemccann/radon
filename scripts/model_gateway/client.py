@@ -18,7 +18,8 @@ CONTROL_OPERATIONS = frozenset({"refresh", "refresh-status", "refresh-catalog", 
 MAX_REQUEST_BYTES = 16 * 1024 * 1024
 MAX_RESPONSE_BYTES = 4 * 1024 * 1024
 OPERATIONS = frozenset({"json", "vision", "chat", "embed", "x-search", "forecast", "models", "status",
-                        "validate-credential", "refresh-catalog", "refresh", "refresh-status", "native", "clairic"})
+                        "validate-credential", "refresh-catalog", "refresh", "refresh-status", "native", "clairic",
+                        "decisions"})
 
 
 MODEL_SECRET_ENV = frozenset({

@@ -169,7 +169,7 @@ class Gateway:
         if operation not in OPERATIONS or not isinstance(payload, dict):
             raise GatewayError("invalid_request", "Unknown model operation", 400)
         defaults = {"native": 270, "forecast": 300, "x-search": 300, "clairic": 12,
-                    "refresh-catalog": 180, "refresh": 180,
+                    "decisions": 16, "refresh-catalog": 180, "refresh": 180,
                     "validate-credential": 12, "models": 10, "status": 10, "refresh-status": 10}
         field = {"chat": "timeoutMs", "json": "read_timeout", "native": "timeout_seconds"}.get(operation)
         default = 45_000 if operation == "chat" else defaults.get(operation, 120)
@@ -225,10 +225,10 @@ class Gateway:
                 with self._scope(state, cancelled):
                     return complete(payload)
             from .specialized import dispatch
-            budgets = {"forecast": 300, "x-search": 300, "clairic": 12, "embed": 120, "validate-credential": 12, "refresh-catalog": 180}
+            budgets = {"forecast": 300, "x-search": 300, "clairic": 12, "decisions": 16, "embed": 120, "validate-credential": 12, "refresh-catalog": 180}
             budget = bounded(budgets.get(operation, 120), .1, 300)
             state = {"deadline": self.clock() + budget, "seen": set()}
-            lock_name = {"embed": "nvidia" if payload.get("dimensions") == 2048 else "embed", "x-search": "grok", "clairic": "clairic", "forecast": "forecast"}.get(operation)
+            lock_name = {"embed": "nvidia" if payload.get("dimensions") == 2048 else "embed", "x-search": "grok", "clairic": "clairic", "forecast": "forecast", "decisions": "gemini"}.get(operation)
             lock = self.provider_locks.setdefault(lock_name, threading.RLock()) if lock_name else None
             with self._scope(state, cancelled) as scope:
                 scope.slice_seconds = budget

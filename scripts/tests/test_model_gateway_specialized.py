@@ -4,7 +4,7 @@ import pytest
 from model_gateway import specialized
 
 
-@pytest.mark.parametrize("operation", ["embed", "x-search", "forecast", "validate-credential", "refresh-catalog"])
+@pytest.mark.parametrize("operation", ["embed", "x-search", "forecast", "validate-credential", "refresh-catalog", "decisions"])
 def test_specialized_rejects_unknown_transport_fields(operation):
     with pytest.raises(ValueError):
         specialized.dispatch(operation, {"url": "http://169.254.169.254/"})
@@ -150,6 +150,46 @@ def test_inventory_refresh_failure_keeps_previous_metadata(monkeypatch):
     assert any(row["id"] == "grok-latest" for row in result["models"])
     assert result["failures"] == {"xai": "metadata_unavailable"}
     assert "sensitive-provider-body" not in str(result)
+
+
+def test_decisions_uses_gateway_sdk_and_key(monkeypatch):
+    from model_gateway import _decisions_backend as backend
+    from model_gateway.client import GatewayError
+    monkeypatch.setenv("GEMINI_API_KEY", "service-grant")
+    seen = []
+
+    class Client:
+        def __init__(self, key):
+            seen.append(key)
+            self.decisions = self
+
+        def create(self, **kwargs):
+            seen.append(kwargs)
+            return {"answers": {"publisher": {"type": "choice", "choice": "SEB", "confidence": 0.9}},
+                    "usage": {"total_input_tokens": 10}}
+
+    monkeypatch.setattr(backend, "_new_client", Client)
+    result = specialized.decisions({
+        "model": "gemini-decision-2",
+        "input": [{"type": "text", "text": "SEB Nordic Alert"}],
+        "questions": {"publisher": {"type": "choice", "instructions": "Who published this?",
+                                    "criteria": {"SEB": "SEB", "other": "other"}}},
+    })
+    assert result["answers"]["publisher"]["choice"] == "SEB"
+    assert seen[0] == "service-grant"
+    assert seen[1]["model"] == "gemini-decision-2"
+
+
+def test_decisions_missing_key_is_missing_credentials(monkeypatch):
+    from model_gateway.client import GatewayError
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    with pytest.raises(GatewayError) as err:
+        specialized.decisions({
+            "model": "gemini-decision-2",
+            "input": [{"type": "text", "text": "note"}],
+            "questions": {"publisher": {"type": "choice", "instructions": "who"}},
+        })
+    assert err.value.code == "missing_credentials"
 
 
 def test_clairic_native_timeout_is_clamped_by_service_scope(monkeypatch):

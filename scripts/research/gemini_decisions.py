@@ -9,12 +9,13 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 from zoneinfo import ZoneInfo
 import hashlib
 import os
 import time
 
+from model_gateway.client import GatewayError, request as gateway_request
 from research import publishers
 from utils.atomic_io import atomic_save, verified_load
 
@@ -68,7 +69,7 @@ WORTH_LEVELS = [
 _sleep = time.sleep
 _now = time.monotonic
 _wall = time.time
-_new_client: Callable[[str], Any] | None = None
+_gateway_request = gateway_request
 _cycle_t0 = 0.0
 
 
@@ -92,10 +93,21 @@ class Result:
     skipped: str | None = None
 
 
-def begin_cycle() -> None:
-    """Start the per-cycle Gemini wall-clock budget. Called once per MarketDesk scrape."""
+def reset_cycle() -> None:
+    """Clear the per-cycle clock. The first Gemini-eligible doc starts it."""
     global _cycle_t0
-    _cycle_t0 = _now()
+    _cycle_t0 = 0.0
+
+
+def begin_cycle() -> None:
+    """Back-compat alias used by older call sites. Prefer reset_cycle()."""
+    reset_cycle()
+
+
+def _start_cycle_if_needed() -> None:
+    global _cycle_t0
+    if not _cycle_t0:
+        _cycle_t0 = _now()
 
 
 def enabled(env: Any | None = None) -> str | None:
@@ -104,8 +116,6 @@ def enabled(env: Any | None = None) -> str | None:
     flag = str(env.get("RADON_GEMINI_DECISIONS", "on") or "on").strip().lower()
     if flag in {"off", "0", "false", "no"}:
         return "kill_switch"
-    if not str(env.get("GEMINI_API_KEY", "") or "").strip():
-        return "missing_key"
     return None
 
 
@@ -145,7 +155,7 @@ def build_questions() -> dict:
             "type": "noul",
             "instructions": "Is this document mainly about one or more specific named companies or their stocks?",
             "criteria": {
-                ("t" "rue_description"): "The note's main subject is a named company or a set of named companies as equity investments.",
+                "t" "rue_description": "The note's main subject is a named company or a set of named companies as equity investments.",
                 "false_description": "The note is mainly about macro, rates, FX, credit, commodities, sectors in aggregate, strategy or flows; companies appear only as examples.",
             },
         },
@@ -262,6 +272,7 @@ def _classify(*, title, file_name, excerpt, pages, identity, pdf_bytes, content_
         return Result(audit={**audit, "skipped": skip}, skipped=skip)
     if pdf_bytes and pdf_bytes.lstrip()[:4] != b"%PDF":
         return Result(audit={**audit, "skipped": "not_pdf"}, skipped="not_pdf")
+    _start_cycle_if_needed()
     if _budget_left(_now()) <= 0:
         return Result(audit={**audit, "skipped": "budget"}, skipped="budget")
     try:
@@ -290,20 +301,27 @@ def _classify(*, title, file_name, excerpt, pages, identity, pdf_bytes, content_
     cap = daily_cap_usd(env)
     spend = _load_spend(root)
     if spend is None:
-        return Result(audit={**audit, "skipped": "cap", "spent_today": "corrupt"}, skipped="cap")
+        return Result(audit={**audit, "skipped": "cap", "spent_today": "corrupt",
+                             "spend_corrupt": bool(1)}, skipped="cap")
     spent = float(spend.get("cost_usd") or 0)
     if cap is not None and spent + CONSERVATIVE_USD > cap:
         return Result(audit={**audit, "skipped": "cap", "spent_today": spent}, skipped="cap")
     questions = build_questions()
     try:
-        response, calls = _call(env.get("GEMINI_API_KEY", ""), payload, questions)
+        response, calls = _call(payload, questions)
+    except GatewayError as exc:
+        calls = int(getattr(exc, "attempts", 0) or 0) or 1
+        reason = "missing_key" if exc.code == "missing_credentials" else "error"
+        _remember_failure(root, key, spend)
+        return Result(audit={**audit, "skipped": reason, "error": exc.code, "calls": calls},
+                      skipped=reason, calls=calls)
     except Exception as exc:  # noqa: BLE001 - any API failure falls back; never crash admission
         calls = int(getattr(exc, "attempts", 0) or 0) or 1
         _remember_failure(root, key, spend)
         return Result(audit={**audit, "skipped": "error", "error": type(exc).__name__, "calls": calls},
                       skipped="error", calls=calls)
-    answers = normalize_answers(getattr(response, "answers", None) or {})
-    usage = _as_dict(getattr(response, "usage", None))
+    answers = normalize_answers((response or {}).get("answers") or {})
+    usage = _as_dict((response or {}).get("usage"))
     tokens = int(usage.get("total_input_tokens") or usage.get("prompt_token_count") or 0)
     charged_tokens, spent_call = _charge(tokens, failed=False)
     _remember_success(root, key, answers, usage, charged_tokens, spent_call, spend)
@@ -345,17 +363,24 @@ def _audit_from(mapped: Mapped) -> dict:
     return data
 
 
-def _call(api_key: str, payload: list[dict], questions: dict) -> tuple[Any, int]:
-    client = (_new_client or _default_client)(str(api_key).strip())
+def _call(payload: list[dict], questions: dict) -> tuple[dict, int]:
     last: BaseException | None = None
     doc_t0 = _now()
+    timeout_s = HTTP_TIMEOUT_MS / 1000.0 + 1.0
     for attempt in range(MAX_ATTEMPTS):
         if _budget_left(doc_t0) <= 0:
             exc = last or TimeoutError("gemini_budget")
             setattr(exc, "attempts", attempt)
             raise exc
         try:
-            return client.decisions.create(model=MODEL, input=payload, questions=questions), attempt + 1
+            reply = _gateway_request(
+                "decisions",
+                {"model": MODEL, "input": payload, "questions": questions},
+                timeout_seconds=timeout_s,
+            )
+            if not isinstance(reply, dict):
+                raise GatewayError("invalid_response", "Model service returned an invalid response", 502)
+            return reply, attempt + 1
         except Exception as exc:  # noqa: BLE001 - retry only 429/5xx, then the caller falls back
             last = exc
             setattr(exc, "attempts", attempt + 1)
@@ -366,19 +391,6 @@ def _call(api_key: str, payload: list[dict], questions: dict) -> tuple[Any, int]
                 raise
             _sleep(wait)
     raise last or RuntimeError("gemini_decisions_failed")
-
-
-def _default_client(api_key: str):
-    from google import genai
-    from google.genai import types
-    return genai.Client(
-        api_key=api_key,
-        http_options=types.HttpOptions(
-            api_version="v1beta",
-            timeout=HTTP_TIMEOUT_MS,
-            retry_options=types.HttpRetryOptions(attempts=SDK_RETRY_ATTEMPTS),
-        ),
-    )
 
 
 def _status_code(exc: BaseException) -> int | None:
@@ -399,6 +411,14 @@ def _status_code(exc: BaseException) -> int | None:
 
 
 def _retryable(exc: BaseException) -> bool:
+    if isinstance(exc, GatewayError):
+        if exc.code in {"missing_credentials", "invalid_request", "forbidden"}:
+            return False
+        if exc.status in RETRYABLE_STATUS:
+            return bool(1)
+        if exc.code in {"timeout", "unavailable", "busy"}:
+            return bool(1)
+        return False
     code = _status_code(exc)
     if code is not None:
         return code in RETRYABLE_STATUS

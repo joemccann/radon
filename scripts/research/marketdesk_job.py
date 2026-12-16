@@ -339,6 +339,8 @@ def _tally_gemini(counts: dict, review: dict) -> None:
     counts["gemini_cached"] += 1 if blob.get("cached") else 0
     counts["gemini_skipped"] += 1 if blob.get("skipped") else 0
     counts["gemini_input_tokens"] += int(blob.get("input_tokens") or 0)
+    if blob.get("spend_corrupt") or blob.get("spent_today") == "corrupt":
+        counts["gemini_spend_corrupt"] = 1
     if not blob.get("skipped"):
         counts["gemini_cost_usd"] = round(
             float(counts.get("gemini_cost_usd") or 0) + float(blob.get("cost_usd") or 0), 8)
@@ -498,7 +500,7 @@ def _excluded(ref) -> bool:
 def _scrape(*, env, deps: Deps, workdir: Path, counts: dict, notes: dict) -> None:
     store = deps.store
     started = deps.clock()
-    gemini_decisions.begin_cycle()
+    gemini_decisions.reset_cycle()
     max_per_cycle = _positive_int(env, "MARKETDESK_MAX_PER_CYCLE", DEFAULT_MAX_PER_CYCLE)
     lookback = _positive_int(env, "MARKETDESK_LOOKBACK_HOURS", DEFAULT_LOOKBACK_HOURS)
     summary_wait = _positive_int(env, "MARKETDESK_SUMMARY_WAIT_HOURS", DEFAULT_SUMMARY_WAIT_HOURS)
@@ -655,7 +657,7 @@ def run_cycle(*, env=os.environ, deps: Deps | None = None) -> dict:
     counts = dict.fromkeys(("listed", "excluded", "unseen", "pending", "published", "held", "dropped", "requeued",
                             "healed", "failed", "parked", "retired", "skipped", "deferred", "quota_deferred", "uploaded",
                             "upload_skipped", "upload_failed", "gemini_calls", "gemini_cached", "gemini_skipped",
-                            "gemini_input_tokens"), 0)
+                            "gemini_input_tokens", "gemini_spend_corrupt"), 0)
     counts["gemini_cost_usd"] = 0.0
     notes: dict = {}
     workdir = Path(tempfile.mkdtemp(prefix="marketdesk-"))

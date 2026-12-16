@@ -11,6 +11,7 @@ import pytest
 
 SCRIPTS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SCRIPTS))
+from model_gateway.client import GatewayError  # noqa: E402
 from research import gemini_decisions as gd  # noqa: E402
 from research import marketdesk_filter as mf  # noqa: E402
 from research import novelty  # noqa: E402
@@ -37,20 +38,19 @@ class TextError(Exception):
     pass
 
 
-class FakeClient:
+class FakeGateway:
     def __init__(self, responses=None, errors=None):
         self.calls = []
-        self.decisions = self
         self._responses = list(responses or [])
         self._errors = list(errors or [])
 
-    def create(self, **kwargs):
-        self.calls.append(kwargs)
+    def __call__(self, operation, payload, **kwargs):
+        self.calls.append({"operation": operation, **(payload or {})})
         if self._errors:
             raise self._errors.pop(0)
         if self._responses:
             return self._responses.pop(0)
-        return _decision()
+        return _reply()
 
 
 def _decision(*, publisher="SEB", identifiable=0.99, about=0.002, scope="macro_rates_fx_credit",
@@ -67,8 +67,15 @@ def _decision(*, publisher="SEB", identifiable=0.99, about=0.002, scope="macro_r
     return SimpleNamespace(answers=answers, usage=SimpleNamespace(total_input_tokens=tokens, total_output_tokens=0))
 
 
+def _reply(**kwargs):
+    decision = _decision(**kwargs)
+    tokens = kwargs.get("tokens", 3625)
+    return {"answers": gd.normalize_answers(decision.answers),
+            "usage": {"total_input_tokens": tokens, "total_output_tokens": 0}}
+
+
 def _env(**extra):
-    data = {"GEMINI_API_KEY": "test-key", "RADON_GEMINI_DECISIONS": "on"}
+    data = {"RADON_GEMINI_DECISIONS": "on", "GEMINI_API_KEY": "must-stay-in-app"}
     data.update(extra)
     return data
 
@@ -79,17 +86,17 @@ def _reset_gemini_clocks():
     gd._now = time.monotonic
     gd._wall = time.time
     gd._sleep = time.sleep
-    gd._new_client = None
+    gd._gateway_request = gd.gateway_request
     yield
     gd._cycle_t0 = 0.0
     gd._now = time.monotonic
     gd._wall = time.time
     gd._sleep = time.sleep
-    gd._new_client = None
+    gd._gateway_request = gd.gateway_request
 
 
-def _classify(tmp_path, client, **kwargs):
-    gd._new_client = lambda key: client
+def _classify(tmp_path, gateway, **kwargs):
+    gd._gateway_request = gateway
     gd._sleep = lambda _s: None
     kwargs.setdefault("title", "Cautious markets ahead of a central bank intensive week")
     kwargs.setdefault("file_name", "nordic-alert.pdf")
@@ -101,19 +108,24 @@ def _classify(tmp_path, client, **kwargs):
 
 
 def test_missing_key_falls_back_without_a_client(tmp_path):
-    gd._new_client = lambda key: (_ for _ in ()).throw(AssertionError("client must not be built"))
-    result = gd.classify(title="x", root=tmp_path, env={"RADON_GEMINI_DECISIONS": "on"})
-    assert result.skipped == "missing_key" and result.calls == 0 and result.answers == {}
+    calls = []
+    def boom(*a, **k):
+        calls.append(1)
+        raise GatewayError("missing_credentials", "Decision model is unavailable", 503)
+    gd._gateway_request = boom
+    result = gd.classify(title="x", root=tmp_path, env={"RADON_GEMINI_DECISIONS": "on", "GEMINI_API_KEY": "must-stay-in-app"})
+    assert result.skipped == "missing_key" and result.answers == {}
+    assert len(calls) == 1
 
 
 def test_kill_switch_falls_back_even_with_a_key(tmp_path):
-    client = FakeClient()
+    client = FakeGateway()
     result = _classify(tmp_path, client, env=_env(RADON_GEMINI_DECISIONS="off"))
     assert result.skipped == "kill_switch" and client.calls == [] and result.answers == {}
 
 
 def test_cap_reached_falls_back_on_the_next_doc(tmp_path):
-    client = FakeClient(responses=[_decision(tokens=12_000), _decision(tokens=12_000)])
+    client = FakeGateway(responses=[_reply(tokens=12_000), _reply(tokens=12_000)])
     env = _env(RADON_GEMINI_DECISIONS_DAILY_USD="0.003")
     first = _classify(tmp_path, client, env=env, content_hash="a" * 64)
     second = _classify(tmp_path, client, env=env, content_hash="b" * 64,
@@ -123,13 +135,13 @@ def test_cap_reached_falls_back_on_the_next_doc(tmp_path):
 
 
 def test_pre_call_cap_check_blocks_the_crossing_request(tmp_path):
-    client = FakeClient(responses=[_decision(tokens=12_000)])
+    client = FakeGateway(responses=[_reply(tokens=12_000)])
     result = _classify(tmp_path, client, env=_env(RADON_GEMINI_DECISIONS_DAILY_USD="0.001"))
     assert result.skipped == "cap" and client.calls == []
 
 
 def test_failed_call_counts_conservatively_against_the_cap(tmp_path):
-    client = FakeClient(errors=[APIError(400, "no")])
+    client = FakeGateway(errors=[GatewayError("api_error", "Decision model is unavailable", 400)])
     env = _env(RADON_GEMINI_DECISIONS_DAILY_USD="0.003")
     first = _classify(tmp_path, client, env=env, content_hash="a" * 64)
     second = _classify(tmp_path, client, env=env, content_hash="b" * 64,
@@ -140,14 +152,14 @@ def test_failed_call_counts_conservatively_against_the_cap(tmp_path):
 
 
 def test_missing_usage_charges_the_conservative_floor(tmp_path):
-    client = FakeClient(responses=[_decision(tokens=0)])
+    client = FakeGateway(responses=[_reply(tokens=0)])
     result = _classify(tmp_path, client, content_hash="z" * 64)
     assert result.skipped is None
     assert result.audit["cost_usd"] == gd.CONSERVATIVE_USD
 
 
 def test_cache_hit_does_not_call_again(tmp_path):
-    client = FakeClient(responses=[_decision()])
+    client = FakeGateway(responses=[_reply()])
     first = _classify(tmp_path, client, content_hash="c" * 64)
     second = _classify(tmp_path, client, content_hash="c" * 64)
     assert first.cached is False and first.calls == 1
@@ -158,7 +170,7 @@ def test_cache_hit_does_not_call_again(tmp_path):
 
 
 def test_cache_write_failure_still_returns_answers(tmp_path, monkeypatch):
-    client = FakeClient(responses=[_decision()])
+    client = FakeGateway(responses=[_reply()])
     monkeypatch.setattr(gd, "atomic_save", lambda *a, **k: (_ for _ in ()).throw(OSError("disk")))
     result = _classify(tmp_path, client, content_hash="w" * 64)
     assert result.skipped is None and result.answers["publisher"]["choice"] == "SEB"
@@ -166,20 +178,25 @@ def test_cache_write_failure_still_returns_answers(tmp_path, monkeypatch):
 
 def test_corrupt_cache_misses_and_still_calls(tmp_path):
     (tmp_path / gd.CACHE_NAME).write_text("{not-json")
-    client = FakeClient(responses=[_decision()])
+    client = FakeGateway(responses=[_reply()])
     result = _classify(tmp_path, client, content_hash="k" * 64)
     assert result.skipped is None and result.calls == 1
 
 
 def test_corrupt_spend_file_is_treated_as_capped(tmp_path):
     (tmp_path / gd.SPEND_NAME).write_text("{not-json")
-    client = FakeClient()
+    client = FakeGateway()
     result = _classify(tmp_path, client, content_hash="k" * 64)
     assert result.skipped == "cap" and client.calls == []
+    assert result.audit.get("spend_corrupt")
+    from research import marketdesk_job as job
+    counts = {"gemini_calls": 0, "gemini_cached": 0, "gemini_skipped": 0, "gemini_input_tokens": 0, "gemini_cost_usd": 0.0, "gemini_spend_corrupt": 0}
+    job._tally_gemini(counts, {"gemini": result.audit})
+    assert counts["gemini_spend_corrupt"] == 1
 
 
 def test_recent_error_is_not_resent_this_hour(tmp_path):
-    client = FakeClient(errors=[APIError(400, "API_KEY_INVALID")])
+    client = FakeGateway(errors=[GatewayError("api_error", "Decision model is unavailable", 400)])
     first = _classify(tmp_path, client, content_hash="d" * 64)
     second = _classify(tmp_path, client, content_hash="d" * 64)
     assert first.skipped == "error" and second.skipped == "recent_error"
@@ -187,48 +204,57 @@ def test_recent_error_is_not_resent_this_hour(tmp_path):
 
 
 def test_api_error_falls_back_after_bounded_retries(tmp_path):
-    client = FakeClient(errors=[APIError(429), APIError(503), APIError(500)])
+    client = FakeGateway(errors=[
+        GatewayError("busy", "Model service is busy", 429),
+        GatewayError("http_503", "Decision model is unavailable", 503),
+        GatewayError("http_500", "Decision model is unavailable", 500),
+    ])
     result = _classify(tmp_path, client, content_hash="d" * 64)
     assert result.skipped == "error" and result.answers == {}
     assert len(client.calls) == 3
 
 
 def test_non_retryable_error_falls_back_without_retrying(tmp_path):
-    client = FakeClient(errors=[APIError(400, "API_KEY_INVALID")])
+    client = FakeGateway(errors=[GatewayError("api_error", "Decision model is unavailable", 400)])
     result = _classify(tmp_path, client)
     assert result.skipped == "error" and len(client.calls) == 1
 
 
 def test_retry_matcher_uses_status_codes_not_bare_digits():
+    assert gd._retryable(GatewayError("busy", "Model service is busy", 429))
+    assert gd._retryable(GatewayError("unavailable", "Model service is unavailable", 503))
+    assert not gd._retryable(GatewayError("missing_credentials", "Decision model is unavailable", 503))
+    assert not gd._retryable(GatewayError("api_error", "Decision model is unavailable", 400))
+    assert not gd._retryable(TextError("file 429.txt line 500 of 1500"))
+    assert gd._retryable(type("ReadTimeout", (Exception,), {})("deadline"))
     assert gd._retryable(APIError(429))
     assert gd._retryable(APIError(503))
     assert not gd._retryable(APIError(400))
-    assert not gd._retryable(TextError("file 429.txt line 500 of 1500"))
-    assert gd._retryable(type("ReadTimeout", (Exception,), {})("deadline"))
 
 
 def test_doc_budget_stops_retries(tmp_path):
     clock = {"t": 0.0}
     gd._now = lambda: clock["t"]
-    client = FakeClient()
+    client = FakeGateway()
 
-    def create(**kwargs):
-        client.calls.append(kwargs)
+    def boom(operation, payload, **kwargs):
+        client.calls.append({"operation": operation, **(payload or {})})
         clock["t"] = 21.0
-        raise APIError(429)
+        raise GatewayError("busy", "Model service is busy", 429)
 
-    client.create = create
-    client.decisions = client
-    result = _classify(tmp_path, client, content_hash="b" * 64)
+    result = _classify(tmp_path, boom, content_hash="b" * 64)
     assert result.skipped == "error"
     assert len(client.calls) == 1
 
 
 def test_sdk_http_options_bound_timeout_and_disable_retries():
     import inspect
-    src = inspect.getsource(gd._default_client)
+    from model_gateway import _decisions_backend as backend
+    src = inspect.getsource(backend._client)
     assert "timeout=HTTP_TIMEOUT_MS" in src
     assert "attempts=SDK_RETRY_ATTEMPTS" in src
+    assert backend.HTTP_TIMEOUT_MS == 15_000
+    assert backend.SDK_RETRY_ATTEMPTS == 1
     assert gd.HTTP_TIMEOUT_MS == 15_000
     assert gd.SDK_RETRY_ATTEMPTS == 1
 
@@ -259,7 +285,7 @@ def test_questions_do_not_ask_for_a_ticker():
 
 
 def test_non_pdf_bytes_are_skipped(tmp_path):
-    client = FakeClient()
+    client = FakeGateway()
     result = _classify(tmp_path, client, pdf_bytes=b"<html>not a pdf</html>")
     assert result.skipped == "not_pdf" and client.calls == []
 
@@ -275,8 +301,8 @@ def _filter_decide(tmp_path, *, pages=PAGES, title="Nordic Alert", index=None, b
 
 
 def test_duplicate_skip_does_not_call_gemini(tmp_path, monkeypatch):
-    client = FakeClient()
-    monkeypatch.setattr(gd, "_new_client", lambda key: client)
+    client = FakeGateway()
+    monkeypatch.setattr(gd, "_gateway_request", client)
     fp = novelty.fingerprint(" ".join(PAGES[p] for p in sorted(PAGES)))
     decision = _filter_decide(tmp_path, index={"marketdesk:other": (fp, "SEB")}, env=_env())
     assert decision.outcome == "dropped" and decision.reason_code == "DUPLICATE_OF_PUBLISHED"
@@ -285,8 +311,8 @@ def test_duplicate_skip_does_not_call_gemini(tmp_path, monkeypatch):
 
 
 def test_filter_happy_path_overlays_publisher_and_skips_equity_regex(tmp_path, monkeypatch):
-    client = FakeClient(responses=[_decision()])
-    monkeypatch.setattr(gd, "_new_client", lambda key: client)
+    client = FakeGateway(responses=[_reply()])
+    monkeypatch.setattr(gd, "_gateway_request", client)
     monkeypatch.setattr(gd, "_sleep", lambda _s: None)
     decision = _filter_decide(tmp_path, env=_env(), content_hash="e" * 64)
     assert decision.outcome == "publish"
@@ -297,8 +323,8 @@ def test_filter_happy_path_overlays_publisher_and_skips_equity_regex(tmp_path, m
 
 
 def test_gemini_does_not_drop_off_book_before_equity_admission(tmp_path, monkeypatch):
-    client = FakeClient(responses=[_decision(about=0.96, scope="single_company", ticker="ACME")])
-    monkeypatch.setattr(gd, "_new_client", lambda key: client)
+    client = FakeGateway(responses=[_reply(about=0.96, scope="single_company", ticker="ACME")])
+    monkeypatch.setattr(gd, "_gateway_request", client)
     monkeypatch.setattr(gd, "_sleep", lambda _s: None)
     text = "The Flow Show\nAcme Corp (ACME) Rating: BUY Price Target $50. Shares look undervalued."
     decision = _filter_decide(tmp_path, env=_env(), content_hash="f" * 64,
@@ -310,8 +336,8 @@ def test_gemini_does_not_drop_off_book_before_equity_admission(tmp_path, monkeyp
 
 
 def test_skip_equity_does_not_bypass_always_publish(tmp_path, monkeypatch):
-    client = FakeClient(responses=[_decision(about=0.01)])
-    monkeypatch.setattr(gd, "_new_client", lambda key: client)
+    client = FakeGateway(responses=[_reply(about=0.01)])
+    monkeypatch.setattr(gd, "_gateway_request", client)
     monkeypatch.setattr(gd, "_sleep", lambda _s: None)
     text = "The Flow Show\nAcme Corp (ACME) Rating: BUY Price Target $50. Shares look undervalued."
     decision = _filter_decide(tmp_path, env=_env(), content_hash="g" * 64,
@@ -324,8 +350,8 @@ def test_skip_equity_does_not_bypass_always_publish(tmp_path, monkeypatch):
 
 
 def test_skip_equity_does_not_bypass_db_positioning(tmp_path, monkeypatch):
-    client = FakeClient(responses=[_decision(about=0.01)])
-    monkeypatch.setattr(gd, "_new_client", lambda key: client)
+    client = FakeGateway(responses=[_reply(about=0.01)])
+    monkeypatch.setattr(gd, "_gateway_request", client)
     monkeypatch.setattr(gd, "_sleep", lambda _s: None)
     decision = _filter_decide(
         tmp_path, env=_env(), content_hash="h" * 64, title="DB Positioning Data",
@@ -337,8 +363,8 @@ def test_skip_equity_does_not_bypass_db_positioning(tmp_path, monkeypatch):
 
 
 def test_kill_switch_keeps_heuristic_publisher(tmp_path, monkeypatch):
-    client = FakeClient()
-    monkeypatch.setattr(gd, "_new_client", lambda key: client)
+    client = FakeGateway()
+    monkeypatch.setattr(gd, "_gateway_request", client)
     decision = _filter_decide(tmp_path, env=_env(RADON_GEMINI_DECISIONS="off"))
     assert decision.identity.publisher == "Amundi"
     assert decision.identity.publisher_source == "folder"
@@ -367,4 +393,19 @@ def test_begin_cycle_is_called_from_the_job():
     import inspect
     from research import marketdesk_job as job
     source = inspect.getsource(job._scrape)
-    assert "gemini_decisions.begin_cycle()" in source
+    assert "gemini_decisions.reset_cycle()" in source
+
+
+def test_cycle_clock_starts_on_the_first_eligible_doc(tmp_path):
+    gd.reset_cycle()
+    assert gd._cycle_t0 == 0.0
+    gateway = FakeGateway()
+    _classify(tmp_path, gateway, content_hash="c" * 64)
+    assert gd._cycle_t0 > 0.0
+
+
+def test_gateway_unreachable_falls_back(tmp_path):
+    gateway = FakeGateway(errors=[GatewayError("unavailable", "Model service is unavailable", 503)] * 3)
+    result = _classify(tmp_path, gateway, content_hash="u" * 64)
+    assert result.skipped == "error"
+    assert len(gateway.calls) == 3
