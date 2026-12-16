@@ -50,8 +50,7 @@ after the fixed cutoff 2026-12-13T22:00:00Z (2:00 PM PT Dec 13) are replayed too
 one-time catch-up; holds that expired before it stay as they are. Replaying clears
 expired_at and HELD_EXPIRED on the outcome row. The 24h expiry sweep skips MarketDesk
 rows whose ledger status is still held or pending, so a cycle stopped before the replay
-cannot expire items waiting to be replayed; it stays for any other held outcome row. The older hold wording
-below describes the policy before this change.
+cannot expire items waiting to be replayed; it stays for any other held outcome row.
 
 The operator clarified the standing restriction on 2026-10-28: company-focused
 equity research is eligible only when every primary subject is in the current
@@ -67,24 +66,25 @@ issuer-research sections cannot be admitted under a broad desk-note title.
    [shared resolver](dropbox-research.md). A topic bucket (`nuclear`, `other`)
    is not a publisher. Publication does not download a PDF to name the firm.
    The alias table is `research.publishers`.
-2. Source facts must be present (`SOURCE_MATERIAL_MISSING` otherwise), and an
-   unknown publisher remains held (`PUBLISHER_UNKNOWN`). Held rows are not
-   released by a later subject match; they age out. Re-resolve them with
-   `python3 scripts/research/backfill_publisher_unknown.py` (dry-run). `--apply`
-   requeues matches and is operator-approved only.
-3. Shared `research.equity_admission` runs before copy/image models. Primary
-   issuer subjects must all pass `research.book.current_tickers`; incidental
-   references to watched peers do not qualify an off-book issuer. The complete
-   canonical watchlist and an IB portfolio snapshot synchronized within 15
-   minutes are required for company research. Missing, stale or partial book
-   data holds publication; local JSON fallbacks cannot establish eligibility.
-   A resolved off-book issuer is dropped; unresolved subjects or mixed report
-   scope remain held. Every issuer in a resolved recommendation list must qualify.
-   Desk force-inclusion and operator notes cannot override this gate, except an
-   always-publish desk: The Flow Show, a BofA Fund Manager Survey, a note
-   authored by Hartnett, or Citadel Rubner GMI. Those desks skip only the
-   unresolved-subject hold and the 24h hold expiry. A resolved off-book issuer
-   still drops. Deutsche Bank positioning stays on this gate.
+2. Source facts must be present. Without them the item is dropped
+   (`SOURCE_MATERIAL_MISSING`). An unknown publisher does not hold; admission
+   continues and the audit records `PUBLISHER_UNKNOWN`. Holds that expired
+   before 2026-12-13T22:00:00Z stay held. `python3 scripts/research/backfill_publisher_unknown.py`
+   is dry-run and reads only that leftover held ledger. `--apply` is
+   operator-approved and returns a named row to pending.
+3. Shared `research.equity_admission` runs before copy/image models. A resolved
+   issuer must be in `research.book.current_tickers`. Incidental references to
+   watched peers do not qualify an off-book issuer. A usable book is the
+   canonical watchlist plus an IB snapshot whose `last_sync` is within 15
+   minutes. Missing, stale or partial book data publishes. Local JSON fallbacks
+   are not consulted. A resolved off-book issuer is dropped
+   (`EQUITY_RESEARCH_NOT_IN_BOOK`). An unresolved subject publishes. Every
+   issuer in a resolved recommendation list must qualify. Always-publish desks
+   (The Flow Show, a BofA Fund Manager Survey, a note authored by Hartnett, or
+   Citadel Rubner GMI) and Deutsche Bank positioning stay on this gate when
+   Gemini would otherwise skip it. A resolved off-book issuer still drops.
+   Desk force-inclusion and operator notes cannot override that drop. The 24h
+   expiry sweep still skips an always-publish held outcome.
 4. Novelty drops `DUPLICATE_OF_PUBLISHED`, retaining the existing cross-publisher
    always-publish desk exception. This exception does not override eligibility.
    Duplicate detection stays on `research.novelty` fingerprints; a content score
@@ -120,13 +120,14 @@ issuer-research sections cannot be admitted under a broad desk-note title.
    The model ladder is unchanged.
 6. The source summary and images proceed to grounded copy generation without
    a generic model relevance SELECT. The final generated title, body and rendered figure captions are checked for
-   equity eligibility again, with the same always-publish unresolved-subject exception,
-   then pass the existing numerical/ticker/source
+   equity eligibility again. A resolved off-book issuer drops. An unresolved
+   subject or a missing book publishes. The copy then passes the existing numerical/ticker/source
    validation and exact-copy Humanizer certification. Source bullet lists are
    input facts and are never appended to the article.
 7. The shared `research.publish` boundary checks the exact certified final copy
    against the current canonical book immediately before its database write.
-   The always-publish unresolved-subject exception applies at this write too. A
+   A resolved off-book issuer drops at this write too. An unresolved subject
+   or a missing book publishes. A
    saved certificate or queued payload cannot retain eligibility after an issuer
    leaves the book. MarketDesk records a terminal eligibility outcome; the legacy
    Dropbox outbox parks the affected batch with payload/history preserved.
@@ -200,18 +201,17 @@ fetched with a cookie-less opener that never follows redirects.
 
 ## One cycle
 
-1. `publish.expire_stale_held()` runs best effort, so held research outcomes keep
-   expiring after the watcher that used to call it was retired.
-2. Drain the Dropbox upload outbox (up to 10 published, held or dropped rows whose upload is
+1. Drain the Dropbox upload outbox (up to 10 published, held or dropped rows whose upload is
    missing, skipped or failed). It runs before the scrape so a slow or killed
    scrape can never starve uploads.
-3. Sync feedback and re-queue actionable votes, retaining their notes first.
-   Then reopen up to five retired relevance decisions (see Admission).
+2. Sync feedback and re-queue actionable votes, retaining their notes first.
+   Then reopen up to five retired relevance decisions (see Admission), then
+   reopen up to 500 still-held rows (`requeue_held`) before any expiry sweep.
    A feedback fetch failure changes no vote state; automatic replay still runs.
-4. Sign in: refresh-token exchange (else the THEMARKETEAR password fallback),
+3. Sign in: refresh-token exchange (else the THEMARKETEAR password fallback),
    then `POST /api/user/login`. An auth failure fails the cycle
    (`marketdesk-research` error).
-5. List the 25 newest items. Items whose institution is The Market Ear or
+4. List the 25 newest items. Items whose institution is The Market Ear or
    ZeroHedge are excluded (radon-newsfeed already carries that feed). Keep items
    inside `MARKETDESK_LOOKBACK_HOURS` (default 48) that the ledger has not
    published, held, dropped or failed out. Persist every new reference before
@@ -221,9 +221,9 @@ fetched with a cookie-less opener that never follows redirects.
    and least-recently-attempted rows next, even outside that listing/lookback. If the oldest listed item is newer than the newest
    article the ledger knows, the cycle still publishes and then reports
    `listing_gap`: items between them may have been missed.
-6. Per item, inside its own try: claim and lease the ledger row, heal a crash
+5. Per item, inside its own try: claim and lease the ledger row, heal a crash
    between publish and ledger write (`research_post_sources` already has the
-   post id), read the summary and folder chain, run source/identity/equity-eligibility/novelty admission (held or dropped items stop here,
+   post id), read the summary and folder chain, run source/identity/equity-eligibility/novelty admission (a dropped item stops here,
    counted against `MARKETDESK_MAX_PER_CYCLE`), store up to 40 images. Up to 12
    are attached to the copy request when their file bytes sum to at most 9,000,000.
    That stays under the gateway's 10,000,000 byte decoded limit. Charts past
@@ -243,8 +243,15 @@ fetched with a cookie-less opener that never follows redirects.
    actionable, so it stays out of the error digest), and the oneshot exits 0.
    The next cycle is green again. One other bad item never aborts the rest of the cycle. No new item
    starts after 150 seconds of the cycle; the rest wait for the next one.
-7. Drain the outbox again when something was just published, held or dropped and write the
+6. Drain the outbox again when something was just published or dropped and write the
    `marketdesk-dropbox` row (the worse of the two outbox runs).
+7. `publish.expire_stale_held()` runs after the scrape returns or fails, best
+   effort. A kill during the scrape has not run the sweep. `requeue_held` runs
+   at the start of the scrape, before listing. The sweep skips MarketDesk rows
+   whose ledger status is still held or pending, and it skips an always-publish
+   held outcome. Other held outcome rows still expire, which is why the sweep
+   stayed after the retired watcher. A failure is logged and does not fail the
+   cycle.
 
 Publication comes before the Dropbox upload: freshness first. The Dropbox status
 lives in the ledger, not in post provenance, because the upload can complete in a
@@ -257,7 +264,10 @@ later cycle.
 - The post `timestamp` is the article's own publication time, so even an
   accidental re-publish never bumps the feed.
 - `marketdesk_articles` rows are `pending`, `published`, `held`, `dropped` or
-  `failed`; held and dropped come back only through an operator re-queue. A
+  `failed`. Each cycle reopens up to 500 still-held rows, including holds that
+  expired at or after 2026-12-13T22:00:00Z. Holds that expired before that
+  cutoff stay held. Dropped rows return through an operator re-queue, or
+  through the retired-relevance batch of five. A
   `pending` row is retried until 5 attempts, then flips to `failed` and is
   never retried.
 - Only article content verdicts spend an attempt (`no_summary`, `summary_too_large`,
