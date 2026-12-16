@@ -200,6 +200,15 @@ Midnight Eastern is a UTC minute boundary in both standard and daylight time,
 so the cached date cannot span two sessions. Quote timestamps are not taken
 from this cache.
 
+## Prior-close rollover (relay)
+
+IB reports the prior close when a market-data line opens, not when the trading
+day rolls. A line held across the rollover keeps the close from two sessions
+back, which flips Day Chg and Today P&L (ANTQ 2026-12-16: 8.54 held, 7.67
+actual). `scripts/lib/closeRollover.js` names the 04:05 and 09:25 ET
+boundaries; the relay re-requests every line opened before the latest one on
+its stale-check timer. Test: `web/tests/relay-close-rollover.test.ts`.
+
 ## Final broker halt admission (REL-304 / R-723)
 
 `IBClient.place_order` and `modify_order` recheck the trading halt after caller
