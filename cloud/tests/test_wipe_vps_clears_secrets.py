@@ -267,6 +267,32 @@ def test_wipe_stops_the_whole_unit_fleet_before_deleting_its_unit_files():
     )
 
 
+def test_wipe_removes_every_transition_path_bootstrap_refuses_to_start_on():
+    """A wiped host must be bootstrappable.
+
+    bootstrap-control-plane.sh exits 75 when a pending-transition marker
+    survives. One left behind by an interrupted deploy outlives a wipe that
+    reports the machine ready for a fresh setup, and the next bootstrap
+    refuses on state whose installation is already gone.
+    """
+    bootstrap = BOOTSTRAP.read_text(encoding="utf-8")
+    block = bootstrap.split("for transition_path in", 1)
+    assert len(block) == 2, "bootstrap-control-plane.sh no longer enumerates transition paths"
+    names = re.findall(r'"\$\{?(\w+)', block[1].split("done", 1)[0])
+    targets = set()
+    for name in names:
+        value = re.search(rf'^readonly {name}="\$\(root_path ([\w./-]+)\)"', bootstrap, re.M)
+        if value:
+            targets.add(value[1])
+    assert targets, "no transition paths resolved from bootstrap-control-plane.sh"
+    body = _body(WIPE)
+    missing = sorted(target for target in targets if not _removes(body, target))
+    assert not missing, (
+        "wipe-vps.sh leaves pending-transition state that makes the next "
+        f"bootstrap refuse with exit 75: {missing}"
+    )
+
+
 def test_wipe_removes_caddy_and_the_apt_sources_setup_adds():
     body = _body(WIPE)
     setup = SETUP.read_text(encoding="utf-8")

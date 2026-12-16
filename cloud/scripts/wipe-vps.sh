@@ -212,6 +212,11 @@ rm -rf /etc/radon-ufw-rollback.*
 rm -rf /var/lib/radon
 # Private research corpus anchored by radon-app-runtime.sh.
 rm -rf /var/lib/radon-private
+# Pending-transition state. bootstrap-control-plane.sh exits 75 while an
+# active-units marker survives, and this directory is a sibling of
+# /var/lib/radon rather than a child, so an interrupted deploy left the next
+# bootstrap refusing on state whose installation this script had removed.
+rm -rf /var/lib/radon-deploy
 
 # -- Remove packages ----------------------------------------------------------
 
