@@ -13277,3 +13277,35 @@ Serial from the repo root, Python 3.13.18, `/bin/bash` 3.2.57, caddy on PATH (`/
 | 1 | credentials clock flake then serial 2 passed; 20,630 passed / 1 failed / 12 skipped / 40 subtests (129.09s) | 11,799 passed / 21 skipped / 1,240 files (47.53s) | 58 failed / 4,363 passed / 23 skipped (1049.88s) | 0 added / 0 removed |
 | 2 | credentials clock flake then serial 2 passed; 20,630 passed / 1 failed / 12 skipped / 40 subtests (169.91s) | 11,799 passed / 21 skipped / 1,240 files (89.88s) | 58 failed / 4,363 passed / 23 skipped (1079.30s) | 0 added / 0 removed |
 | 3 | 20,631 passed / 12 skipped / 40 subtests (236.24s) | orders-shell load flake then serial 1 passed; 11,798 passed / 1 failed / 21 skipped (164.73s) | 58 failed / 4,363 passed / 23 skipped (1054.00s) | 0 added / 0 removed |
+
+## Delta audit 2026-12-16
+
+Range `357445d9d20ba5546290e87ea8567dac0ce1f999..d4037f0888d0d066f194a8f068c8859bc6e5069a`: 67 commits. The issue #83 checkpoint marker is still `audited-through: 0b40de6bca97d16bcced21b2cf61f7abf7f57a73` and carries no open `T-###`. The merged ledgers already cover `0b40de6bc..357445d9d` (T-631 DONE, T-632 BLOCKED, T-633/T-634/T-635 DONE), so tonight judged the net tree after that ledger. No open `testing/` pull request. Open pull request #1796 does not carry a `T-###` and has no red or pending check. Highest id before tonight T-635. Next id T-636. T-632 was not retried: three attempts are already recorded, and this host has no Playwright jammy image.
+
+Coverage thresholds are unchanged: `vitest.config.ts:121-123` lines 75 / functions 71 / branches 65. `.github/workflows/ci.yml` is not in the range. No new `skip` / `xfail` / `it.skip` / `test.skip` in the range. New test files match existing pytest shard globs (`test_gemini_decisions.py`, `test_research_failure_issues.py`, `test_newsfeed_posts_feedback_vm_budget.py`, `cloud/tests/test_cip044_darwin_link_layer.py`). Re-triaged `TEST_LOG.md`: T-632 stays BLOCKED. Older non-DONE rows were later marked DONE and were not reopened.
+
+Not filed: overnight IBEOS and DAY-only refusal are executed by `web/app/api/orders/place/route.ts` tests and the ticket wire tests. ARCA extension is executed by `scripts/tests/test_quant_data.py`. The held-replay cutoff and the PDF claim-instant backlog check have boundary tests. The newsfeed vote-join test extracts `POSTS_WITH_FEEDBACK_SQL` and runs it. Gateway env allowlisting is executed by the runtime renderer tests. `gemini_decisions.reset_cycle()` is called from a oneshot (`cloud/services/radon-marketdesk.service` `Type=oneshot`); a fresh process starts the cycle clock at 0.
+
+### T-636 — P1 — Gemini Decision timeouts are pinned by a source grep
+
+`scripts/model_gateway/_decisions_backend.py:28-34` passes `timeout=HTTP_TIMEOUT_MS` and `retry_options` attempts `SDK_RETRY_ATTEMPTS` into `genai.Client`. The only pin was `inspect.getsource` of `_client`. Commenting those kwargs out and leaving the strings in comments left `test_sdk_http_options_bound_timeout_and_disable_retries` and `test_decisions_uses_gateway_sdk_and_key` green (`/tmp/t636-grep-green.log`, 2 passed). `scripts/research/gemini_decisions.py:376-379` passes `timeout_seconds=timeout_s` (16s) and `FakeGateway` drops that kwarg. `scripts/model_gateway/server.py:171-172` and `:228` set a 16s decisions budget; deleting both keys uses the 120s default and left the gateway tests green (`/tmp/t636-budget-green.log`, 117 passed). A hung Decision call can then hold the research oneshot, whose `TimeoutStartSec` is 270.
+
+Acceptance: constructing the SDK client records timeout 15000 and retry attempts 1. `classify` calls the gateway with `timeout_seconds` 16. `Gateway.handle("decisions", ...)` on a frozen clock of 100 observes deadline 116. A comment containing the old strings does not satisfy these tests.
+
+Audited through: d4037f0888d0d066f194a8f068c8859bc6e5069a on 2026-12-16 — 1 new finding
+
+## Remediation 2026-12-16
+
+| Finding | Status | Red / green evidence |
+|---|---|---|
+| T-636 | DONE | Comment-only HttpOptions: old tests 2 passed (`/tmp/t636-grep-green.log`). Both budget keys deleted: 117 passed (`/tmp/t636-budget-green.log`). New tests under the same three mutations: 3 failed, `None == 15000`, `('decisions', 120) != ('decisions', 16.0)`, `[220.0] == [116.0]` (`/tmp/t636-red.log`). Restored product source. Green: 3 passed (`/tmp/t636-green-first.log`); focused 149 passed (`/tmp/t636-focused.log`). Product source unchanged. |
+
+### Closing gates 2026-12-16
+
+Serial from the repo root, Python 3.13.18, `/bin/bash` 3.2.57, caddy on PATH (`/opt/homebrew/bin/caddy`), node v26.15.0. Pytest each round hit `test_real_stalled_vault_stops_at_request_deadline_or_disconnect[True]` under xdist (elapsed about 1.00s against a 1.0s bound). Serial re-run 2 passed each round (`/tmp/pytest-1-serial.log`, `/tmp/pytest-2-serial.log`, `/tmp/pytest-3-serial.log`). Vitest EXIT 0 each round. Cloud EXIT 1 each round. Sorted FAILED node ids are identical across the three rounds and identical to a worktree of `d4037f088` (0 added / 0 removed, 58 nodes). Linux CI is the authority for that suite. The Darwin list is the standing baseline: bash 3.2 unbound arrays (`pin[@]`, `persistent_units[@]`, `mapfile`, `exec {fd}`) plus `test_notify_proxy_outlives_the_run_handoff_and_relays_while_docker_runs` (`ConnectionRefusedError`), which fails the same way at `d4037f088`. Counts: `test_ib_gateway_control.py` 35, `test_sync_control_plane.py` 9, `test_control_service_wiring.py` 6, `test_operator_topology_lifecycle.py` 5, and one each in `test_app_runtime.py`, `test_media_publication.py` and `test_monorepo_cutover.py`.
+
+| Round | Root pytest | Vitest | cloud/tests | FAILED vs `d4037f088` |
+|---|---|---|---|---|
+| 1 | credentials clock flake then serial 2 passed; 20,766 passed / 1 failed / 12 skipped / 40 subtests (132.54s) | 11,815 passed / 21 skipped / 1,240 files (47.42s) | 58 failed / 4,364 passed / 23 skipped (1039.99s) | 0 added / 0 removed |
+| 2 | credentials clock flake then serial 2 passed; 20,766 passed / 1 failed / 12 skipped / 40 subtests (121.09s) | 11,815 passed / 21 skipped / 1,240 files (46.47s) | 58 failed / 4,364 passed / 23 skipped (1027.61s) | 0 added / 0 removed |
+| 3 | credentials clock flake then serial 2 passed; 20,766 passed / 1 failed / 12 skipped / 40 subtests (131.60s) | 11,815 passed / 21 skipped / 1,240 files (51.72s) | 58 failed / 4,364 passed / 23 skipped (1079.13s) | 0 added / 0 removed |
