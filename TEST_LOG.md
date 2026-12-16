@@ -1570,4 +1570,4 @@ Per-finding pre-commit focused gates passed 133 (T-538), 361 (T-540), 8 (T-541) 
 
 | ID | Status | Evidence |
 |---|---|---|
-| T-636 | DONE | Comment-only HttpOptions left the source grep green (2 passed, `/tmp/t636-grep-green.log`). Deleting both decisions budget keys left 117 passed (`/tmp/t636-budget-green.log`). New tests: 3 failed, `None == 15000`, timeout 120, deadline 220 (`/tmp/t636-red.log`). Restored product source. Green 3 passed, focused 149 passed. Product source unchanged. |
+| T-636 | DONE | Comment-only HttpOptions left the source grep green (2 passed, `/tmp/t636-grep-green.log`). Deleting both decisions budget keys left 117 passed (`/tmp/t636-budget-green.log`). New tests: 3 failed, `None == 15000`, timeout 120, deadline 220 (`/tmp/t636-red.log`). Restored product source. Green 3 passed, focused 149 passed. Product source unchanged. Closing rounds: pytest 20,766 passed / 1 failed each round (credentials clock flake), then serial 2 passed. Vitest 11,815 passed / 21 skipped each round. Cloud 58 failed / 4,364 passed / 23 skipped each round, 0 added / 0 removed against `d4037f088`. |
