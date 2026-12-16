@@ -1459,6 +1459,87 @@ def test_run_api_rechecks_gateway_and_token_bind_sources(
     assert not _engine_ran(result)
 
 
+@pytest.mark.parametrize(
+    "relative", ("data/secret_store", "state/ib-lease")
+)
+def test_run_api_refuses_a_linked_private_state_bind_source(
+    tmp_path: Path, relative: str
+) -> None:
+    """The private-state mounts are the ones worth redirecting.
+
+    prepare_private_dir pins every ancestor while it creates and chowns the
+    directory, but it records nothing, and the engine resolves the bind source
+    by NAME. The secret store and the 2FA lease sit in radon-owned parents, so
+    a rename after preparation pointed a ROOT-performed bind at a tree radon
+    cannot otherwise read. They must be recorded like every other bind source
+    and re-resolved immediately before the engine runs.
+    """
+    victim = tmp_path / "root-only"
+    victim.mkdir()
+    (victim / "key").write_text("secret\n", encoding="utf-8")
+    result = _run(
+        tmp_path,
+        ["run", "radon-api.service"],
+        docker_body=_SWAPPING_DOCKER,
+        extra_env={
+            "RADON_TEST_SWAP_PATH": str(tmp_path / relative),
+            "RADON_TEST_SWAP_TARGET": str(victim),
+            "RADON_TEST_SWAP_KIND": "link",
+        },
+    )
+    assert result.returncode == 78, result.stdout + result.stderr
+    assert "symlink" in result.stderr
+    assert not _engine_ran(result)
+    assert victim.joinpath("key").read_text(encoding="utf-8") == "secret\n"
+
+
+def test_every_engine_bind_source_is_recorded_for_the_final_recheck() -> None:
+    """A bind source the engine resolves by name must be re-resolved last.
+
+    The private-state directories (secret store, 2FA lease, ai-cycle,
+    subscription vault and tokens, the gateway and control sockets) were
+    created and chowned through prepare_private_dir, which pins every ancestor
+    while it works but records nothing. The engine then resolved those
+    pathnames again when it mounted them, so a rename anywhere in the long
+    tail after preparation pointed a ROOT-performed bind at a tree radon
+    cannot otherwise read. Every bind the engine is given must therefore reach
+    BIND_SOURCES, and prepare_private_dir is where the private ones do.
+    """
+    source = RUNTIME.read_text(encoding="utf-8")
+    body = source.split("prepare_private_dir() {", 1)[1].split("\nresolve_bind_source", 1)[0]
+    assert "require_bind_source" in body, (
+        "prepare_private_dir no longer records the directory it prepared, so "
+        "no private-state bind source reaches recheck_bind_sources"
+    )
+    def _name(token: str) -> str:
+        """`${DATA_DIR}/secret_store` and `$DATA_DIR/secret_store` are one path."""
+        return token.replace("${", "$").replace("}", "")
+
+    recorded = {
+        _name(match)
+        for match in re.findall(r'(?:require_bind_source|prepare_private_dir) "[^"]+" "([^"]+)"', source)
+    }
+    # prepare_research_dir hands back a child of a root-owned 0700 anchor whose
+    # whole ancestor chain it verifies, so radon cannot rename it between
+    # provisioning and the mount: no recorded identity is needed there.
+    anchored = {
+        f"${match}"
+        for match in re.findall(r'^\s*(?:local )?(\w+)="\$\(prepare_research_dir', source, re.M)
+    }
+    mounts = {
+        _name(match.split(":", 1)[0])
+        for match in re.findall(r'-v "(\$\{?[^"]+)"', source)
+    }
+    unrecorded = sorted(
+        mount for mount in mounts
+        if mount not in recorded and mount.split("/")[0] not in anchored
+    )
+    assert not unrecorded, (
+        "these engine bind sources are never validated or recorded, so the "
+        f"final recheck cannot see them: {unrecorded}"
+    )
+
+
 def test_bind_source_recheck_is_the_last_step_before_the_engine() -> None:
     """The re-resolution is only worth its window if nothing follows it, so no
     later edit may insert work between the recheck and the engine invocation."""
