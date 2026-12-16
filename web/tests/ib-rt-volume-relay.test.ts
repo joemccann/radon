@@ -27,6 +27,7 @@ const {
   updatePriceFromTickString,
   updatePriceFromTickSize,
 } = await import(handlerPath);
+const { closeEpoch } = await import(new URL("../../scripts/lib/closeRollover.js", import.meta.url).pathname);
 
 const RT_VOLUME = 48;
 
@@ -50,7 +51,7 @@ function relayFixture() {
     symbolStates, snapshotRequests, requestIdToSymbol: new Map(),
     symbolSubscribers: new Map([[symbol, new Set([client])]]),
     optionSessionCache: new Map(), seedOptionSessionMark: vi.fn(), requestFundamentals: vi.fn(),
-    createPriceData, updatePriceFromTickSize, updatePriceFromTickString, applyOptionComputation,
+    createPriceData, updatePriceFromTickSize, updatePriceFromTickString, applyOptionComputation, closeEpoch,
     markTick: vi.fn(), verbose: vi.fn(), applyCachedClose: vi.fn(), bufferPriceForClient,
     nowIso: () => "2026-09-29T15:00:00Z", console,
   };
