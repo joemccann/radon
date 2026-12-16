@@ -36,7 +36,7 @@ function relay() {
     process: { env: {} },
     Date: { now: () => NOW }, AbortSignal,
     fetch, writeRelayHealth, reconnectIBSocket, resubscribeAll, escalateStaleData,
-    resubscribeStaleSubjects: vi.fn(),
+    resubscribeStaleSubjects: vi.fn(), resubscribeAfterCloseRollover: vi.fn(),
     setInterval: (callback: () => void) => { tick = callback; return 1; },
     console: { log: vi.fn(), warn: vi.fn() },
     shuttingDown: false, ibGatewayRestarting: false, ibConnected: false,
