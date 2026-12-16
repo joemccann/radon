@@ -136,6 +136,15 @@ def require_subscription_status(status):
         raise RuntimeError('reviewer maintenance requires a ChatGPT subscription login')
 
 
+SMOKE_PROMPT = 'Reply exactly RADON_TOOLCHAIN_OK.'
+
+
+def reviewer_request(policy):
+    """The reviewer's own wire shape: a streaming Responses turn on the pinned agent model."""
+    return {'model': policy['smoke_model'], 'store': False, 'stream': True,
+            'input': [{'role': 'user', 'content': [{'type': 'input_text', 'text': SMOKE_PROMPT}]}]}
+
+
 def smoke(stage, policy, *, inference):
     for package, version in [('deepsec', policy['deepsec']), ('@openai/codex', policy['codex']), ('@openai/codex-sdk', policy['codex'])]:
         data = json.loads((stage / 'node_modules' / package / 'package.json').read_text())
@@ -145,9 +154,17 @@ def smoke(stage, policy, *, inference):
     if policy['codex'] not in run([codex, '--version'], cwd=stage): raise RuntimeError('bundled Codex version mismatch')
     if inference:
         from model_gateway.client import request as gateway_request
-        reply = gateway_request('chat', {'messages': [{'role': 'user', 'content': 'Reply exactly RADON_TOOLCHAIN_OK.'}], 'maxTokens': 32}, timeout_seconds=120)
+        reply = gateway_request('chat', {'messages': [{'role': 'user', 'content': SMOKE_PROMPT}], 'maxTokens': 32}, timeout_seconds=120)
         if reply.get('text', '').strip() != 'RADON_TOOLCHAIN_OK':
             raise RuntimeError('model gateway smoke failed')
+        # Readiness must prove the route the reviewer itself uses. The chat
+        # route answers from whichever provider the ladder picks and has
+        # passed while the reviewer's Responses stream was failing, so a
+        # night could report a ready reviewer and then review nothing.
+        answer = gateway_request('native', {'protocol': 'responses', 'request': reviewer_request(policy), 'stream': True}, timeout_seconds=180)
+        if (answer.get('status') != 200 or answer.get('content_type') != 'text/event-stream'
+                or 'RADON_TOOLCHAIN_OK' not in str(answer.get('body', ''))):
+            raise RuntimeError('reviewer protocol smoke failed')
 
 
 def resolved_policy(policy):

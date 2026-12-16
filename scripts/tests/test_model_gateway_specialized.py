@@ -180,6 +180,71 @@ def test_decisions_uses_gateway_sdk_and_key(monkeypatch):
     assert seen[1]["model"] == "gemini-decision-2"
 
 
+def test_decisions_keeps_the_client_open_until_the_request_is_sent(monkeypatch):
+    # google.genai.Client.__del__ closes the HTTP session. The decisions
+    # resource holds the API client, not that wrapper, so a temporary
+    # Client().decisions.create(...) is closed before the request is sent.
+    import json
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    from google import genai
+    from google.genai import types
+    from model_gateway import _decisions_backend as backend
+
+    monkeypatch.setenv("GEMINI_API_KEY", "service-grant")
+    hits = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            n = int(self.headers.get("Content-Length", "0") or 0)
+            self.rfile.read(n)
+            hits.append(self.path.split("?", 1)[0])
+            raw = json.dumps({
+                "answers": {"publisher": {"type": "choice", "choice": "SEB", "confidence": 0.9}},
+                "usage": {"total_input_tokens": 84, "total_output_tokens": 3},
+            }).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+
+        def log_message(self, fmt, *args):
+            return
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)  # pragma: allowlist secret
+    threading.Thread(target=server.serve_forever, daemon=bool(1)).start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"  # pragma: allowlist secret
+
+    def factory(key):
+        assert key == "service-grant"
+        return genai.Client(
+            api_key=key,
+            http_options=types.HttpOptions(
+                api_version="v1beta",
+                base_url=base,
+                timeout=backend.HTTP_TIMEOUT_MS,
+                retry_options=types.HttpRetryOptions(attempts=backend.SDK_RETRY_ATTEMPTS),
+            ),
+        )
+
+    monkeypatch.setattr(backend, "_new_client", factory)
+    try:
+        result = specialized.decisions({
+            "model": "gemini-decision-2",
+            "input": [{"type": "text", "text": "SEB Nordic Alert"}],
+            "questions": {"publisher": {"type": "choice", "instructions": "Who published this?",
+                                        "criteria": {"SEB": "SEB", "other": "other"}}},
+        })
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert hits == ["/v1beta/decisions"]
+    assert result["answers"]["publisher"]["choice"] == "SEB"
+    assert result["usage"]["total_input_tokens"] == 84
+
+
 def test_decisions_missing_key_is_missing_credentials(monkeypatch):
     from model_gateway.client import GatewayError
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)

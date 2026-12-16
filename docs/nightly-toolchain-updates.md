@@ -26,7 +26,12 @@ package selector runs in the scanner.
 Every candidate reports the exact installed versions and passes DeepSec's CLI
 startup. Inference smoke runs through the private model gateway, which owns
 subscription authentication and model fallback; it never loads a bot grant or
-launches direct SDK inference. Process/revalidate uses the gateway's supported
+launches direct SDK inference. It asserts two routes, not one: the gateway's
+chat operation and the reviewer's own streaming Responses turn on the pinned
+agent model. Those routes resolve to different providers, so a chat answer
+alone never certifies the reviewer; a Responses failure refuses readiness and
+the night records the reviewer as unavailable instead of spending its window
+on batches that cannot complete. Process/revalidate uses the gateway's supported
 DeepSec bridge adapter with an ephemeral loopback token. The SDK's custom
 Responses provider keeps tool execution and existing sandbox policy local.
 Failure diagnostics remain mode `0600` in the private candidate directory.
