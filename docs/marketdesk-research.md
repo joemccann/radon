@@ -192,8 +192,11 @@ fetched with a cookie-less opener that never follows redirects.
 6. Per item, inside its own try: claim and lease the ledger row, heal a crash
    between publish and ledger write (`research_post_sources` already has the
    post id), read the summary and folder chain, run source/identity/equity-eligibility/novelty admission (held or dropped items stop here,
-   counted against `MARKETDESK_MAX_PER_CYCLE`), store up to 40 images (12 shown,
-   each attached to the copy request), write grounded prose from the original
+   counted against `MARKETDESK_MAX_PER_CYCLE`), store up to 40 images. Up to 12
+   are attached to the copy request when their file bytes sum to at most 9,000,000.
+   That stays under the gateway's 10,000,000 byte decoded limit. Charts past
+   that budget stay extra images and are not sent to the model.
+   Write grounded prose from the original
    source facts, certify the exact final copy, publish, record. After the ledger
    write (including a crash heal that records an already published post), ask
    the archive to queue that article. A failure on that queue write, including
@@ -293,7 +296,10 @@ caption keys that do not match the attached images, structural humanize tells
 (`underscores`, a sentence-opening `Additionally,`, `serves as` / `stands as`,
 `not just` / `not only ... but`, a trailing `, highlighting` style clause), or
 length limits. The figures are attached to the request
-(`complete_multimodal_json`), so captions are read off the images. Ladder
+(`complete_multimodal_json`), so captions are read off the images. Each attached
+PNG is at most 3,750,000 bytes, and the attached set sums to at most 9,000,000
+bytes. The gateway rejects a decoded set over 10,000,000 bytes as
+`request_too_large` before any provider runs. Overflow charts stay extra images. Ladder
 exhaustion leaves the article unpublished (see the attempt rules above). The
 ladder is `scripts/clients/model_ladder.py`. Image and text copy use that
 shared order, grok included. NVIDIA and Cerebras stay paused at the gateway.
@@ -435,6 +441,13 @@ journalctl -u radon-marketdesk.service -n 50
 
 ## Runbook
 
+- **Symptom:** `radon-marketdesk.service` is `Result=exit-code` and the
+  `marketdesk-research` message ends in `Gateway returned an incomplete or invalid model response`,
+  the oneshot span is about 9 seconds, and a text JSON canary succeeds. The
+  article's charts sum past the gateway image budget. The job keeps the
+  attached set at or under 9,000,000 file bytes. Overflow
+  charts stay extra images and the article still publishes. Do not `reset-failed`
+  as the fix. The next timer after deploy retries the pending row.
 - **Symptom:** `radon-marketdesk.service` is `Result=exit-code` and the
   `marketdesk-research` message is `N of N articles failed; last error: no_summary`.
   The provider still had no bullet summary after `MARKETDESK_SUMMARY_WAIT_HOURS`
