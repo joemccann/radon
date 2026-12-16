@@ -60,6 +60,20 @@ echo ""
 
 # -- Stop and disable services -----------------------------------------------
 
+# The named list below predates most of the fleet, and removing a unit file
+# does not stop the workload it started: a timer or service the list does not
+# name keeps running with its credentials loaded while this script deletes
+# those credentials. Stop and disable everything systemd knows as radon-* and
+# whatever it pulled in, before any unit file is removed.
+log_info "Stopping the installed radon unit fleet..."
+units=()
+while IFS= read -r unit; do
+  [[ -n "$unit" ]] && units+=("$unit")
+done < <(systemctl list-unit-files 'radon-*' --no-legend 2>/dev/null | awk '{print $1}')
+if ((${#units[@]})); then
+  systemctl disable --now "${units[@]}" 2>/dev/null || true
+fi
+
 log_info "Stopping radon services..."
 systemctl stop radon-refresh.timer 2>/dev/null || true
 systemctl stop radon-monitor 2>/dev/null || true
@@ -98,7 +112,13 @@ log_info "Stopping Docker containers..."
 if command -v docker &>/dev/null; then
   docker stop ib-gateway 2>/dev/null || true
   docker rm ib-gateway 2>/dev/null || true
-  docker volume rm radon-cloud_ib-config 2>/dev/null || true
+  # radon-docker-gw.sh pins --project-name cloud, so the Gateway's Jts
+  # settings and 2FA state live in cloud_ib-config. `prune --volumes`
+  # reclaims unused ANONYMOUS volumes and leaves a named one in place, so the
+  # brokerage state outlived a wipe that reported the host clean. The
+  # radon-cloud_ prefix is the pre-pin project name, kept for a host wiped
+  # before that change.
+  docker volume rm cloud_ib-config radon-cloud_ib-config 2>/dev/null || true
   docker system prune -af --volumes 2>/dev/null || true
 fi
 
@@ -124,6 +144,18 @@ if id radon &>/dev/null; then
   userdel -r radon 2>/dev/null || true
 fi
 rm -rf /home/radon
+
+# grok_responder_account.py provisions radon-responder as a SEPARATE account
+# with its own home and its own scoped grants. userdel radon does not touch
+# it, and /var/lib/radon-responder is not under the /var/lib/radon the state
+# removal below unlinks, so both survived a wipe.
+log_info "Removing radon-responder user and home directory..."
+if id radon-responder &>/dev/null; then
+  killall -u radon-responder 2>/dev/null || true
+  sleep 1
+  userdel -r radon-responder 2>/dev/null || true
+fi
+rm -rf /var/lib/radon-responder
 
 # R-618: /home/radon holds the secret-store CIPHERTEXT
 # (data/secret_store/secrets.db); its master key lives outside that tree. Left
