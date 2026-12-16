@@ -1,3 +1,13 @@
+# Gemini Decision 2 client lifetime (2026-12-16)
+
+- [x] T1 depends_on: [] Reproduce Client.__del__ closing the HTTP session before decisions.create sends.
+- [x] T2 depends_on: [T1] Failing regression on google-genai 3.10.0 against an in-process HTTP server, then hold the Client.
+- [x] T3 depends_on: [T2] PR against main. Do not merge.
+
+## Review
+
+`_client(key).decisions.create(...)` drops the Client wrapper at attribute lookup. The decisions resource holds the API client, and Client.__del__ closes the HTTP session before send. The gateway maps that RuntimeError to api_error 502.
+
 # Mobile Orders layout (2026-12-07)
 
 - [x] T1 depends_on: [] Failing layout test for the clipped filter, boxed sort, and price/status collision.

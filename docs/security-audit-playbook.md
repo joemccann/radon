@@ -532,6 +532,19 @@ line here whenever you ship a security fix.**
   never an accepted baseline.
   (`scripts/tests/test_db_replica_opt_in.py`)
 
+- **A readiness check proves the wire path it certifies, or it proves nothing.**
+  The nightly reviewer's readiness smoke called the model service's `chat`
+  operation while the reviewer itself talks the `responses` protocol to a
+  different provider on that service. The two share no route, so readiness
+  returned `reviewer-ready` and the review then failed every batch: a whole
+  audit window spent on a reviewer that could not answer, visible only by
+  reading a batch log. A health, readiness or smoke control asserts against
+  the same protocol, provider and model identity its subject uses, and a test
+  pins that correspondence so the control cannot drift back to a cheaper
+  route. A green check on a neighbouring route is a missing control, not a
+  passing one.
+  (`scripts/tests/test_nightly_toolchain_update.py`)
+
 ## Triage & patch policy
 
 - Severity = verifier-revised, real-world impact for a **single-operator** app, not

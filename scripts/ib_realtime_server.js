@@ -52,6 +52,7 @@ import {
   STALE_CHECK_INTERVAL_MS,
 } from "./lib/staleDataMachine.js";
 import { isMarketOpen } from "./lib/marketCalendar.js";
+import { closeEpoch } from "./lib/closeRollover.js";
 import {
   resolveRelaySecurityConfig,
   resolveUpgradeTarget,
@@ -590,6 +591,31 @@ const SEARCH_CACHE_MAX = 200;
 const searchCache = new Map(); // pattern → { results, ts }
 const searchRequestClients = new Map(); // reqId → { client, pattern }
 
+// Declared above the option close cache: loadCloseCache() runs at module load
+// and prunes by Eastern date.
+// One formatter, and one Eastern date per UTC minute. Midnight Eastern is a
+// UTC minute boundary in both standard and daylight time, so a minute never
+// holds two Eastern dates. Quote timestamps are not derived from this cache.
+let etDateFormat = null;
+let etDateMinute = Number.NaN;
+let etDateValue = "";
+
+function etDateString(date = new Date()) {
+  const minute = Math.floor(date.getTime() / 60_000);
+  if (minute === etDateMinute) return etDateValue;
+  if (etDateFormat === null) {
+    etDateFormat = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "America/New_York",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    });
+  }
+  etDateValue = etDateFormat.format(date);
+  etDateMinute = minute;
+  return etDateValue;
+}
+
 /* ─── Option close price cache ─────────────────────────────────────────────
  * IB sends previous-close for option contracts only during market hours.
  * After hours, delayed-frozen data omits close. We persist close prices to
@@ -693,29 +719,6 @@ loadCloseCache();
  * for them that is not that close.
  */
 const optionSessionCache = new Map();
-
-// One formatter, and one Eastern date per UTC minute. Midnight Eastern is a
-// UTC minute boundary in both standard and daylight time, so a minute never
-// holds two Eastern dates. Quote timestamps are not derived from this cache.
-let etDateFormat = null;
-let etDateMinute = Number.NaN;
-let etDateValue = "";
-
-function etDateString(date = new Date()) {
-  const minute = Math.floor(date.getTime() / 60_000);
-  if (minute === etDateMinute) return etDateValue;
-  if (etDateFormat === null) {
-    etDateFormat = new Intl.DateTimeFormat("en-CA", {
-      timeZone: "America/New_York",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    });
-  }
-  etDateValue = etDateFormat.format(date);
-  etDateMinute = minute;
-  return etDateValue;
-}
 
 function positiveSessionPrice(value) {
   return typeof value === "number" && Number.isFinite(value) && value > 0 && value < 1e307
@@ -947,6 +950,17 @@ function resubscribeStaleSubjects(symbols) {
     const state = symbolStates.get(symbol);
     if (state?.contract) startLiveSubscription(symbol, state.contract);
   }
+}
+
+// IB sends the prior close when a line opens, not when the day rolls, so a line
+// held across the rollover keeps the wrong close until it is re-requested.
+function resubscribeAfterCloseRollover(now) {
+  if (!ibConnected) return;
+  const epoch = closeEpoch(now);
+  const stale = [...symbolStates].filter(([, state]) => state.tickerId != null && state.closeEpoch !== epoch);
+  if (stale.length === 0) return;
+  console.log(`[close-rollover] re-requesting ${stale.length} line(s) for the new prior close`);
+  for (const [symbol, state] of stale) startLiveSubscription(symbol, state.contract);
 }
 
 // Bounce the IB socket; the connected handler restores fresh subscriptions.
@@ -1250,6 +1264,7 @@ function startLiveSubscription(key, ibContract) {
     state.contract = ibContract;
     state.data.timestamp = nowIso();
     state.lastTickAt = Date.now();
+    state.closeEpoch = closeEpoch(Date.now());
     symbolStates.set(key, state);
     requestIdToSymbol.set(nextTickerId, key);
 
@@ -3046,6 +3061,7 @@ staleCheckTimer = setInterval(() => {
   if (shuttingDown || ibGatewayRestarting) return;
 
   const now = Date.now();
+  resubscribeAfterCloseRollover(now);
   const marketHours = isUSMarketHours();
   const subjects = [...symbolSubscribers.keys()].map((symbol) => {
     const state = symbolStates.get(symbol);
