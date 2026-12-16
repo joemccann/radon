@@ -92,23 +92,28 @@ issuer-research sections cannot be admitted under a broad desk-note title.
 5. When `GEMINI_API_KEY` is set and `RADON_GEMINI_DECISIONS` is not `off`,
    `research.gemini_decisions` asks Gemini Decision 2 (`gemini-decision-2`) for
    publisher, whether the publisher is identifiable, whether the note is about
-   a named company, scope, a logged `publish_worthy` score, and (only if the
-   title or excerpt looks like single-company research) a subject ticker.
+   a named company, scope, and a logged `publish_worthy` score, in one call.
    Cheap skips (empty source, duplicates, non-PDF bytes) never call the API.
-   Results cache by `pdf_sha256` or the article `content_hash` in
-   `$RADON_RESEARCH_DIR/gemini_decisions.json`. Input is the first two PDF
-   pages when bytes exist (trial mean 12,145 tokens / 6.7 pages for a full
-   file, so two pages about 3,626 tokens, about 70 percent cheaper, about
-   $0.00036/doc at $0.10 per 1M input tokens); otherwise extracted title plus
-   excerpt plus pages 1-2. A confident publisher overlays `research.identify`.
-   A not-named-company macro/strategy answer skips the equity regex. An
-   off-book subject ticker still drops as `EQUITY_RESEARCH_NOT_IN_BOOK`.
-   `publish_worthy` is logged only. Missing key, kill switch, daily USD cap
-   (default $1, `RADON_GEMINI_DECISIONS_DAILY_USD`, 0 is unlimited), or 429/5xx
-   after three retries fall back to identify plus equity_admission. Cycle JSON
-   prints `gemini_calls`, `gemini_cached`, `gemini_skipped`,
-   `gemini_input_tokens`, `gemini_cost_usd`; `research_outcomes.context_json`
-   mirrors the same blob. The model ladder is unchanged.
+   Results cache by model + question-set version + `pdf_sha256` or the article
+   `content_hash` in    `$RADON_RESEARCH_DIR/gemini_decisions.json`. Daily spend is stored in
+   `gemini_decisions_spend.json` so a corrupt cache cannot reset the
+   cap. Article-first MarketDesk admission sends extracted title
+   plus excerpt plus pages 1-2, not PDF bytes. When PDF bytes are passed, the
+   input is the first two pages (trial mean 12,145 tokens / 6.7 pages for a
+   full file; a 2-page slice is an estimated ~3,626 tokens, about 70 percent
+   cheaper, about $0.00036/doc at $0.10 per 1M input tokens). A confident
+   publisher overlays `research.identify`. A present, confident
+   not-named-company macro/strategy answer skips the equity regex, except
+   always-publish desks and Deutsche Bank positioning, which stay on
+   `equity_admission`. Off-book drops stay on that regex; Gemini does not
+   choose a ticker. `publish_worthy` is logged only. Missing key, kill switch,
+   daily USD cap (default $1, `RADON_GEMINI_DECISIONS_DAILY_USD`, 0 is
+   unlimited), HTTP timeout 15s with SDK retries off, a 20s per-doc / 60s
+   per-cycle budget, or 429/5xx after three bounded outer retries fall back to
+   identify plus equity_admission. Cycle JSON prints `gemini_calls`,
+   `gemini_cached`, `gemini_skipped`, `gemini_input_tokens`,
+   `gemini_cost_usd`; `research_outcomes.context_json` mirrors the same blob.
+   The model ladder is unchanged.
 6. The source summary and images proceed to grounded copy generation without
    a generic model relevance SELECT. The final generated title, body and rendered figure captions are checked for
    equity eligibility again, with the same always-publish unresolved-subject exception,
@@ -171,6 +176,7 @@ fetched with a cookie-less opener that never follows redirects.
 |---|---|
 | `scripts/research/marketdesk_job.py` | One cycle: held-expiry sweep, operator feedback, policy replay, scrape, admission, publish, Dropbox outbox, health. Timer entry point, run by path. |
 | `scripts/research/marketdesk_filter.py` | MarketDesk source, issuer eligibility and novelty admission before grounded copy. |
+| `scripts/research/gemini_decisions.py` | Optional Gemini Decision 2 overlay on publisher and named-company gates after cheap skips. |
 | `scripts/research/marketdesk_auth.py` | Firebase refresh-token exchange, password fallback, `POST /api/user/login`, cookie session with one re-login on a signed-out answer. |
 | `scripts/research/marketdesk_bootstrap.py` | Laptop only. `--from-cdp` reads the Firebase refresh token from a signed-in marketdesk.ai tab in Chrome; `--check` exchanges it, logs in and lists. Never run in a unit. |
 | `scripts/research/marketdesk_scrape.py` | JSON API client: latest listing, summary, chart images, folder chain, PDF blob, PNG re-encode. |

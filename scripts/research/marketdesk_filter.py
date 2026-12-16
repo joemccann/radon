@@ -111,8 +111,7 @@ def decide(*, article_id: str, title: str, folders: list[str], folder_date: str,
         title=title, file_name=metadata["name"], excerpt=str(review["document"].get("excerpt") or ""),
         pages=pages, identity=ident, pdf_bytes=pdf_bytes, content_hash=content_hash, root=root, env=env)
     review["gemini"] = gemini.audit
-    mapped = gemini_decisions.map_answers(
-        gemini.answers, heuristic_publisher=ident.publisher, book_tickers=book_tickers) if gemini.answers else None
+    mapped = gemini.mapped
     if mapped and mapped.publisher:
         ident.publisher = mapped.publisher
         ident.publisher_source = "gemini"
@@ -122,15 +121,12 @@ def decide(*, article_id: str, title: str, folders: list[str], folder_date: str,
         # Joe McCann, Dec 15 2026: an unknown publisher no longer holds; continue admission.
         review["audit"].append({"publisher_unknown_admitted": "PUBLISHER_UNKNOWN"})
 
-    if mapped and mapped.skip_equity:
+    # Skip the equity regex only for a confident not-named-company answer.
+    # Always-publish desks and Deutsche Bank positioning stay on equity_admission.
+    if mapped and mapped.skip_equity and not always and not forced:
         review["equity_admission"] = {"outcome": "publish", "reason_code": None,
-                                      "subjects": list(mapped.subjects), "source": "gemini"}
+                                      "subjects": [], "source": "gemini"}
         return done("publish")
-    if mapped and mapped.reason_code == "EQUITY_RESEARCH_NOT_IN_BOOK":
-        review["equity_admission"] = {"outcome": "dropped", "reason_code": mapped.reason_code,
-                                      "subjects": list(mapped.subjects), "source": "gemini"}
-        review["audit"].append({"dropped": mapped.reason_code})
-        return done("dropped", mapped.reason_code)
 
     eligibility, reason, subjects = equity_admission.decide(
         metadata["name"], text, doc_type=ident.doc_type, book_tickers=book_tickers)

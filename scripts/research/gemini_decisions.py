@@ -1,8 +1,8 @@
 """Gemini Decision 2 classification overlay for MarketDesk admission.
 
 Cheap skips (empty source, duplicates) happen before this module is called.
-Missing key, kill switch, daily cap, and API errors return empty answers so
-the existing identify / equity_admission path keeps running.
+Missing key, kill switch, daily cap, timeouts, and API errors return empty
+answers so the existing identify / equity_admission path keeps running.
 """
 from __future__ import annotations
 
@@ -13,31 +13,43 @@ from typing import Any, Callable
 from zoneinfo import ZoneInfo
 import hashlib
 import os
-import re
 import time
 
 from research import publishers
 from utils.atomic_io import atomic_save, verified_load
 
 MODEL = "gemini-decision-2"
+QUESTIONS_VERSION = 2
 CACHE_NAME = "gemini_decisions.json"
+SPEND_NAME = "gemini_decisions_spend.json"
 PDF_PAGES = 2
 DEFAULT_DAILY_USD = 1.0
 PRICE_PER_MILLION = 0.10
+# Conservative charge when usage is missing or the call failed, and the
+# remaining-budget check before a call so a crossing request cannot blow the cap.
+CONSERVATIVE_USD = 0.002
 MAX_ATTEMPTS = 3
 BACKOFF_S = (0.5, 1.0, 2.0)
+HTTP_TIMEOUT_MS = 15_000
+SDK_RETRY_ATTEMPTS = 1
+DOC_BUDGET_S = 20.0
+CYCLE_BUDGET_S = 60.0
+FAIL_TTL_S = 3600
+CACHE_MAX = 500
 # Trial (12 published Dec 14 PDFs, full file inline): mean 12,145 input tokens,
-# $0.00121/PDF. Mean 6.7 pages, so first 2 pages ~3,626 tokens (~70% cheaper)
-# while letterhead/disclaimer still sit on page 1. Extracted text is cheaper
-# still and is the MarketDesk admission path (article-first, no PDF yet).
+# $0.00121/PDF. Mean 6.7 pages, so a 2-page slice is an estimated ~3,626 tokens
+# (~70% cheaper) while letterhead still sits on page 1. Article-first
+# MarketDesk admission sends extracted text, not PDF bytes.
 NY = ZoneInfo("America/New_York")
 PUBLISHER_CONFIDENCE = 0.7
 NAMED_COMPANY_P = 0.5
+SKIP_EQUITY_CONFIDENCE = 0.7
 MACRO_SCOPES = frozenset({
     "macro_rates_fx_credit",
     "strategy_flows_positioning",
     "other",
 })
+RETRYABLE_STATUS = frozenset({429, 500, 502, 503, 504})
 
 SCOPE_OPTIONS = {
     "single_company": "Mainly about one named company or its stock (initiation, rating, price target, earnings, estimates).",
@@ -54,15 +66,16 @@ WORTH_LEVELS = [
 ]
 
 _sleep = time.sleep
+_now = time.monotonic
+_wall = time.time
 _new_client: Callable[[str], Any] | None = None
+_cycle_t0 = 0.0
 
 
 @dataclass
 class Mapped:
     publisher: str | None = None
     skip_equity: bool = False
-    reason_code: str | None = None
-    subjects: tuple[str, ...] = ()
     scope: str | None = None
     about_named_company: float | None = None
     publish_worthy: float | None = None
@@ -73,9 +86,16 @@ class Mapped:
 class Result:
     answers: dict = field(default_factory=dict)
     audit: dict = field(default_factory=dict)
+    mapped: Mapped | None = None
     calls: int = 0
     cached: bool = False
     skipped: str | None = None
+
+
+def begin_cycle() -> None:
+    """Start the per-cycle Gemini wall-clock budget. Called once per MarketDesk scrape."""
+    global _cycle_t0
+    _cycle_t0 = _now()
 
 
 def enabled(env: Any | None = None) -> str | None:
@@ -110,20 +130,8 @@ def publisher_options() -> dict[str, str]:
     return opts
 
 
-def ticker_candidates(*parts: str) -> list[str]:
-    text = " ".join(p or "" for p in parts)
-    found = set(re.findall(r"\(([A-Z0-9]{1,6}(?:\.[A-Z]{1,3})?)\)", text))
-    found |= set(re.findall(r"\$([A-Z]{1,6}(?:\.[A-Z]{1,3})?)\b", text))
-    found |= set(re.findall(r"\b([A-Z]{1,5}(?:\.[A-Z]{1,2})?)-(?:NASDAQ|NYSE|LSE|TSX)\b", text))
-
-    def year(sym: str) -> bool:
-        return sym.isdigit() and len(sym) == 4 and 1990 <= int(sym) <= 2099
-
-    return sorted(s for s in found if not year(s))
-
-
-def build_questions(*, file_name: str, excerpt: str, identity: Any = None) -> dict:
-    questions = {
+def build_questions() -> dict:
+    return {
         "publisher": {
             "type": "choice",
             "instructions": "Which firm published this research document? Use the letterhead, logo text, disclaimers and analyst affiliations. The subject company of the note is not the publisher.",
@@ -152,45 +160,39 @@ def build_questions(*, file_name: str, excerpt: str, identity: Any = None) -> di
             "criteria": WORTH_LEVELS,
         },
     }
-    names = list(ticker_candidates(file_name, excerpt))
-    if identity is not None:
-        names = sorted(set(names) | {str(t).upper() for t in (getattr(identity, "tickers", ()) or ()) if t})
-    if names:
-        crit = {c: f"The main subject company trades as {c}." for c in names}
-        crit["other"] = "The main subject is a company not listed, or the document has no single company."
-        questions["subject_ticker"] = {
-            "type": "choice",
-            "instructions": "Which ticker is the main subject of this document?",
-            "criteria": crit,
-        }
-    return questions
 
 
 def first_pages_pdf(data: bytes, pages: int = PDF_PAGES) -> tuple[bytes, int]:
-    """Return a PDF of the first `pages` and the original page count. On failure, the original bytes."""
+    """Return a PDF of the first `pages` and the original page count.
+
+    On any failure return empty bytes so the caller sends extracted text instead
+    of the full file.
+    """
+    src = None
+    dst = None
     try:
         import io
         import pypdfium2 as pdfium
-    except ImportError:
-        return data, 0
-    src = pdfium.PdfDocument(data)
-    try:
+        src = pdfium.PdfDocument(data)
         total = len(src)
         n = min(max(pages, 1), total)
         if n >= total:
             return data, total
         dst = pdfium.PdfDocument.new()
-        try:
-            dst.import_pages(src, list(range(n)))
-            buf = io.BytesIO()
-            dst.save(buf)
-            return buf.getvalue(), total
-        finally:
-            dst.close()
+        dst.import_pages(src, list(range(n)))
+        buf = io.BytesIO()
+        dst.save(buf)
+        return buf.getvalue(), total
     except Exception:
-        return data, 0
+        return b"", 0
     finally:
-        src.close()
+        for doc in (dst, src):
+            if doc is None:
+                continue
+            try:
+                doc.close()
+            except Exception:
+                pass
 
 
 def build_input(*, title: str, file_name: str, excerpt: str, pages: dict | None,
@@ -198,13 +200,14 @@ def build_input(*, title: str, file_name: str, excerpt: str, pages: dict | None,
     header = f"File name: {file_name or ''}\nTitle: {title or ''}\n"
     if pdf_bytes and pdf_bytes.lstrip()[:4] == b"%PDF":
         sliced, total = first_pages_pdf(pdf_bytes, PDF_PAGES)
-        import base64
-        payload = [
-            {"type": "text", "text": header},
-            {"type": "document", "data": base64.b64encode(sliced).decode(), "mime_type": "application/pdf"},
-        ]
-        kind = "pdf" if total and total <= PDF_PAGES else "pdf2"
-        return payload, kind, hashlib.sha256(pdf_bytes).hexdigest()
+        if sliced:
+            import base64
+            payload = [
+                {"type": "text", "text": header},
+                {"type": "document", "data": base64.b64encode(sliced).decode(), "mime_type": "application/pdf"},
+            ]
+            kind = "pdf" if total and total <= PDF_PAGES else "pdf2"
+            return payload, kind, hashlib.sha256(pdf_bytes).hexdigest()
     text = header + "Excerpt:\n" + (excerpt or "")
     for number in sorted(pages or {})[:2]:
         text += f"\nPage {number}:\n{pages[number]}"
@@ -216,87 +219,98 @@ def cost_usd(input_tokens: int) -> float:
     return round(input_tokens * PRICE_PER_MILLION / 1_000_000, 8)
 
 
-def map_answers(answers: dict, *, heuristic_publisher: str, book_tickers: Callable[[], Any] | None = None) -> Mapped:
-    """Turn typed Decision answers into the existing identity / equity fields."""
+def map_answers(answers: dict) -> Mapped:
+    """Turn typed Decision answers into publisher overlay and skip_equity."""
     mapped = Mapped()
     if not answers:
         return mapped
     identifiable = _noul(answers.get("publisher_identifiable"))
     choice = _choice(answers.get("publisher"))
     conf = _confidence(answers.get("publisher"))
-    if identifiable >= NAMED_COMPANY_P and choice and choice != "other" and conf >= PUBLISHER_CONFIDENCE:
+    if identifiable is not None and identifiable >= NAMED_COMPANY_P and choice and choice != "other" and conf >= PUBLISHER_CONFIDENCE:
         mapped.publisher = choice
     about_answer = answers.get("about_named_company")
-    mapped.about_named_company = _noul(about_answer) if about_answer is not None else None
+    mapped.about_named_company = _noul(about_answer)
     mapped.scope = _choice(answers.get("scope"))
     mapped.publish_worthy = _score(answers.get("publish_worthy"))
     ticker = _choice(answers.get("subject_ticker"))
     mapped.subject_ticker = None if ticker in (None, "other") else ticker
     about = mapped.about_named_company
-    if about is not None and about < NAMED_COMPANY_P and (mapped.scope in MACRO_SCOPES or mapped.scope is None):
+    about_conf = _confidence(about_answer)
+    if (about is not None and about < NAMED_COMPANY_P and about_conf >= SKIP_EQUITY_CONFIDENCE
+            and (mapped.scope in MACRO_SCOPES or mapped.scope is None)):
         mapped.skip_equity = bool(1)
-        return mapped
-    if mapped.subject_ticker:
-        mapped.subjects = (mapped.subject_ticker,)
-        current = None
-        if book_tickers is not None:
-            try:
-                current = book_tickers()
-            except Exception:
-                current = None
-        if isinstance(current, (set, frozenset)) and all(isinstance(x, str) and x.strip() for x in current):
-            book = {x.strip().upper() for x in current}
-            if mapped.subject_ticker.upper() not in book:
-                mapped.reason_code = "EQUITY_RESEARCH_NOT_IN_BOOK"
     return mapped
 
 
 def classify(*, title: str = "", file_name: str = "", excerpt: str = "", pages: dict | None = None,
              identity: Any = None, pdf_bytes: bytes | None = None, content_hash: str | None = None,
              root, env: Any | None = None) -> Result:
-    env = env if env is not None else os.environ
     audit: dict[str, Any] = {"model": MODEL}
+    try:
+        return _classify(title=title, file_name=file_name, excerpt=excerpt, pages=pages,
+                         identity=identity, pdf_bytes=pdf_bytes, content_hash=content_hash,
+                         root=root, env=env, audit=audit)
+    except Exception as exc:  # noqa: BLE001 - cache/input/API must never fail the article
+        return Result(audit={**audit, "skipped": "error", "error": type(exc).__name__}, skipped="error")
+
+
+def _classify(*, title, file_name, excerpt, pages, identity, pdf_bytes, content_hash, root, env, audit) -> Result:
+    env = env if env is not None else os.environ
     skip = enabled(env)
     if skip:
         return Result(audit={**audit, "skipped": skip}, skipped=skip)
     if pdf_bytes and pdf_bytes.lstrip()[:4] != b"%PDF":
         return Result(audit={**audit, "skipped": "not_pdf"}, skipped="not_pdf")
-    payload, kind, digest = build_input(title=title, file_name=file_name, excerpt=excerpt,
-                                        pages=pages, pdf_bytes=pdf_bytes)
+    if _budget_left(_now()) <= 0:
+        return Result(audit={**audit, "skipped": "budget"}, skipped="budget")
+    try:
+        payload, kind, digest = build_input(title=title, file_name=file_name, excerpt=excerpt,
+                                            pages=pages, pdf_bytes=pdf_bytes)
+    except Exception as exc:  # noqa: BLE001
+        return Result(audit={**audit, "skipped": "error", "error": type(exc).__name__}, skipped="error")
     sha = (hashlib.sha256(pdf_bytes).hexdigest() if pdf_bytes else None) or content_hash or digest
+    key = _cache_key(sha)
     audit.update(input=kind, sha256=sha)
-    store = _load(root)
-    cached = (store.get("cache") or {}).get(sha)
-    if isinstance(cached, dict) and cached.get("answers"):
-        answers = cached["answers"]
-        usage = cached.get("usage") or {}
-        tokens = int(usage.get("total_input_tokens") or 0)
-        mapped = map_answers(answers, heuristic_publisher=getattr(identity, "publisher", "") or "")
-        audit.update(_audit_from(mapped, answers), cached=bool(1), calls=0,
-                     input_tokens=tokens, cost_usd=0.0)
-        return Result(answers=answers, audit=audit, cached=bool(1))
+    cache = _load_cache(root)
+    cached = cache.get(key) if isinstance(cache.get(key), dict) else None
+    if cached:
+        until = float(cached.get("until") or 0)
+        if cached.get("failed") and until > _wall():
+            return Result(audit={**audit, "skipped": "recent_error", "cached": bool(1)},
+                          skipped="recent_error", cached=bool(1))
+        if cached.get("answers"):
+            answers = cached["answers"]
+            usage = cached.get("usage") or {}
+            tokens = int(usage.get("total_input_tokens") or 0)
+            mapped = map_answers(answers)
+            audit.update(_audit_from(mapped), cached=bool(1), calls=0,
+                         input_tokens=tokens, cost_usd=0.0)
+            return Result(answers=answers, audit=audit, mapped=mapped, cached=bool(1))
     cap = daily_cap_usd(env)
-    spent = _spent_today(store)
-    if cap is not None and spent >= cap:
+    spend = _load_spend(root)
+    if spend is None:
+        return Result(audit={**audit, "skipped": "cap", "spent_today": "corrupt"}, skipped="cap")
+    spent = float(spend.get("cost_usd") or 0)
+    if cap is not None and spent + CONSERVATIVE_USD > cap:
         return Result(audit={**audit, "skipped": "cap", "spent_today": spent}, skipped="cap")
-    questions = build_questions(file_name=file_name or title, excerpt=excerpt, identity=identity)
+    questions = build_questions()
     try:
         response, calls = _call(env.get("GEMINI_API_KEY", ""), payload, questions)
     except Exception as exc:  # noqa: BLE001 - any API failure falls back; never crash admission
-        calls = int(getattr(exc, "attempts", 0) or 0) or MAX_ATTEMPTS
+        calls = int(getattr(exc, "attempts", 0) or 0) or 1
+        _remember_failure(root, key, spend)
         return Result(audit={**audit, "skipped": "error", "error": type(exc).__name__, "calls": calls},
                       skipped="error", calls=calls)
     answers = normalize_answers(getattr(response, "answers", None) or {})
     usage = _as_dict(getattr(response, "usage", None))
     tokens = int(usage.get("total_input_tokens") or usage.get("prompt_token_count") or 0)
-    spent_call = cost_usd(tokens)
-    store = _load(root)
-    store = _record(store, sha, answers, usage, tokens, spent_call)
-    _save(root, store)
-    mapped = map_answers(answers, heuristic_publisher=getattr(identity, "publisher", "") or "")
-    audit.update(_audit_from(mapped, answers), cached=False, calls=calls,
-                 input_tokens=tokens, cost_usd=spent_call)
-    return Result(answers=answers, audit=audit, calls=calls)
+    charged_tokens, spent_call = _charge(tokens, failed=False)
+    _remember_success(root, key, answers, usage, charged_tokens, spent_call, spend)
+    mapped = map_answers(answers)
+    audit.update(_audit_from(mapped), cached=False, calls=calls,
+                 input_tokens=charged_tokens, cost_usd=spent_call)
+    return Result(answers=answers, audit=audit, mapped=mapped, calls=calls)
 
 
 def normalize_answers(answers: Any) -> dict:
@@ -316,7 +330,7 @@ def normalize_answers(answers: Any) -> dict:
     return out
 
 
-def _audit_from(mapped: Mapped, answers: dict) -> dict:
+def _audit_from(mapped: Mapped) -> dict:
     data = {}
     if mapped.publisher:
         data["publisher"] = mapped.publisher
@@ -328,85 +342,172 @@ def _audit_from(mapped: Mapped, answers: dict) -> dict:
         data["publish_worthy"] = mapped.publish_worthy
     if mapped.subject_ticker:
         data["subject_ticker"] = mapped.subject_ticker
-    if answers:
-        data["answers"] = {k: {sk: sv for sk, sv in v.items() if sk != "probabilities"} for k, v in answers.items()}
     return data
 
 
 def _call(api_key: str, payload: list[dict], questions: dict) -> tuple[Any, int]:
     client = (_new_client or _default_client)(str(api_key).strip())
     last: BaseException | None = None
+    doc_t0 = _now()
     for attempt in range(MAX_ATTEMPTS):
+        if _budget_left(doc_t0) <= 0:
+            exc = last or TimeoutError("gemini_budget")
+            setattr(exc, "attempts", attempt)
+            raise exc
         try:
             return client.decisions.create(model=MODEL, input=payload, questions=questions), attempt + 1
         except Exception as exc:  # noqa: BLE001 - retry only 429/5xx, then the caller falls back
             last = exc
+            setattr(exc, "attempts", attempt + 1)
             if not _retryable(exc) or attempt + 1 >= MAX_ATTEMPTS:
                 raise
-            _sleep(BACKOFF_S[min(attempt, len(BACKOFF_S) - 1)])
+            wait = BACKOFF_S[min(attempt, len(BACKOFF_S) - 1)]
+            if _budget_left(doc_t0) <= wait:
+                raise
+            _sleep(wait)
     raise last or RuntimeError("gemini_decisions_failed")
 
 
 def _default_client(api_key: str):
     from google import genai
-    return genai.Client(api_key=api_key, http_options={"api_version": "v1beta"})
+    from google.genai import types
+    return genai.Client(
+        api_key=api_key,
+        http_options=types.HttpOptions(
+            api_version="v1beta",
+            timeout=HTTP_TIMEOUT_MS,
+            retry_options=types.HttpRetryOptions(attempts=SDK_RETRY_ATTEMPTS),
+        ),
+    )
+
+
+def _status_code(exc: BaseException) -> int | None:
+    for attr in ("code", "status_code", "status"):
+        raw = getattr(exc, attr, None)
+        if raw is None or isinstance(raw, bool):
+            continue
+        try:
+            n = int(raw)
+        except (TypeError, ValueError):
+            continue
+        if 100 <= n <= 599:
+            return n
+    resp = getattr(exc, "response", None)
+    if resp is not None:
+        return _status_code(resp) if not isinstance(resp, BaseException) else None
+    return None
 
 
 def _retryable(exc: BaseException) -> bool:
-    status = getattr(exc, "code", None)
-    if status is None:
-        status = getattr(exc, "status_code", None)
-    try:
-        status_i = int(status)
-    except (TypeError, ValueError):
-        status_i = None
-    if status_i in {429, 500, 502, 503, 504}:
-        return status_i in {429, 500, 502, 503, 504}
-    text = f"{type(exc).__name__} {exc}".lower()
-    return any(token in text for token in ("429", "500", "502", "503", "504", "resource_exhausted", "unavailable", "too many"))
+    code = _status_code(exc)
+    if code is not None:
+        return code in RETRYABLE_STATUS
+    name = type(exc).__name__.lower()
+    return "timeout" in name
 
 
-def _load(root) -> dict:
+def _cache_key(sha: str) -> str:
+    return f"{MODEL}:{QUESTIONS_VERSION}:{sha}"
+
+
+def _load_cache(root) -> dict:
     path = Path(root) / CACHE_NAME
     try:
         data = verified_load(str(path))
-    except (OSError, ValueError, TypeError):
-        data = {}
+    except FileNotFoundError:
+        return {}
+    except Exception:
+        return {}
+    blob = data.get("cache") if isinstance(data, dict) else None
+    return dict(blob) if isinstance(blob, dict) else {}
+
+
+def _load_spend(root) -> dict | None:
+    """Day spend. None means the file is corrupt: treat as capped."""
+    path = Path(root) / SPEND_NAME
+    if not path.exists():
+        return {"day": _today(), "input_tokens": 0, "cost_usd": 0.0, "calls": 0}
+    try:
+        data = verified_load(str(path))
+    except FileNotFoundError:
+        return {"day": _today(), "input_tokens": 0, "cost_usd": 0.0, "calls": 0}
+    except Exception:
+        return None
     if not isinstance(data, dict):
-        data = {}
-    data.setdefault("cache", {})
-    data.setdefault("day", _today())
-    data.setdefault("input_tokens", 0)
-    data.setdefault("cost_usd", 0.0)
-    data.setdefault("calls", 0)
+        return None
     if data.get("day") != _today():
-        data["day"] = _today()
-        data["input_tokens"] = 0
-        data["cost_usd"] = 0.0
-        data["calls"] = 0
-    return data
+        return {"day": _today(), "input_tokens": 0, "cost_usd": 0.0, "calls": 0}
+    try:
+        return {
+            "day": _today(),
+            "input_tokens": int(data.get("input_tokens") or 0),
+            "cost_usd": float(data.get("cost_usd") or 0),
+            "calls": int(data.get("calls") or 0),
+        }
+    except (TypeError, ValueError):
+        return None
 
 
-def _record(store: dict, sha: str, answers: dict, usage: dict, tokens: int, spent: float) -> dict:
-    store = dict(store)
-    cache = dict(store.get("cache") or {})
-    cache[sha] = {"answers": answers, "usage": usage, "model": MODEL}
-    store["cache"] = cache
-    store["day"] = _today()
-    store["input_tokens"] = int(store.get("input_tokens") or 0) + tokens
-    store["cost_usd"] = round(float(store.get("cost_usd") or 0) + spent, 8)
-    store["calls"] = int(store.get("calls") or 0) + 1
-    return store
+def _save_cache(root, cache: dict) -> None:
+    try:
+        atomic_save(str(Path(root) / CACHE_NAME), {"cache": _prune(cache)})
+    except Exception:
+        return
 
 
-def _save(root, store: dict) -> None:
-    atomic_save(str(Path(root) / CACHE_NAME), store)
+def _save_spend(root, spend: dict) -> None:
+    try:
+        atomic_save(str(Path(root) / SPEND_NAME), spend)
+    except Exception:
+        return
 
 
-def _spent_today(store: dict) -> float:
-    if store.get("day") != _today():
-        return 0.0
-    return float(store.get("cost_usd") or 0)
+def _prune(cache: dict) -> dict:
+    if len(cache) <= CACHE_MAX:
+        return cache
+    ranked = sorted(cache.items(), key=lambda kv: float((kv[1] or {}).get("at") or 0), reverse=bool(1))
+    return dict(ranked[:CACHE_MAX])
+
+
+def _charge(tokens: int, *, failed: bool) -> tuple[int, float]:
+    if failed or tokens <= 0:
+        return 0, CONSERVATIVE_USD
+    return tokens, cost_usd(tokens)
+
+
+def _add_spend(spend: dict, tokens: int, usd: float) -> dict:
+    return {
+        "day": _today(),
+        "input_tokens": int(spend.get("input_tokens") or 0) + int(tokens or 0),
+        "cost_usd": round(float(spend.get("cost_usd") or 0) + usd, 8),
+        "calls": int(spend.get("calls") or 0) + 1,
+    }
+
+
+def _remember_success(root, key: str, answers: dict, usage: dict, tokens: int, usd: float, spend: dict) -> None:
+    cache = _load_cache(root)
+    cache[key] = {"answers": answers, "usage": usage, "model": MODEL, "q": QUESTIONS_VERSION, "at": _wall()}
+    _save_cache(root, cache)
+    _save_spend(root, _add_spend(spend, tokens, usd))
+
+
+def _remember_failure(root, key: str, spend: dict | None) -> None:
+    cache = _load_cache(root)
+    cache[key] = {"failed": bool(1), "until": _wall() + FAIL_TTL_S, "model": MODEL, "q": QUESTIONS_VERSION, "at": _wall()}
+    _save_cache(root, cache)
+    if spend is None:
+        return
+    charged = _add_spend(spend, 0, CONSERVATIVE_USD)
+    _save_spend(root, charged)
+
+
+def _budget_left(doc_t0: float) -> float:
+    now = _now()
+    doc_left = DOC_BUDGET_S - (now - doc_t0)
+    if _cycle_t0:
+        cycle_left = CYCLE_BUDGET_S - (now - _cycle_t0)
+        return min(doc_left, cycle_left)
+    return doc_left
 
 
 def _today() -> str:
@@ -435,12 +536,14 @@ def _as_dict(obj: Any) -> dict:
     return out
 
 
-def _noul(answer: Any) -> float:
+def _noul(answer: Any) -> float | None:
     blob = _as_dict(answer)
+    if "noul" not in blob:
+        return None
     try:
-        return float(blob.get("noul") or 0)
+        return float(blob["noul"])
     except (TypeError, ValueError):
-        return 0.0
+        return None
 
 
 def _choice(answer: Any) -> str | None:

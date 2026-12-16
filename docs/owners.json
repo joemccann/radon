@@ -144,6 +144,7 @@
       "id": "marketdesk-research",
       "globs": [
         "scripts/research/marketdesk_*.py",
+        "scripts/research/gemini_decisions.py",
         "scripts/research/dropbox_writer.py",
         "cloud/services/radon-marketdesk.*"
       ],

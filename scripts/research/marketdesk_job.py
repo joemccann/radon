@@ -49,7 +49,7 @@ import tempfile  # noqa: E402
 import time  # noqa: E402
 
 from api.db_http import DbHttpError  # noqa: E402
-from research import equity_admission, force_include, rendered_copy
+from research import equity_admission, force_include, gemini_decisions, rendered_copy
 from research.assets import URL_PREFIX  # noqa: E402
 from research.dropbox_writer import DropboxError  # noqa: E402
 from research.marketdesk_auth import PREVIEW_QUOTA  # noqa: E402
@@ -498,6 +498,7 @@ def _excluded(ref) -> bool:
 def _scrape(*, env, deps: Deps, workdir: Path, counts: dict, notes: dict) -> None:
     store = deps.store
     started = deps.clock()
+    gemini_decisions.begin_cycle()
     max_per_cycle = _positive_int(env, "MARKETDESK_MAX_PER_CYCLE", DEFAULT_MAX_PER_CYCLE)
     lookback = _positive_int(env, "MARKETDESK_LOOKBACK_HOURS", DEFAULT_LOOKBACK_HOURS)
     summary_wait = _positive_int(env, "MARKETDESK_SUMMARY_WAIT_HOURS", DEFAULT_SUMMARY_WAIT_HOURS)
