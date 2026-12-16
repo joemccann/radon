@@ -45,7 +45,11 @@ def create(payload: dict) -> dict:
     parts = _input(payload.get("input"))
     questions = _questions(payload.get("questions"))
     try:
-        response = _client(key).decisions.create(model=model, input=parts, questions=questions)
+        # decisions holds the API client, not this wrapper. A temporary is
+        # freed at attribute lookup and Client.__del__ closes the HTTP session
+        # before create() sends.
+        client = _client(key)
+        response = client.decisions.create(model=model, input=parts, questions=questions)
     except GatewayError:
         raise
     except Exception as exc:  # noqa: BLE001 - map provider faults to a safe envelope
