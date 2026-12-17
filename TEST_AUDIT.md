@@ -13309,3 +13309,42 @@ Serial from the repo root, Python 3.13.18, `/bin/bash` 3.2.57, caddy on PATH (`/
 | 1 | credentials clock flake then serial 2 passed; 20,766 passed / 1 failed / 12 skipped / 40 subtests (132.54s) | 11,815 passed / 21 skipped / 1,240 files (47.42s) | 58 failed / 4,364 passed / 23 skipped (1039.99s) | 0 added / 0 removed |
 | 2 | credentials clock flake then serial 2 passed; 20,766 passed / 1 failed / 12 skipped / 40 subtests (121.09s) | 11,815 passed / 21 skipped / 1,240 files (46.47s) | 58 failed / 4,364 passed / 23 skipped (1027.61s) | 0 added / 0 removed |
 | 3 | credentials clock flake then serial 2 passed; 20,766 passed / 1 failed / 12 skipped / 40 subtests (131.60s) | 11,815 passed / 21 skipped / 1,240 files (51.72s) | 58 failed / 4,364 passed / 23 skipped (1079.13s) | 0 added / 0 removed |
+
+## Delta audit 2026-12-17
+
+Range `d4037f0888d0d066f194a8f068c8859bc6e5069a..21cff5903c3f08a6124a1a3b167f9701cc482a61`: 34 commits, 36 paths. The issue #83 checkpoint marker is `audited-through: d4037f0888d0d066f194a8f068c8859bc6e5069a` and carries no open `T-###`. No open pull request. Highest id before tonight T-636. Next ids T-637, T-638. T-632 was not retried: three attempts are already recorded, and this host has no Playwright jammy image.
+
+Coverage thresholds are unchanged: `vitest.config.ts:121-123` lines 75 / functions 71 / branches 65. `.github/workflows/ci.yml` is not in the range. No new `skip` / `xfail` / `it.skip` / `test.skip` in the range. Delta-touched tests re-run ×3: scripts 161 passed each run; Vitest 5 files / 28 passed each run; cloud `test_app_runtime.py` + `test_wipe_vps_clears_secrets.py` 198 passed / 1 failed each run, the standing `test_notify_proxy_outlives_the_run_handoff_and_relays_while_docker_runs` `ConnectionRefusedError` at `cloud/tests/test_app_runtime.py:1108`, which also fails alone. Re-triaged `TEST_LOG.md`: T-632 stays BLOCKED. Older non-DONE rows were later marked DONE and were not reopened.
+
+Not filed: close-rollover resubscribe, Gemini client lifetime, blotter `json_remove`, and chart draw-key identity already fail when the named pin is removed. App-runtime symlink execution covers the secret store and the 2FA lease. T-636 is already DONE in the merged range.
+
+### T-637 — P1 — reviewer readiness accepts a stream that only echoes the prompt
+
+At `21cff5903`, `scripts/nightly_toolchain_update.py:165-166` treated the reviewer as ready when `'RADON_TOOLCHAIN_OK' not in str(answer.get('body', ''))` was false. `SMOKE_PROMPT` contains that token, and the reviewer request sends the prompt as `instructions`. A completed Responses turn with `output: []` and the prompt echoed in `instructions` therefore passed. The reviewer's own parser (`scripts/model_gateway/engine.py:1069-1075`) reads only `response.output_text.delta` text and requires `response.completed`. The happy-path fixture pinned `response.output_text.done` with a `text` field, which that parser never reads. A false ready spends the audit window on a reviewer that cannot answer.
+
+Acceptance: a completed stream whose only copy of the token is outside an output-text delta raises `reviewer protocol smoke failed`. A stream of output-text deltas that join to `RADON_TOOLCHAIN_OK`, followed by `response.completed` with `status` `completed`, does not.
+
+### T-638 — P2 — the wipe fleet stop is pinned by a spelling grep
+
+At `21cff5903`, `cloud/tests/test_wipe_vps_clears_secrets.py:254` and `:260` search the script text for `systemctl disable --now` near `units` and for a `list-unit-files` line. Removing `units+=("$unit")` from `cloud/scripts/wipe-vps.sh:71` leaves both regexes matching, so the test stays green while `disable --now` is invoked with an empty array and the enumerated units keep running. The product stop at `cloud/scripts/wipe-vps.sh:69-74` is correct today.
+
+Acceptance: executing the `units=()` block with a fake `systemctl` that prints `radon-secret.service` and `radon-unlisted.timer` records `disable --now` invoked with both names. A body that enumerates and never appends fails that test.
+
+Audited through: 21cff5903c3f08a6124a1a3b167f9701cc482a61 on 2026-12-17 — 2 new findings
+
+## Remediation 2026-12-17
+
+| Finding | Status | Red / green evidence |
+|---|---|---|
+| T-637 | DONE | Echoed prompt: `Failed: DID NOT RAISE` (`/tmp/t637-red.log`). `reviewer_answer` joins only `response.output_text.delta` and requires `response.completed`. Green: 41 passed (`/tmp/t637-green.log`). |
+| T-638 | DONE | `units+=` removed: the spelling grep stayed green and the executing test failed `ValueError: 'disable' is not in list` (`/tmp/t638-red.log`). Restored `cloud/scripts/wipe-vps.sh`. Green: 12 passed (`/tmp/t638-green.log`). Product source unchanged. |
+
+### Closing gates 2026-12-17
+
+Serial from the repo root, Python 3.13.18, `/bin/bash` 3.2.57, caddy on PATH (`/opt/homebrew/bin/caddy`), node v26.15.0. Pytest round 1 EXIT 0. Rounds 2 and 3 hit `test_real_stalled_vault_stops_at_request_deadline_or_disconnect[True]` under xdist (elapsed about 1.00s against a 1.0s bound). Serial re-run passed (`/tmp/pytest-2-serial.log`, 11 passed; `/tmp/pytest-3-serial.log`, 2 passed). Vitest EXIT 0 each round. Cloud EXIT 1 each round. Sorted FAILED node ids are identical across the three rounds and identical to a worktree of `21cff5903` (0 added / 0 removed, 58 nodes). Linux CI is the authority for that suite. The Darwin list is the standing baseline: bash 3.2 unbound arrays (`pin[@]`, `persistent_units[@]`, `mapfile`, `exec {fd}`) plus `test_notify_proxy_outlives_the_run_handoff_and_relays_while_docker_runs` (`ConnectionRefusedError`). Counts: `test_ib_gateway_control.py` 35, `test_sync_control_plane.py` 9, `test_control_service_wiring.py` 6, `test_operator_topology_lifecycle.py` 5, and one each in `test_app_runtime.py`, `test_media_publication.py` and `test_monorepo_cutover.py`.
+
+| Round | Root pytest | Vitest | cloud/tests | FAILED vs `21cff5903` |
+|---|---|---|---|---|
+| 1 | 20,775 passed / 12 skipped / 40 subtests (144.45s) | 11,823 passed / 21 skipped / 1,243 files (46.45s) | 58 failed / 4,372 passed / 23 skipped (1104.33s) | 0 added / 0 removed |
+| 2 | credentials clock flake then serial 11 passed; 20,774 passed / 1 failed / 12 skipped / 40 subtests (226.35s) | 11,823 passed / 21 skipped / 1,243 files (100.68s) | 58 failed / 4,372 passed / 23 skipped (1264.40s) | 0 added / 0 removed |
+| 3 | credentials clock flake then serial 2 passed; 20,774 passed / 1 failed / 12 skipped / 40 subtests (172.67s) | 11,823 passed / 21 skipped / 1,243 files (95.88s) | 58 failed / 4,372 passed / 23 skipped (1081.96s) | 0 added / 0 removed |

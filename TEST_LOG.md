@@ -1571,3 +1571,10 @@ Per-finding pre-commit focused gates passed 133 (T-538), 361 (T-540), 8 (T-541) 
 | ID | Status | Evidence |
 |---|---|---|
 | T-636 | DONE | Comment-only HttpOptions left the source grep green (2 passed, `/tmp/t636-grep-green.log`). Deleting both decisions budget keys left 117 passed (`/tmp/t636-budget-green.log`). New tests: 3 failed, `None == 15000`, timeout 120, deadline 220 (`/tmp/t636-red.log`). Restored product source. Green 3 passed, focused 149 passed. Product source unchanged. Closing rounds: pytest 20,766 passed / 1 failed each round (credentials clock flake), then serial 2 passed. Vitest 11,815 passed / 21 skipped each round. Cloud 58 failed / 4,364 passed / 23 skipped each round, 0 added / 0 removed against `d4037f088`. |
+
+## 2026-12-17
+
+| ID | Status | Evidence |
+|---|---|---|
+| T-637 | DONE | Echoed prompt did not raise (`/tmp/t637-red.log`, `Failed: DID NOT RAISE`). `reviewer_answer` requires output-text deltas and a completed turn. Green 41 passed (`/tmp/t637-green.log`). Closing rounds: pytest r1 20,775 passed; r2/r3 credentials clock flake then serial green. Vitest 11,823 passed / 21 skipped each round. Cloud 58 failed / 4,372 passed / 23 skipped each round, 0 added / 0 removed against `21cff5903`. |
+| T-638 | DONE | Removing `units+=` left the spelling grep green and failed the executing test (`/tmp/t638-red.log`, `'disable' is not in list`). Restored product source. Green 12 passed (`/tmp/t638-green.log`). Product source unchanged. Closing rounds: same as T-637. |
