@@ -539,10 +539,12 @@ line here whenever you ship a security fix.**
   returned `reviewer-ready` and the review then failed every batch: a whole
   audit window spent on a reviewer that could not answer, visible only by
   reading a batch log. A health, readiness or smoke control asserts against
-  the same protocol, provider and model identity its subject uses, and a test
-  pins that correspondence so the control cannot drift back to a cheaper
-  route. A green check on a neighbouring route is a missing control, not a
-  passing one.
+  the same protocol, provider and model identity its subject uses, and reads
+  the answer from the same output-text deltas a completed turn would show the
+  reviewer. A token that appears only because the prompt was echoed is not
+  that answer. A test pins that correspondence so the control cannot drift
+  back to a cheaper route or a substring of the body. A green check on a
+  neighbouring route is a missing control, not a passing one.
   (`scripts/tests/test_nightly_toolchain_update.py`)
 
 ## Triage & patch policy

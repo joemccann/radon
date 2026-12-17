@@ -260,7 +260,20 @@ def test_sdk_accepts_normal_chatgpt_status():
 
 
 POLICY={'deepsec':'2.3.8','codex':'0.162.1','smoke_model':'gpt-6.1-sol'}
-REVIEWER_STREAM='event: response.output_text.done\ndata: {"text":"RADON_TOOLCHAIN_OK"}\n\n'
+
+
+def _sse(event):
+    return 'data: ' + json.dumps(event) + '\n\n'
+
+
+REVIEWER_STREAM = (
+    _sse({'type': 'response.output_text.delta', 'delta': 'RADON_'})
+    + _sse({'type': 'response.output_text.delta', 'delta': 'TOOLCHAIN_OK'})
+    + _sse({'type': 'response.completed', 'response': {
+        'status': 'completed', 'model': POLICY['smoke_model'],
+        'usage': {'input_tokens': 8, 'output_tokens': 3},
+    }})
+)
 
 
 def _installed(tmp_path):
@@ -309,6 +322,8 @@ def test_inference_smoke_drives_the_reviewers_own_wire_path(tmp_path, monkeypatc
     {'status':503,'body':'','content_type':'application/json'},
     {'status':200,'body':'event: response.failed\ndata: {}\n\n','content_type':'text/event-stream'},
     {'status':200,'body':{'status':'completed'},'content_type':'application/json'},
+    # The pre-fix happy path: the token sits in a done event, not a delta, and the turn never completes.
+    {'status':200,'body':'event: response.output_text.done\ndata: {"text":"RADON_TOOLCHAIN_OK"}\n\n','content_type':'text/event-stream'},
 ])
 def test_reviewer_path_failure_refuses_readiness(tmp_path, monkeypatch, native):
     """A working chat route must not report a reviewer that cannot answer."""
@@ -318,6 +333,25 @@ def test_reviewer_path_failure_refuses_readiness(tmp_path, monkeypatch, native):
     _gateway(monkeypatch, seen, native=native)
     with pytest.raises(RuntimeError,match='reviewer'):
         toolchain.smoke(tmp_path,POLICY,inference=True)
+
+
+def test_reviewer_path_refuses_a_completed_stream_that_only_echoes_the_prompt(tmp_path, monkeypatch):
+    """The prompt contains the token. An echo is not the reviewer's answer."""
+    _installed(tmp_path)
+    monkeypatch.setattr(toolchain, 'run', lambda args, **kw: 'codex-cli 0.162.1')
+    echo = 'data: ' + json.dumps({
+        'type': 'response.completed',
+        'response': {
+            'status': 'completed',
+            'model': POLICY['smoke_model'],
+            'usage': {'input_tokens': 8, 'output_tokens': 0},
+            'output': [],
+            'instructions': toolchain.SMOKE_PROMPT,
+        },
+    }) + '\n\n'
+    _gateway(monkeypatch, [], native={'status': 200, 'body': echo, 'content_type': 'text/event-stream'})
+    with pytest.raises(RuntimeError, match='reviewer'):
+        toolchain.smoke(tmp_path, POLICY, inference=True)
 
 
 def test_reviewer_path_gateway_error_refuses_readiness(tmp_path, monkeypatch):

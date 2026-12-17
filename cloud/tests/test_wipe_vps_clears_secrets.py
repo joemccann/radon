@@ -14,8 +14,10 @@ the wipe path cannot be exercised anywhere but a disposable host.
 from __future__ import annotations
 
 import fnmatch
+import os
 import pathlib
 import re
+import subprocess
 
 CLOUD_ROOT = pathlib.Path(__file__).resolve().parents[1]
 WIPE = CLOUD_ROOT / "scripts" / "wipe-vps.sh"
@@ -246,6 +248,54 @@ def test_wipe_removes_the_separately_provisioned_responder_account():
     assert _removes(body, home[1]), (
         f"wipe-vps.sh leaves {home[1]} on disk; it holds the responder's own state"
     )
+
+
+def _fleet_stop_block() -> str:
+    """The enumeration and disable, without the rest of the destructive wipe."""
+    body = WIPE.read_text(encoding="utf-8")
+    start = body.index("units=()")
+    end = body.index('log_info "Stopping radon services..."')
+    return body[start:end]
+
+
+def test_wipe_fleet_stop_disables_every_unit_it_enumerates(tmp_path):
+    """A systemctl line that never receives the enumerated names does not stop the fleet."""
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    log = tmp_path / "systemctl.log"
+    units = tmp_path / "units"
+    units.write_text("radon-secret.service\nradon-unlisted.timer\n", encoding="utf-8")
+    systemctl = bindir / "systemctl"
+    systemctl.write_text(
+        "#!/bin/bash\n"
+        'printf "%s\\n" "$@" >> "$SYSTEMCTL_LOG"\n'
+        'if [[ "$1" == list-unit-files ]]; then\n'
+        '  cat "$SYSTEMCTL_UNITS"\n'
+        "fi\n"
+        "exit 0\n",
+        encoding="utf-8",
+    )
+    systemctl.chmod(0o755)
+    env = os.environ.copy()
+    env["PATH"] = f"{bindir}:/usr/bin:/bin"
+    env["SYSTEMCTL_LOG"] = str(log)
+    env["SYSTEMCTL_UNITS"] = str(units)
+    result = subprocess.run(
+        ["bash", "-c", _fleet_stop_block()],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    recorded = log.read_text(encoding="utf-8").splitlines()
+    # list-unit-files records the pattern, not the names. The names appear
+    # only when disable --now is invoked with the enumerated array.
+    assert "disable" in recorded, recorded
+    disabled = recorded[recorded.index("disable"):]
+    assert disabled[1] == "--now", recorded
+    assert "radon-secret.service" in disabled, recorded
+    assert "radon-unlisted.timer" in disabled, recorded
 
 
 def test_wipe_stops_the_whole_unit_fleet_before_deleting_its_unit_files():
