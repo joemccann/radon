@@ -29,7 +29,9 @@ subscription authentication and model fallback; it never loads a bot grant or
 launches direct SDK inference. It asserts two routes, not one: the gateway's
 chat operation and the reviewer's own streaming Responses turn on the pinned
 agent model. Those routes resolve to different providers, so a chat answer
-alone never certifies the reviewer; a Responses failure refuses readiness and
+alone never certifies the reviewer. Readiness reads the reply from
+output-text deltas of a completed Responses turn; a body that only echoes
+the prompt is a failure. A Responses failure refuses readiness and
 the night records the reviewer as unavailable instead of spending its window
 on batches that cannot complete. Process/revalidate uses the gateway's supported
 DeepSec bridge adapter with an ephemeral loopback token. The SDK's custom

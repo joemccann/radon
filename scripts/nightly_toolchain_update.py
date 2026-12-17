@@ -145,6 +145,43 @@ def reviewer_request(policy):
             'input': [{'role': 'user', 'content': [{'type': 'input_text', 'text': SMOKE_PROMPT}]}]}
 
 
+def reviewer_answer(body):
+    """Text a Responses reviewer would read. Only output-text deltas count.
+
+    A completed turn that echoes the prompt in another field is not an answer.
+    Same rules as engine._request_sse_responses: deltas, then response.completed.
+    """
+    if not isinstance(body, str):
+        return None
+    parts = []
+    completed = False
+    for line in body.splitlines():
+        if not line.startswith('data:'):
+            continue
+        data = line[5:].strip()
+        if not data or data == '[DONE]':
+            continue
+        try:
+            event = json.loads(data)
+        except ValueError:
+            return None
+        if not isinstance(event, dict):
+            return None
+        kind = event.get('type')
+        if kind in {'response.failed', 'response.incomplete', 'response.error', 'error'}:
+            return None
+        if kind == 'response.output_text.delta' and isinstance(event.get('delta'), str):
+            parts.append(event['delta'])
+        elif kind == 'response.completed':
+            response = event.get('response')
+            if not isinstance(response, dict) or response.get('status') != 'completed':
+                return None
+            completed = True
+    if not completed:
+        return None
+    return ''.join(parts).strip()
+
+
 def smoke(stage, policy, *, inference):
     for package, version in [('deepsec', policy['deepsec']), ('@openai/codex', policy['codex']), ('@openai/codex-sdk', policy['codex'])]:
         data = json.loads((stage / 'node_modules' / package / 'package.json').read_text())
@@ -163,7 +200,7 @@ def smoke(stage, policy, *, inference):
         # night could report a ready reviewer and then review nothing.
         answer = gateway_request('native', {'protocol': 'responses', 'request': reviewer_request(policy), 'stream': True}, timeout_seconds=180)
         if (answer.get('status') != 200 or answer.get('content_type') != 'text/event-stream'
-                or 'RADON_TOOLCHAIN_OK' not in str(answer.get('body', ''))):
+                or reviewer_answer(answer.get('body')) != 'RADON_TOOLCHAIN_OK'):
             raise RuntimeError('reviewer protocol smoke failed')
 
 
