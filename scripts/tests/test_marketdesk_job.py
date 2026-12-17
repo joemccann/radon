@@ -300,11 +300,46 @@ def world(tmp_path, monkeypatch, db):
     return w
 
 
-ENV = {"MARKETDESK_MAX_PER_CYCLE": "5", "MARKETDESK_LOOKBACK_HOURS": "48"}
+# The decisions overlay is on by default. This suite is not that contract:
+# a missing gateway is retryable, and the 0.5s + 1.0s backoff serialized
+# ~150s onto scripts-jm (run 49991217293). test_gemini_decisions.py owns
+# the live retry path. Kill the overlay here the same way the filter suite does.
+ENV = {
+    "MARKETDESK_MAX_PER_CYCLE": "5",
+    "MARKETDESK_LOOKBACK_HOURS": "48",
+    "RADON_GEMINI_DECISIONS": "off",
+}
 
 
 def run(world, env=None):
     return job.run_cycle(env={**ENV, **(env or {})}, deps=build_deps(world))
+
+
+def test_job_harness_does_not_call_the_live_gemini_gateway(world, db, monkeypatch):
+    """Admission tests must not pay the decisions retry backoff.
+
+    scripts-jm on run 49991217293 spent 200.19s in pytest; junit attributed
+    156.7s to this module (2.4s on run 49659804867). Each article now calls
+    Gemini Decision 2, the CI runner has no gateway, and the retryable miss
+    sleeps 0.5s + 1.0s. The overlay's own suite owns that path.
+    """
+    calls = []
+
+    def boom(*_args, **_kwargs):
+        calls.append(1)
+        raise AssertionError("job harness called the live decisions gateway")
+
+    monkeypatch.setattr("research.gemini_decisions._gateway_request", boom)
+    world.refs = [make_ref("Gem0000001", title="Vol digest")]
+    counts = run(world)
+    assert calls == []
+    assert counts["published"] == 1
+    assert counts["gemini_calls"] == 0
+    assert counts["gemini_skipped"] >= 1
+    assert ENV.get("RADON_GEMINI_DECISIONS") == "off"
+    assert counts["published"] == 1
+    assert counts["gemini_calls"] == 0
+    assert counts["gemini_skipped"] >= 1
 
 
 def ledger(db, article_id):
