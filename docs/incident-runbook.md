@@ -2150,13 +2150,26 @@ on a Turso heartbeat timeout while the cycle added no new rows.** Peak:
 
 ## stale-market-data-freshness
 
-**Market data stops being fresh while everything looks alive.** Four sub-modes.
+**Market data stops being fresh while everything looks alive.**
 
 - **(a) Relay stale-tick:** IB Gateway control plane alive, data plane dead (all
   `reqMktData` return nan). Ladder in `scripts/lib/staleDataMachine.js`: 45 s
   no-tick during RTH → resubscribe → K=3 reconnects → **alert-only escalate**
   (writes `ib-realtime-relay` error row; a relay-only restart does NOT fix a
   gateway-side farm-down — that needs `radon restart`). Commit `9cdcf3e`.
+- **(a2) Held prior close, live last:** Day Chg or Today P&L flipped while last
+  prices are still ticking. This is not mode (a). IB reports the prior close
+  when a line opens, not when the day rolls. The relay re-requests lines opened
+  before the latest close epoch on its stale-check timer. Epoch boundaries:
+  [Prior-close rollover](../scripts/CLAUDE.md#prior-close-rollover-relay).
+  - **Symptom:** Day Chg or Today P&L uses a close from two sessions back; last, bid, and ask are current.
+  - **Prerequisites:** relay connected; the line was opened before the latest close epoch.
+  - **Blast radius:** displayed Day Chg and Today P&L for lines held across that epoch. Not the broker book and not working orders.
+  - **Safe diagnosis:** `journalctl -u radon-relay` contains `[close-rollover] re-requesting`. Do not print credentials. Do not open a second market-data socket.
+  - **Stop conditions:** do not `radon restart`. Do not restart IB Gateway. Do not place, modify, or cancel an order to correct the display.
+  - **Verification:** after that log line, the close matches a line opened in the current epoch.
+  - **Rollback:** no operator rollback. The re-request is the recovery.
+  - **Escalation:** if the re-request logged and the close is still two sessions back, treat it as a relay defect, not a Gateway farm-down. Do not stack a 2FA push.
 - **(b) Heartbeat clobbers the error row (2026-06-18):** an `ok` tick heartbeat
   landing after an `error` escalation hid a dead data plane behind a green row
   whose own payload said `tick_age_secs: 195`. `decideHealthWrite()` now decides

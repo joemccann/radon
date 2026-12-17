@@ -112,7 +112,7 @@ Never make Yahoo the scheduled, primary, or only source for a series IB or UW ca
 | File | Loaded by | Contains |
 |---|---|---|
 | `.env` (root) | python-dotenv | MenthorQ creds, Clerk JWKS / issuer / allowlist, optional local archive keys |
-| `web/.env` | Next.js | `UW_TOKEN`, `EXA_API_KEY`, `CEREBRAS_API_KEY`, Clerk keys. Anthropic / OpenAI / xAI / Google: CLI subscription grants only, never prepaid keys (2026-10-26) |
+| `web/.env` | Next.js | `UW_TOKEN`, `EXA_API_KEY`, `CEREBRAS_API_KEY`, Clerk keys. Anthropic / OpenAI / xAI: CLI subscription grants only; their prepaid keys are never read. This file does not hold `GEMINI_API_KEY`. Gemini Decision 2 reads that key on the model gateway only ([docs/external-services.md](docs/external-services.md)) |
 | `~/.radon/secrets.db` + `secret_store.key` (host-local, never Turso) | FastAPI lifespan export — **store wins over `.env`** for registry names | Profile Credentials tab keys. Key loss = unrecoverable ciphertext. Runbook: `docs/operations.md` "Encrypted credential store" |
 
 **Clerk MFA (operator-scoped):** Clerk's MFA policy is "available/optional"; the operator account has TOTP enrolled, so Clerk challenges it on every sign-in, while demo trial users (same instance, no enrolled factor) sign in with the first factor only. Clerk enforces this server-side before minting a session JWT, so Next.js middleware and FastAPI Bearer auth need no MFA-specific code. Do NOT flip the instance policy to "required for all users" — that would force every demo signup through second-factor enrollment.
