@@ -43,11 +43,31 @@ export function parseJournalRows(
   return parsed;
 }
 
-async function readJournalRows(): Promise<JournalRow[] | null> {
+// Rehydrate persists fill_breakdown, gross_fill_breakdown, open_basis,
+// decision, and ib_codes for lot matching and realized P&L. The blotter
+// deriver does not read them. Strip those keys in SQL so this 5000-row poll
+// does not ship them. json_valid leaves a malformed payload untouched so
+// parseJournalRows can still quarantine that row instead of failing the scan.
+const BLOTTER_JOURNAL_SQL = `SELECT CASE
+  WHEN json_valid(payload) THEN json_remove(
+    payload,
+    '$.fill_breakdown',
+    '$.gross_fill_breakdown',
+    '$.open_basis',
+    '$.decision',
+    '$.ib_codes'
+  )
+  ELSE payload
+END AS payload, filled_at
+FROM journal
+ORDER BY filled_at DESC
+LIMIT 5000`;
+
+export async function readJournalRows(): Promise<JournalRow[] | null> {
   // 5000-row scan can legitimately run past the default 3s; give it more
   // headroom but still bound it so a stalled pool can't hang the blotter.
   const result = await dbExecute({
-    sql: `SELECT payload, filled_at FROM journal ORDER BY filled_at DESC LIMIT 5000`,
+    sql: BLOTTER_JOURNAL_SQL,
     args: [],
   }, { label: "blotter", timeoutMs: 6_000 });
   if (result.rows.length === 0) return null;
