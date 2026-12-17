@@ -547,6 +547,19 @@ line here whenever you ship a security fix.**
   neighbouring route is a missing control, not a passing one.
   (`scripts/tests/test_nightly_toolchain_update.py`)
 
+- **A model's answer is untrusted input, and a choice answer is only one of the
+  options the question offered.** The MarketDesk Decision overlay mapped the
+  model's `choice` string straight onto the article's publisher identity, so a
+  document that reached the model with its own instructions could name any
+  publisher it liked, including one no question listed and one the downstream
+  denylist does not know. The provider's own enum constraint was the only thing
+  holding, and nothing in this repository asserted it. Every value a model
+  returns is validated against the choices the caller actually offered, at the
+  single place the answer becomes application state, and an answer to a question
+  that was never asked is discarded rather than trusted by default. A test pins
+  both halves: an off-menu answer maps to nothing, and a valid one still maps.
+  (`scripts/tests/test_gemini_decisions.py`)
+
 ## Triage & patch policy
 
 - Severity = verifier-revised, real-world impact for a **single-operator** app, not

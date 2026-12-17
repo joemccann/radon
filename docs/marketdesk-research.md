@@ -103,7 +103,10 @@ issuer-research sections cannot be admitted under a broad desk-note title.
    input is the first two pages (trial mean 12,145 tokens / 6.7 pages for a
    full file; a 2-page slice is an estimated ~3,626 tokens, about 70 percent
    cheaper, about $0.00036/doc at $0.10 per 1M input tokens). A confident
-   publisher overlays `research.identify`. A present, confident
+   publisher overlays `research.identify`, and only when the answer is one of
+   the options its question offered: a document reaches the model with its own
+   text, so an answer naming a firm no question listed is discarded rather
+   than written onto the article. A present, confident
    not-named-company macro/strategy answer skips the equity regex, except
    always-publish desks and Deutsche Bank positioning, which stay on
    `equity_admission`. Off-book drops stay on that regex; Gemini does not
