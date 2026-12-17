@@ -1,11 +1,11 @@
 {
-  "generated_at": "2026-12-16T10:00:08Z",
-  "node_count": 4496,
-  "edge_count": 9124,
+  "generated_at": "2026-12-17T10:00:08Z",
+  "node_count": 4500,
+  "edge_count": 9129,
   "areas": {
-    "web": 2461,
+    "web": 2464,
     "site": 134,
-    "scripts": 1674,
+    "scripts": 1675,
     "cloud": 184,
     "lib": 25,
     "tests": 15,
@@ -60,7 +60,7 @@
     {
       "id": "web/tests",
       "area": "web",
-      "count": 1201
+      "count": 1204
     },
     {
       "id": "site/app",
@@ -180,7 +180,7 @@
     {
       "id": "scripts/lib",
       "area": "scripts",
-      "count": 34
+      "count": 35
     },
     {
       "id": "scripts/mcp_hosted",
