@@ -3924,3 +3924,144 @@ in `cloud/tests`, then 60 passed, then 28 passed in `scripts/tests`. No
 workflow YAML or shell changed. `git diff --check` clean. Full suites,
 Vitest, Docker builds, and workflow lint are left to PR CI. There is no
 node, Docker, or actionlint on this machine.
+
+## CIP-045 - stop MarketDesk job tests paying Gemini retry backoff (2026-12-17) - VALIDATING
+
+**CIP-043 status.** Still `VALIDATING`. Do not rewrite the 2026-12-10 entry.
+The CIP-044 note still stands: six warm clocks after that merge had linear
+p50 387s against the before p50 of 392s. That is not a 10% and 15s win.
+Later clocks are confounded by CIP-044 and then by the Gemini backoff
+below, so this night does not accept or reject it. No revert. Do not
+allocate another coverage-pause experiment.
+
+**CIP-044 status.** Still `VALIDATING`. Do not rewrite the 2026-12-11 entry.
+Gateway job walls on warm runs after that merge are often 18-34s when
+scripts are unchanged, and 88-117s when they are not. The job is not the
+gate tail in this window, so the Darwin-link hypothesis has no five-run
+gateway-tail after-sample. No revert. Do not allocate another Darwin-layer
+experiment.
+
+**CIP-042 status.** Remains `REJECTED` for the time claim. No revert. Do
+not ship another label or digest reader. On
+[49991217293](https://github.com/joemccann/radon/actions/runs/49991217293)
+the deploy log still prints `model clients staged from exact CI image` at
+06:26:54Z, 27s after the exact image set was already local (06:26:27Z).
+
+**Audit.** Marker `d4037f0888d0d066f194a8f068c8859bc6e5069a`. Measured
+`origin/main` through `21cff5903c3f08a6124a1a3b167f9701cc482a61` (run
+49991217293). No open `ci-performance/` pull request. Next free id is
+CIP-045. `deploy.needs` still lists secret-scan, changes, app-images,
+contract-cloud-tests, contract-script-tests, contract-root-tests,
+web-tests, web-coverage, py-tests, py-coverage, cloud-tests,
+perimeter-smoke, stage-release, and prepull-images. Lint and Playwright
+stay outside that closure. Ruleset `main-review` has no required status
+checks. Classic branch protection returned HTTP 404 (admin). Actions cache
+list has 16 entries; uv and bun keys are present on `refs/heads/main`.
+
+**Sample.** Warm mixed, successful `Deploy to VPS`, node image job under
+180s, gateway image job under 220s, no shard start later than 60s after
+workflow `createdAt`. Queue on these runs is 2-3s and is not part of the
+gain. Excluded from this window: cold gateway
+[49729900629](https://github.com/joemccann/radon/actions/runs/49729900629)
+(clock 607s, gateway 284s); slow node
+[49659804867](https://github.com/joemccann/radon/actions/runs/49659804867)
+(clock 408s, node 193s); queued
+[49851679855](https://github.com/joemccann/radon/actions/runs/49851679855)
+(clock 616s, a shard started 162s after `createdAt`) and
+[49645563908](https://github.com/joemccann/radon/actions/runs/49645563908)
+(clock 591s, a shard started 318s after `createdAt`). Workflow conclusion
+is `failure` on every retained run because non-gating Playwright fails;
+the deploy job succeeded on all 30, so those deploys stay in the
+production clock. No rollback in the window.
+
+Warm mixed, most recent ten, clocks 348, 349, 356, 360, 372, 378, 384,
+405, 406, 444. Linear p50 375s, p95 425s. Run IDs: 49991217293,
+49714227572, 49440794546, 49439818461, 49433505811, 49134012323,
+48862759671, 48861804871, 48860932437, 48859088981. That window mixes the
+Gemini-backoff runs with the earlier shape, so it is not the experiment
+baseline.
+
+**Experiment baseline.** Seven warm mixed deploys after
+`d4037f088` turned the decisions overlay on and before tonight. Clocks
+444, 445, 451, 460, 467, 481, 485. Linear p50 460s, p95 484s. Run IDs:
+49991217293, 49858415888, 49856232489, 49854017556, 49849728770,
+49847806644, 49845632349. `pytest (scripts-jm)` job walls on the same
+runs: 217, 220, 262, 231, 216, 230, 229. p50 229s, p95 253s. Deploy walls:
+147, 142, 112, 124, 149, 158, 154. p50 147s, p95 157s. Runner-seconds p50
+2928. 10% of 460s is 46s. The ten warm runs before that merge (clocks 316
+to 406, p50 366s, scripts-jm p50 106s) are the prior shape, not the
+before-sample for this change.
+
+**Bottleneck.** On
+[49991217293](https://github.com/joemccann/radon/actions/runs/49991217293)
+the clock is 444s. `pytest (scripts-jm)` job 154095159867 runs 06:21:28Z
+to 06:25:05Z (217s). The pytest step is 201s and reports 2646 passed in
+200.19s. Coverage ratchet then runs 21s, prestage 34s, deploy 147s.
+Critical path is scripts-jm, then the ratchet, then prestage, then deploy.
+The next required gate, `pytest (cloud al)`, ends 94s earlier. Junit in
+artifact `pytest-coverage-scripts-jm` attributes 156.7s to
+`scripts/tests/test_marketdesk_job.py` (2.4s on
+[49659804867](https://github.com/joemccann/radon/actions/runs/49659804867),
+84.76s session). About 80 tests gained 1.50s, and the multi-article tests
+gained 3.00s, 4.50s, 7.50s, or 10.50s. That is
+`BACKOFF_S = (0.5, 1.0, 2.0)` in `scripts/research/gemini_decisions.py`:
+the job passes its env into `relevance()`, the filter calls `classify()`,
+CI has no gateway, and the retryable miss sleeps 0.5s + 1.0s per call.
+`--dist loadfile` keeps the module on one worker, so reordering cannot
+split it. The filter suite already passes `RADON_GEMINI_DECISIONS=off`.
+The job harness did not.
+
+**Hypothesis.** Setting that flag on the job harness env makes `classify()`
+return `kill_switch` before `_call()`. Admission assertions stay. The
+overlay suite still owns retries, and it already stubs `_sleep`. On the
+seven baseline runs, scripts-jm exceeds the next required gate by 94, 63,
+111, 97, 84, 100, and 77 seconds (median 94s). Predicted warm mixed p50
+about 366s, which is 94s and 20% under 460s. That clears 15s and 10%.
+Runner-seconds fall by about the scripts-jm job reduction (~120s, about
+4% of 2928). The first after-runs are the validation. If the module only
+returns to the 112s pytest step measured on
+[49714227572](https://github.com/joemccann/radon/actions/runs/49714227572)
+(before the backoff, after the image-budget tests), the median excess is
+still about 77s.
+
+**Not shipped.** Another model-client identity probe. The 40-second
+stability window. Scheduled-unit sync still fails after the marker
+(06:28:22Z to 06:28:27Z on 49991217293, about 5s). The second
+`git fetch origin main` inside deploy is under 15s. `pytest (rest)` is
+work-bound (262.6s of junit time, job 104s, already `--dist worksteal`).
+`pytest (scripts-npsz)` slowest module is 27.7s. Neither is a safe
+recurring cut once scripts-jm stops holding the gate.
+
+**Change.** `ENV` in `scripts/tests/test_marketdesk_job.py` sets
+`RADON_GEMINI_DECISIONS=off`. Every `run_cycle` in that file passes `ENV`.
+Production default stays on. Exact SHA tags, the 40-second stability
+window, rollback, health checks, shard membership, and `deploy.needs` stay.
+No `latest` fallback is added.
+
+**Safety and revert trigger.** Revert if a job test fails because it
+required the overlay to be on, if `test_gemini_decisions.py` no longer
+covers the retry, or if five comparable warm mixed after-runs show the
+scripts-jm pytest step still at least 150s or the warm mixed clock p50
+worse by more than 15s.
+
+| Job | Before | After | % change |
+|---|---|---|---|
+| pytest (scripts-jm) | 229s | pending | TBD until 5 samples |
+
+Before is the job-wall p50 of `pytest (scripts-jm)` on the seven warm
+runs listed above. Acceptance remains five comparable warm mixed
+before-runs and five after-runs: same-class p50 at least 10% and 15s
+faster; p95 no worse than 5% or 15s; cold p50 no worse than 10%;
+runner-seconds no more than 20% higher. The expected save clears both
+bars on the warm mixed clock. Cold samples in this window are n=2, so
+cold acceptance stays unmeasured; the change does not touch image layers.
+Status `VALIDATING`.
+
+**Verification.** `test_job_harness_does_not_call_the_live_gemini_gateway`
+was red (`assert [1] == []`, the cycle called the gateway) then green.
+`scripts/tests/test_marketdesk_job.py`: 120 passed in 1.00s.
+`scripts/tests/test_gemini_decisions.py` and
+`scripts/tests/test_marketdesk_filter.py`: 59 passed in 1.69s. No workflow
+YAML or shell changed. `git diff --check` clean. Full suites, Vitest,
+Docker builds, and workflow lint are left to PR CI. There is no node,
+Docker, or actionlint on this machine.
