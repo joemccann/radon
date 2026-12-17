@@ -229,21 +229,29 @@ def cost_usd(input_tokens: int) -> float:
     return round(input_tokens * PRICE_PER_MILLION / 1_000_000, 8)
 
 
+def _offered(questions: dict, name: str) -> frozenset[str]:
+    """The option keys a choice question offered. Empty when it was never asked."""
+    question = questions.get(name)
+    criteria = question.get("criteria") if isinstance(question, dict) else None
+    return frozenset(criteria) if isinstance(criteria, dict) else frozenset()
+
+
 def map_answers(answers: dict) -> Mapped:
     """Turn typed Decision answers into publisher overlay and skip_equity."""
     mapped = Mapped()
     if not answers:
         return mapped
+    questions = build_questions()
     identifiable = _noul(answers.get("publisher_identifiable"))
-    choice = _choice(answers.get("publisher"))
+    choice = _choice(answers.get("publisher"), _offered(questions, "publisher"))
     conf = _confidence(answers.get("publisher"))
     if identifiable is not None and identifiable >= NAMED_COMPANY_P and choice and choice != "other" and conf >= PUBLISHER_CONFIDENCE:
         mapped.publisher = choice
     about_answer = answers.get("about_named_company")
     mapped.about_named_company = _noul(about_answer)
-    mapped.scope = _choice(answers.get("scope"))
+    mapped.scope = _choice(answers.get("scope"), _offered(questions, "scope"))
     mapped.publish_worthy = _score(answers.get("publish_worthy"))
-    ticker = _choice(answers.get("subject_ticker"))
+    ticker = _choice(answers.get("subject_ticker"), _offered(questions, "subject_ticker"))
     mapped.subject_ticker = None if ticker in (None, "other") else ticker
     about = mapped.about_named_company
     about_conf = _confidence(about_answer)
@@ -566,10 +574,14 @@ def _noul(answer: Any) -> float | None:
         return None
 
 
-def _choice(answer: Any) -> str | None:
+def _choice(answer: Any, offered: Any) -> str | None:
+    """A choice answer, or None when it is not one of the options the question offered."""
     blob = _as_dict(answer)
     value = blob.get("choice")
-    return str(value) if value else None
+    if not value:
+        return None
+    text = str(value)
+    return text if text in offered else None
 
 
 def _confidence(answer: Any) -> float:

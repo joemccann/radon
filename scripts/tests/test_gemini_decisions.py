@@ -303,6 +303,20 @@ def test_questions_do_not_ask_for_a_ticker():
     assert "subject_ticker" not in gd.build_questions()
 
 
+def test_choice_answer_outside_the_offered_options_is_discarded():
+    """A document can prompt-inject the answer, so an off-menu choice never maps."""
+    answers = gd.normalize_answers(_decision(publisher="Totally Made Up Capital",
+                                             scope="not_a_scope").answers)
+    mapped = gd.map_answers(answers)
+    assert mapped.publisher is None
+    assert mapped.scope is None
+
+
+def test_choice_answer_to_a_question_that_was_never_asked_is_discarded():
+    answers = gd.normalize_answers(_decision(ticker="ACME").answers)
+    assert gd.map_answers(answers).subject_ticker is None
+
+
 def test_non_pdf_bytes_are_skipped(tmp_path):
     client = FakeGateway()
     result = _classify(tmp_path, client, pdf_bytes=b"<html>not a pdf</html>")
