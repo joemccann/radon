@@ -26,6 +26,22 @@ import {
 
 const WINDOW = { from: "2026-07-19", to: "2026-07-24" };
 
+/** ET calendar day, offset from today. Independent of the product's as-of cap. */
+function etCalendarDay(offsetDays: number): string {
+  const today = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/New_York",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+  const [year, month, day] = today.split("-").map(Number);
+  const shifted = new Date(Date.UTC(year, month - 1, day + offsetDays));
+  const yyyy = String(shifted.getUTCFullYear());
+  const mm = String(shifted.getUTCMonth() + 1).padStart(2, "0");
+  const dd = String(shifted.getUTCDate()).padStart(2, "0");
+  return `${yyyy}-${mm}-${dd}`;
+}
+
 function row(
   tradeId: string,
   filledAt: string,
@@ -868,12 +884,19 @@ describe("computeRealizedPnl — portfolio-basis fallback for deliveries", () =>
   });
 
   it("does not synthesize an explicit future lapse just because the report window ends later", () => {
+    // Expiry must stay after today ET. A pinned date becomes a real lapse on
+    // that day, and a correct $0 close then looks like a failure.
+    const today = etCalendarDay(0);
+    const expiry = etCalendarDay(30);
+    const windowEnd = etCalendarDay(90);
+    expect(expiry > today).toBe(true);
+    expect(windowEnd > expiry).toBe(true);
     const futureOpen = row("future-option", "2026-08-01T14:00:00Z", {
       ticker: "MSFT", action: "BUY_OPTION", contracts: 1, fill_price: 5,
-      total_cost: 500, right: "C", strike: 500, expiry: "20261218",
+      total_cost: 500, right: "C", strike: 500, expiry: expiry.replace(/-/g, ""),
       ib_exec_id: "future-option-open", ib_codes: "Ep",
     });
-    const summary = computeRealizedPnl([futureOpen], { from: "2026-08-01", to: "2027-01-31" });
+    const summary = computeRealizedPnl([futureOpen], { from: "2026-08-01", to: windowEnd });
     expect(summary.count).toBe(0);
   });
 });
