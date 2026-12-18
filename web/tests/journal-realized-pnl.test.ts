@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 /**
  * Pure realized-P&L lot matcher for the assistant journal tools
@@ -868,12 +868,22 @@ describe("computeRealizedPnl — portfolio-basis fallback for deliveries", () =>
   });
 
   it("does not synthesize an explicit future lapse just because the report window ends later", () => {
-    const futureOpen = row("future-option", "2026-08-01T14:00:00Z", {
-      ticker: "MSFT", action: "BUY_OPTION", contracts: 1, fill_price: 5,
-      total_cost: 500, right: "C", strike: 500, expiry: "20261218",
-      ib_exec_id: "future-option-open", ib_codes: "Ep",
-    });
-    const summary = computeRealizedPnl([futureOpen], { from: "2026-08-01", to: "2027-01-31" });
-    expect(summary.count).toBe(0);
+    // As-of is the window end capped at today ET. Expiry 20261218 is future
+    // only while today is before that day; pin the clock so the cap stays
+    // the thing under test. A removed cap still lapses this residual because
+    // the window ends on 2027-01-31.
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-17T17:00:00.000Z"));
+    try {
+      const futureOpen = row("future-option", "2026-08-01T14:00:00Z", {
+        ticker: "MSFT", action: "BUY_OPTION", contracts: 1, fill_price: 5,
+        total_cost: 500, right: "C", strike: 500, expiry: "20261218",
+        ib_exec_id: "future-option-open", ib_codes: "Ep",
+      });
+      const summary = computeRealizedPnl([futureOpen], { from: "2026-08-01", to: "2027-01-31" });
+      expect(summary.count).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
