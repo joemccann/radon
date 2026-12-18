@@ -32,6 +32,11 @@ Schema:
   - any row with a print stamped before its Eastern day start: a miss.
     UW's ``older_than`` fill walked it into prior sessions (SOXL
     2026-10-22 held three days and 40 pages); the fixed walk re-fetches.
+  - persisted prints keep only reader fields (execution timestamps, price,
+    size, premium, NBBO, canceled). Ticker, market center, volume, and
+    tracking id are walk metadata and are not stored. Older rows that still
+    hold those keys remain readable; schema stays 2 so a field trim does
+    not force an Unusual Whales re-fetch.
 """
 
 from __future__ import annotations
@@ -57,6 +62,21 @@ CACHE_SCHEMA = 2
 # (discover.DISCOVER_DARKPOOL_MAX_PAGES); that band is a sample, not a day.
 PAGE_LIMIT = 500
 SCORING_WALK_MAX_PRINTS = PAGE_LIMIT * 2
+
+# Readers (analyze_darkpool, analyze_darkpool_day, portfolio day totals,
+# and the Eastern day check) never read ticker, market_center, volume, or
+# tracking_id back. Those walk fields stay off disk: each closed day is
+# kept for MAX_AGE_DAYS and the live tree is outside disk-cleanup.
+_PERSISTED_TRADE_KEYS = (
+    "executed_at",
+    "trf_executed_at",
+    "price",
+    "size",
+    "premium",
+    "nbbo_bid",
+    "nbbo_ask",
+    "canceled",
+)
 
 # Entries older than this are never read again. Flow reports use a 20-trading-day
 # window (~28 calendar days); keep a buffer for weekends/holidays.
@@ -164,6 +184,18 @@ def get_cached_darkpool(
     return trades
 
 
+def _persisted_trades(trades: list) -> list:
+    """Project a walk onto the fields closed-day readers use."""
+    keys = _PERSISTED_TRADE_KEYS
+    stored = []
+    for trade in trades:
+        if not isinstance(trade, dict):
+            stored.append(trade)
+            continue
+        stored.append({key: trade[key] for key in keys if key in trade})
+    return stored
+
+
 def set_cached_darkpool(
     ticker: str,
     date: str,
@@ -196,11 +228,11 @@ def set_cached_darkpool(
         "schema": CACHE_SCHEMA,
         "complete": bool(complete),
         "cached_at": datetime.now(_ET).isoformat(),
-        "trades": trades,
+        "trades": _persisted_trades(trades),
     }
     try:
         with open(tmp, "w") as f:
-            json.dump(payload, f)
+            json.dump(payload, f, separators=(",", ":"))
         os.replace(tmp, path)
     except OSError:
         try:
