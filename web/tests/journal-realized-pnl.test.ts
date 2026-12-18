@@ -868,12 +868,24 @@ describe("computeRealizedPnl — portfolio-basis fallback for deliveries", () =>
   });
 
   it("does not synthesize an explicit future lapse just because the report window ends later", () => {
+    // Expiry must stay after today ET. A fixed 20261218 became the CI clock
+    // on 2026-12-18, and synthesis correctly fired because as-of is capped
+    // at today. The window still ends after that expiry.
+    const todayEt = new Date().toLocaleDateString("sv", { timeZone: "America/New_York" });
+    const expiryDate = new Date(`${todayEt}T12:00:00Z`);
+    expiryDate.setUTCDate(expiryDate.getUTCDate() + 60);
+    const windowEnd = new Date(expiryDate);
+    windowEnd.setUTCDate(windowEnd.getUTCDate() + 40);
+    const compact = expiryDate.toISOString().slice(0, 10).replaceAll("-", "");
     const futureOpen = row("future-option", "2026-08-01T14:00:00Z", {
       ticker: "MSFT", action: "BUY_OPTION", contracts: 1, fill_price: 5,
-      total_cost: 500, right: "C", strike: 500, expiry: "20261218",
+      total_cost: 500, right: "C", strike: 500, expiry: compact,
       ib_exec_id: "future-option-open", ib_codes: "Ep",
     });
-    const summary = computeRealizedPnl([futureOpen], { from: "2026-08-01", to: "2027-01-31" });
+    const summary = computeRealizedPnl([futureOpen], {
+      from: "2026-08-01",
+      to: windowEnd.toISOString().slice(0, 10),
+    });
     expect(summary.count).toBe(0);
   });
 });
