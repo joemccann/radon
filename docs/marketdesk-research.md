@@ -109,7 +109,9 @@ issuer-research sections cannot be admitted under a broad desk-note title.
    than written onto the article. A present, confident
    not-named-company macro/strategy answer skips the equity regex, except
    always-publish desks and Deutsche Bank positioning, which stay on
-   `equity_admission`. Off-book drops stay on that regex; Gemini does not
+   `equity_admission`. A scope choice outside the options that question
+   offered does not count as a macro/strategy answer, so the equity regex
+   still runs. Off-book drops stay on that regex; Gemini does not
    choose a ticker. `publish_worthy` is logged only. Missing key, kill switch,
    daily USD cap (default $1, `RADON_GEMINI_DECISIONS_DAILY_USD`, 0 is
    unlimited), HTTP timeout 15s with SDK retries off, a 20s per-doc / 60s

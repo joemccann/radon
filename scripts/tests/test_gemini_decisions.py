@@ -312,6 +312,40 @@ def test_choice_answer_outside_the_offered_options_is_discarded():
     assert mapped.scope is None
 
 
+def test_off_menu_scope_does_not_grant_the_equity_skip():
+    """R-754: a rejected scope is not an absent answer.
+
+    Absent scope plus a confident not-named-company answer still skips the
+    equity regex. An off-menu choice must not, or the skip publishes the note.
+    """
+    rejected = gd.normalize_answers(_decision(scope="not_a_scope", about=0.01).answers)
+    mapped = gd.map_answers(rejected)
+    assert mapped.scope is None
+    assert mapped.skip_equity is False
+    absent = gd.normalize_answers(_decision(about=0.01).answers)
+    del absent["scope"]
+    assert gd.map_answers(absent).skip_equity is True
+
+
+def test_off_menu_scope_still_drops_off_book_equity(tmp_path, monkeypatch):
+    """R-754: prompt-injected scope must not publish an off-book equity note.
+
+    Amundi is not an always-publish desk, so a skip here is the publish.
+    """
+    client = FakeGateway(responses=[_reply(scope="not_a_scope", about=0.01)])
+    monkeypatch.setattr(gd, "_gateway_request", client)
+    monkeypatch.setattr(gd, "_sleep", lambda _s: None)
+    text = "Acme Corp (ACME) Rating: BUY Price Target $50. Shares look undervalued."
+    decision = _filter_decide(
+        tmp_path, env=_env(), content_hash="i" * 64, title="Nordic Alert",
+        pages={1: text}, summary=[text], book=frozenset({"MU"}),
+    )
+    assert decision.review.get("always_publish") is not True
+    assert decision.outcome == "dropped"
+    assert decision.reason_code == "EQUITY_RESEARCH_NOT_IN_BOOK"
+    assert decision.review["equity_admission"].get("source") != "gemini"
+
+
 def test_choice_answer_to_a_question_that_was_never_asked_is_discarded():
     answers = gd.normalize_answers(_decision(ticker="ACME").answers)
     assert gd.map_answers(answers).subject_ticker is None
