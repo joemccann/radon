@@ -365,3 +365,32 @@ def test_reviewer_path_gateway_error_refuses_readiness(tmp_path, monkeypatch):
     monkeypatch.setattr(client,'request',answer)
     with pytest.raises((RuntimeError,)):
         toolchain.smoke(tmp_path,POLICY,inference=True)
+
+
+def test_stage_accepts_the_reviewed_manifest_committed_in_the_repository(tmp_path, monkeypatch):
+    # The reviewed manifest, not a manifest the generator wrote, is what every
+    # stage/recover/update path reads. Compare against the committed bytes.
+    package = Path(toolchain.__file__).parent / 'runner/toolchain'
+    policy = json.loads((Path(toolchain.__file__).parent / 'runner/toolchain-policy.json').read_text())
+    monkeypatch.setattr(toolchain, 'run', lambda args, **kw: '')
+    monkeypatch.setattr(toolchain, 'smoke', lambda *args, **kw: None)
+    stage = toolchain.stage_release(tmp_path / 'releases', policy, package)
+    assert json.loads((stage / 'package.json').read_text())['overrides']['tar']
+
+
+def test_resolved_candidate_keeps_the_reviewed_security_overrides():
+    package = Path(toolchain.__file__).parent / 'runner/toolchain'
+    reviewed = json.loads((package / 'package.json').read_text())['overrides']
+    got = toolchain.package_manifest({'deepsec': '2.3.17', 'codex': '0.163.0'},
+                                     toolchain.reviewed_overrides(package))
+    assert got['overrides']['tar'] == reviewed['tar']
+    assert got['overrides']['@openai/codex'] == '0.163.0'
+
+
+@pytest.mark.parametrize('override', [{'tar': 'latest'}, {'tar': '^8.0.5'},
+                                      {'tar': 'npm:other@8.0.5'}, {'pkg': {'undici': ''}}, {'pkg': {}}])
+def test_reviewed_override_must_be_an_exact_pin(tmp_path, override):
+    package = tmp_path / 'reviewed'; package.mkdir()
+    (package / 'package.json').write_text(json.dumps({'overrides': override}))
+    with pytest.raises(RuntimeError, match='unpinned'):
+        toolchain.reviewed_overrides(package)
