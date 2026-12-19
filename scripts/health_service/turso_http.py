@@ -15,13 +15,16 @@ Credential env var names mirror scripts/db/client.py:_read_env exactly:
 """
 from __future__ import annotations
 
+import http.client
 import json
 import os
+import ssl
 import threading
 import time
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
+from urllib.parse import urlsplit
 
 
 SERVICE_HEALTH_COLUMNS = (
@@ -44,6 +47,31 @@ _EXTERNAL_PROBE_SQL = (
     "SELECT source, ok, http_status, latency_ms, checked_at, detail "
     "FROM external_probe ORDER BY checked_at DESC LIMIT 1"
 )
+
+# Same idle bound as the API Hrana pool (PERF-033). The IB chip polls /status
+# every 15s, inside this window. A longer idle would keep a Turso socket across
+# a quiet phase; the Turso rule is a fresh connection per long phase.
+_KEEPALIVE_IDLE_S = 30.0
+_MAX_RESPONSE_BYTES = 1_048_576
+_STDLIB_URLOPEN = urllib.request.urlopen
+
+
+class _KeepAlive:
+    """One process-wide HTTP/1.1 socket.
+
+    ThreadingHTTPServer starts a new thread per /status, so a thread-local
+    socket would never be reused by the next poll. The lock covers the whole
+    exchange: HTTP/1.1 cannot multiplex two threads on one socket.
+    """
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.conn = None
+        self.key = None
+        self.last_success = None
+
+
+_pool = _KeepAlive()
 
 
 def _external_probe_sql(source: str | None = None) -> str:
@@ -147,6 +175,125 @@ def _rows_from_pipeline(body: dict) -> list[dict]:
     return rows
 
 
+def close_keepalive() -> None:
+    """Drop the pooled Turso socket. Tests call this so a prior case cannot leak."""
+    with _pool.lock:
+        _drop_locked()
+
+
+def _drop_locked() -> None:
+    conn = _pool.conn
+    _pool.conn = None
+    _pool.key = None
+    _pool.last_success = None
+    if conn is None:
+        return
+    try:
+        conn.close()
+    except OSError:
+        pass
+
+
+def _select_only(sql: str) -> bool:
+    """A stale-socket retry is safe only for one explicit SELECT."""
+    text = sql.strip().removesuffix(";").strip()
+    if not text or ";" in text:
+        return False
+    head, _, _rest = text.partition(" ")
+    return head.upper() == "SELECT"
+
+
+def _connect_locked(hostname: str, port: int, scheme: str, timeout: float, key):
+    if scheme == "https":
+        conn = http.client.HTTPSConnection(
+            hostname,
+            port,
+            timeout=timeout,
+            context=ssl.create_default_context(),
+        )
+    else:
+        conn = http.client.HTTPConnection(hostname, port, timeout=timeout)
+    _pool.conn = conn
+    _pool.key = key
+    _pool.last_success = None
+    return conn
+
+
+def _roundtrip(conn, method: str, path: str, body: bytes, headers: dict, timeout: float, url: str) -> bytes:
+    conn.timeout = timeout
+    try:
+        conn.request(method, path, body, headers)
+        resp = conn.getresponse()
+    except Exception:
+        _drop_locked()
+        raise
+    try:
+        status = resp.status
+        close_after = bool(resp.will_close)
+        raw = resp.read(_MAX_RESPONSE_BYTES + 1)
+    except Exception:
+        _drop_locked()
+        raise
+    # read() closes the response makefile once Content-Length is consumed, and
+    # leaves the HTTPConnection socket open when will_close is false. Do not
+    # call resp.close() here: a partial body would make that drop the socket
+    # only after we had already decided to reuse it.
+    if not resp.isclosed():
+        close_after = True
+    over = len(raw) > _MAX_RESPONSE_BYTES
+    if status != 200 or over or close_after:
+        _drop_locked()
+    else:
+        _pool.last_success = time.monotonic()
+    if status != 200:
+        raise urllib.error.HTTPError(url, status, "HTTP %s" % status, None, None)
+    if over:
+        return raw[:_MAX_RESPONSE_BYTES]
+    return raw
+
+
+def _pooled_read(req: urllib.request.Request, timeout: float, select_only: bool) -> bytes:
+    parts = urlsplit(req.full_url)
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        raise OSError("unsupported Turso origin")
+    port = parts.port or (443 if parts.scheme == "https" else 80)
+    key = (parts.scheme, parts.hostname, port)
+    path = parts.path or "/"
+    if parts.query:
+        path = "%s?%s" % (path, parts.query)
+    headers = {name: value for name, value in req.header_items()}
+    headers["Connection"] = "keep-alive"
+    body = req.data or b""
+    method = req.get_method() or "POST"
+
+    with _pool.lock:
+        now = time.monotonic()
+        last = _pool.last_success
+        stale_idle = last is None or now - last >= _KEEPALIVE_IDLE_S
+        if _pool.conn is not None and (_pool.key != key or stale_idle):
+            _drop_locked()
+        reused = _pool.conn is not None
+        conn = _pool.conn if reused else _connect_locked(parts.hostname, port, parts.scheme, timeout, key)
+        try:
+            return _roundtrip(conn, method, path, body, headers, timeout, req.full_url)
+        except TimeoutError:
+            _drop_locked()
+            raise
+        except urllib.error.HTTPError:
+            _drop_locked()
+            raise
+        except (OSError, http.client.HTTPException):
+            _drop_locked()
+            if not reused or not select_only:
+                raise
+            conn = _connect_locked(parts.hostname, port, parts.scheme, timeout, key)
+            try:
+                return _roundtrip(conn, method, path, body, headers, timeout, req.full_url)
+            except Exception:
+                _drop_locked()
+                raise
+
+
 def _post_pipeline(http_origin: str, token: str, sql: str, timeout: float) -> dict:
     payload = json.dumps({
         "requests": [
@@ -163,8 +310,13 @@ def _post_pipeline(http_origin: str, token: str, sql: str, timeout: float) -> di
             "Authorization": "Bearer " + token,
         },
     )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        raw = resp.read(1_048_576)
+    # A patched urlopen is a test double. Stay on it so fakes never see a real socket.
+    current = urllib.request.urlopen
+    if current is not _STDLIB_URLOPEN:
+        with current(req, timeout=timeout) as resp:
+            raw = resp.read(_MAX_RESPONSE_BYTES)
+    else:
+        raw = _pooled_read(req, timeout, _select_only(sql))
     return json.loads(raw.decode("utf-8"))
 
 
