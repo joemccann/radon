@@ -1118,3 +1118,9 @@ Exact-head CI repair (2026-10-07): initial scripts-df gate reported 1 failed / 1
 | ID | Status | Red / green evidence | Change |
 |---|---|---|---|
 | REL-342 / R-753 | DONE | RED 2 failed in `test_position_return_capital_correction_count.py` (`2 == 1` on root `R0000.01`; `PI-nested` absent and the attached set empty). GREEN 2 passed; focused 18 passed across the readers suites; root return-capital suite 21 passed. Catalog parity: 15 passed. Permanent drills that still exist: 112 passed, 1 warning. | A fact returned by two correction-root chunks is counted once, keyed by account, exec id, and revision. A real correction and a second revision still count as two and still drop the basis. No catch was widened and no retry was added. |
+
+## Nightly remediation 2026-12-18
+
+| ID | Status | Red / green evidence | Change |
+|---|---|---|---|
+| REL-343 / R-754 | DONE | RED: `test_off_menu_scope_does_not_grant_the_equity_skip` (`skip_equity is True` on scope `not_a_scope`) and `test_off_menu_scope_still_drops_off_book_equity` (outcome `publish`, `/tmp/r754-red-filter.log`). GREEN: 2 passed (`/tmp/r754-green.log`). Focused 657 passed across the decisions, filter, job, gateway-consumer, and equity-admission suites. Catalog parity and the order-limit funnel: 46 passed, 1 warning. Permanent drills that still exist: 112 passed, 1 warning. | A scope choice the question did not offer does not grant the equity skip. A missing scope still skips. The equity regex remains the fail-closed path for a rejected scope, including a cached answer replayed through `map_answers`. No catch was widened and no retry was added. |
