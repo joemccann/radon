@@ -1578,3 +1578,11 @@ Per-finding pre-commit focused gates passed 133 (T-538), 361 (T-540), 8 (T-541) 
 |---|---|---|
 | T-637 | DONE | Echoed prompt did not raise (`/tmp/t637-red.log`, `Failed: DID NOT RAISE`). `reviewer_answer` requires output-text deltas and a completed turn. Green 41 passed (`/tmp/t637-green.log`). Closing rounds: pytest r1 20,775 passed; r2/r3 credentials clock flake then serial green. Vitest 11,823 passed / 21 skipped each round. Cloud 58 failed / 4,372 passed / 23 skipped each round, 0 added / 0 removed against `21cff5903`. |
 | T-638 | DONE | Removing `units+=` left the spelling grep green and failed the executing test (`/tmp/t638-red.log`, `'disable' is not in list`). Restored product source. Green 12 passed (`/tmp/t638-green.log`). Product source unchanged. Closing rounds: same as T-637. |
+
+
+## 2026-12-18
+
+| ID | Status | Evidence |
+|---|---|---|
+| T-639 | DONE | Off-menu scope left `skip_equity` True and the discard test green (`/tmp/t639-red.log`, `assert not True`). A rejected choice is not absence. Green 5 passed (`/tmp/t639-green.log`). Closing rounds: pytest r1 20,779 passed; r2/r3 credentials clock flake then serial 2 passed. Vitest 11,823 passed / 21 skipped each round. Cloud 58 failed / 4,372 passed / 23 skipped each round, 0 added / 0 removed against `c96538293`. |
+| T-640 | DONE | Pinned expiry `20261218` failed alone (`/tmp/vitest-1-serial.log`, `expected 1 to be +0`). Expiry is 30 ET days ahead of today. Removing the today cap failed the new test (`/tmp/t640-red.log`). Restored product source. Green 1 passed (`/tmp/t640-green.log`). Product source unchanged. Closing rounds: same as T-639. |
