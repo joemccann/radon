@@ -666,7 +666,11 @@ and retains rollback state. That smoke drives the reviewer's own wire path, a
 streaming Responses turn on the pinned agent model, not only the model
 service's chat route: the two resolve to different providers, and readiness
 reads the reply from output-text deltas of a completed turn, so a reviewer
-that cannot answer no longer reports ready. The fresh DeepSec prompt repairs its private tree
+that cannot answer no longer reports ready. The reviewed manifest in
+`scripts/runner/toolchain/` is the pin of record: staging accepts the security
+overrides it carries beyond the policy's own pins, provided each one is an
+exact version, and a resolved newer candidate carries those overrides forward
+instead of regenerating them away. The fresh DeepSec prompt repairs its private tree
 before reviewing source. Installed loop wrappers hold a shared maintenance
 lock; the root updater checks deployed main and waits for all seven jobs to be
 idle before refreshing installed copies. One legitimate administrator bootstrap

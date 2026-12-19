@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 /**
  * Pure realized-P&L lot matcher for the assistant journal tools
@@ -131,6 +131,10 @@ const xyzClose = row("xyz-c", "2026-07-17T14:00:00Z", {
 
 const COMBINED = [...SNDK_ALL, ...EWY_ALL, xyzOpen, xyzClose];
 const GRAND_TOTAL = SNDK_EXPECTED + EWY_EXPECTED;
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe("classifyRowFamily", () => {
   it("classifies composite exec ids and basis-field carriers as flex_agg", () => {
@@ -868,6 +872,12 @@ describe("computeRealizedPnl — portfolio-basis fallback for deliveries", () =>
   });
 
   it("does not synthesize an explicit future lapse just because the report window ends later", () => {
+    // The as-of day for lapse synthesis is the window end capped at TODAY, so
+    // "the expiry is still in the future" only holds against a pinned clock.
+    // Read live, this fixture's expiry went into the past on 2026-12-18 and the
+    // assertion inverted.
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-08-05T12:00:00Z"));
     const futureOpen = row("future-option", "2026-08-01T14:00:00Z", {
       ticker: "MSFT", action: "BUY_OPTION", contracts: 1, fill_price: 5,
       total_cost: 500, right: "C", strike: 500, expiry: "20261218",
@@ -875,5 +885,18 @@ describe("computeRealizedPnl — portfolio-basis fallback for deliveries", () =>
     });
     const summary = computeRealizedPnl([futureOpen], { from: "2026-08-01", to: "2027-01-31" });
     expect(summary.count).toBe(0);
+  });
+
+  it("does synthesize the lapse once the pinned clock passes that same expiry", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-19T12:00:00Z"));
+    const lapsedOpen = row("lapsed-option", "2026-08-01T14:00:00Z", {
+      ticker: "MSFT", action: "BUY_OPTION", contracts: 1, fill_price: 5,
+      total_cost: 500, right: "C", strike: 500, expiry: "20261218",
+      ib_exec_id: "lapsed-option-open", ib_codes: "Ep",
+    });
+    const summary = computeRealizedPnl([lapsedOpen], { from: "2026-08-01", to: "2027-01-31" });
+    expect(summary.count).toBe(1);
+    expect(summary.round_trips[0].closed).toBe("2026-12-18");
   });
 });
