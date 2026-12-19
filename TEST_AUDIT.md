@@ -13348,3 +13348,43 @@ Serial from the repo root, Python 3.13.18, `/bin/bash` 3.2.57, caddy on PATH (`/
 | 1 | 20,775 passed / 12 skipped / 40 subtests (144.45s) | 11,823 passed / 21 skipped / 1,243 files (46.45s) | 58 failed / 4,372 passed / 23 skipped (1104.33s) | 0 added / 0 removed |
 | 2 | credentials clock flake then serial 11 passed; 20,774 passed / 1 failed / 12 skipped / 40 subtests (226.35s) | 11,823 passed / 21 skipped / 1,243 files (100.68s) | 58 failed / 4,372 passed / 23 skipped (1264.40s) | 0 added / 0 removed |
 | 3 | credentials clock flake then serial 2 passed; 20,774 passed / 1 failed / 12 skipped / 40 subtests (172.67s) | 11,823 passed / 21 skipped / 1,243 files (95.88s) | 58 failed / 4,372 passed / 23 skipped (1081.96s) | 0 added / 0 removed |
+
+
+## Delta audit 2026-12-18
+
+Range `21cff5903c3f08a6124a1a3b167f9701cc482a61..c96538293db69dbddf40be7e0dcacb586a21fbb6`: 14 commits, 20 paths. The issue #83 checkpoint marker is `audited-through: 21cff5903c3f08a6124a1a3b167f9701cc482a61` and carries no open `T-###`. No open `testing/` pull request. Highest id before tonight T-638. Next ids T-639, T-640. T-632 stays BLOCKED: three attempts are already recorded, and this host has no Playwright jammy image.
+
+Coverage thresholds are unchanged: `vitest.config.ts:121-123` lines 75 / functions 71 / branches 65. `.github/workflows/ci.yml` is not in the range. No new `skip` / `xfail` / `it.skip` / `test.skip` in the range. Codemap edges for `scripts/research/gemini_decisions.py` name `scripts/tests/test_gemini_decisions.py` and `scripts/tests/test_model_gateway_consumers.py`. `scripts/nightly_toolchain_update.py` has no codemap edge because the tests load it with `importlib`; `rg` finds `scripts/tests/test_nightly_toolchain_update.py:7`. Delta-touched tests re-run ×3: scripts 196 passed each run; cloud `test_wipe_vps_clears_secrets.py` 12 passed each run. No Vitest file is in the delta. The standing Vitest run failed `web/tests/journal-realized-pnl.test.ts` alone, which is T-640. Re-triaged `TEST_LOG.md`: T-632 stays BLOCKED. Older non-DONE rows have a later DONE or operator resolution in `TEST_AUDIT.md` and were not reopened.
+
+Not filed: T-637 and T-638 are already remediated in the range. `reviewer_answer` at `scripts/nightly_toolchain_update.py:148-180` reads only output-text deltas and requires `response.completed`, and `scripts/tests/test_nightly_toolchain_update.py:338-354` executes that refusal. The wipe fleet stop at `cloud/tests/test_wipe_vps_clears_secrets.py:261-298` executes the `units=()` block. The MarketDesk job harness sets `RADON_GEMINI_DECISIONS=off` at `scripts/tests/test_marketdesk_job.py:307-310` and the new case patches `_gateway_request`. That is the overlay suite's contract, not a money-path gap.
+
+### T-639 — P1 — an off-menu scope is treated as a missing scope and skips equity admission
+
+At `c96538293`, `scripts/research/gemini_decisions.py:252` stores an off-menu scope as None, and `:258-260` treats `mapped.scope is None` as permission to set `skip_equity`. `scripts/tests/test_gemini_decisions.py:306-312` asserts the publisher and scope are None and stays green while `skip_equity` is True. `scripts/research/marketdesk_filter.py:125-129` then publishes without `equity_admission`. Before the discard, an off-menu scope was not in `MACRO_SCOPES` and did not skip. A document that names a scope the question did not offer can publish an off-book note.
+
+Acceptance: an off-menu scope does not set `skip_equity`, and the filter drops that off-book note with `EQUITY_RESEARCH_NOT_IN_BOOK`. A scope the question offered as macro still skips.
+
+### T-640 — P2 — the future-lapse pin expires on 2026-12-18
+
+At `c96538293`, `web/tests/journal-realized-pnl.test.ts:873` pins expiry `20261218` and expects no synthesized lapse when the window ends on `2027-01-31`. `web/lib/journal/realizedPnl.ts:620` caps the as-of day at today ET. On 2026-12-18 that expiry is today, so a correct $0 lapse fails `expect(summary.count).toBe(0)`. The product cap is correct. The pin is a wall-clock date.
+
+Acceptance: the expiry is after today ET, the window ends after that expiry, and the count is 0. Using the window end as the as-of day fails that test.
+
+Audited through: c96538293db69dbddf40be7e0dcacb586a21fbb6 on 2026-12-18 — 2 new findings
+
+## Remediation 2026-12-18
+
+| Finding | Status | Red / green evidence |
+|---|---|---|
+| T-639 | DONE | Off-menu scope: `assert not True`, `skip_equity=True` (`/tmp/t639-red.log`). The existing discard test stayed green. A rejected choice is not absence. Green: 5 passed (`/tmp/t639-green.log`); focused 92 passed. |
+| T-640 | DONE | Pinned expiry failed alone: `expected 1 to be +0` (`/tmp/vitest-1-serial.log`). Expiry is now 30 ET days ahead of today. Removing the today cap failed the new test (`/tmp/t640-red.log`). Restored `web/lib/journal/realizedPnl.ts`. Green: 1 passed (`/tmp/t640-green.log`). Product source unchanged. |
+
+### Closing gates 2026-12-18
+
+Serial from the repo root, Python 3.13.18, `/bin/bash` 3.2.57, caddy on PATH (`/opt/homebrew/bin/caddy`), node v26.15.0. Pytest round 1 EXIT 0. Rounds 2 and 3 hit `test_real_stalled_vault_stops_at_request_deadline_or_disconnect[True]` under xdist (elapsed about 1.00s against a 1.0s bound). Serial re-run passed (`/tmp/pytest-close-2-serial.log`, 2 passed). Round 3's first serial re-run failed by about 2ms under residual load (`/tmp/pytest-close-3-serial.log`); the next serial re-run passed (`/tmp/pytest-close-3-serial-2.log`, 2 passed). Vitest EXIT 0 each round. Cloud EXIT 1 each round. Sorted FAILED node ids are identical across the three rounds and identical to a worktree of `c96538293` (0 added / 0 removed, 58 nodes). Linux CI is the authority for that suite. The Darwin list is the standing baseline: bash 3.2 unbound arrays (`pin[@]`, `persistent_units[@]`, `mapfile`, `exec {fd}`) plus `test_notify_proxy_outlives_the_run_handoff_and_relays_while_docker_runs` (`ConnectionRefusedError`). Counts: `test_ib_gateway_control.py` 35, `test_sync_control_plane.py` 9, `test_control_service_wiring.py` 6, `test_operator_topology_lifecycle.py` 5, and one each in `test_app_runtime.py`, `test_media_publication.py` and `test_monorepo_cutover.py`.
+
+| Round | Root pytest | Vitest | cloud/tests | FAILED vs `c96538293` |
+|---|---|---|---|---|
+| 1 | 20,779 passed / 12 skipped / 40 subtests (127.82s) | 11,823 passed / 21 skipped / 1,244 files (46.69s) | 58 failed / 4,372 passed / 23 skipped (1006.40s) | 0 added / 0 removed |
+| 2 | credentials clock flake then serial 2 passed; 20,778 passed / 1 failed / 12 skipped / 40 subtests (162.81s) | 11,823 passed / 21 skipped / 1,244 files (89.35s) | 58 failed / 4,372 passed / 23 skipped (1023.79s) | 0 added / 0 removed |
+| 3 | credentials clock flake then serial 2 passed; 20,778 passed / 1 failed / 12 skipped / 40 subtests (177.14s) | 11,823 passed / 21 skipped / 1,244 files (92.16s) | 58 failed / 4,372 passed / 23 skipped (1021.72s) | 0 added / 0 removed |

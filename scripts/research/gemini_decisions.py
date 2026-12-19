@@ -249,13 +249,19 @@ def map_answers(answers: dict) -> Mapped:
         mapped.publisher = choice
     about_answer = answers.get("about_named_company")
     mapped.about_named_company = _noul(about_answer)
-    mapped.scope = _choice(answers.get("scope"), _offered(questions, "scope"))
+    scope_offered = _offered(questions, "scope")
+    scope_answer = answers.get("scope")
+    # A discarded choice is not an absent one. Absence may still skip equity;
+    # an off-menu scope must not, or the discard publishes an off-book note.
+    scope_rejected = _rejected_choice(scope_answer, scope_offered)
+    mapped.scope = _choice(scope_answer, scope_offered)
     mapped.publish_worthy = _score(answers.get("publish_worthy"))
     ticker = _choice(answers.get("subject_ticker"), _offered(questions, "subject_ticker"))
     mapped.subject_ticker = None if ticker in (None, "other") else ticker
     about = mapped.about_named_company
     about_conf = _confidence(about_answer)
     if (about is not None and about < NAMED_COMPANY_P and about_conf >= SKIP_EQUITY_CONFIDENCE
+            and not scope_rejected
             and (mapped.scope in MACRO_SCOPES or mapped.scope is None)):
         mapped.skip_equity = bool(1)
     return mapped
@@ -582,6 +588,17 @@ def _choice(answer: Any, offered: Any) -> str | None:
         return None
     text = str(value)
     return text if text in offered else None
+
+
+def _rejected_choice(answer: Any, offered: Any) -> bool:
+    """True when the model named a choice the question did not offer.
+
+    An empty choice is absence, not a rejection. Callers that treat absence
+    as permission must not treat a rejection the same way.
+    """
+    if not _as_dict(answer).get("choice"):
+        return False
+    return _choice(answer, offered) is None
 
 
 def _confidence(answer: Any) -> float:
