@@ -317,6 +317,30 @@ def test_choice_answer_to_a_question_that_was_never_asked_is_discarded():
     assert gd.map_answers(answers).subject_ticker is None
 
 
+def test_off_menu_scope_does_not_skip_equity_admission(tmp_path, monkeypatch):
+    """A rejected scope is not a missing scope.
+
+    Missing scope may still skip the equity regex. An answer that names a
+    scope the question did not offer must not: that used to block the skip,
+    and treating the discard as absence publishes an off-book note.
+    """
+    answers = gd.normalize_answers(_decision(about=0.01, scope="not_a_scope").answers)
+    mapped = gd.map_answers(answers)
+    assert mapped.scope is None
+    assert not mapped.skip_equity
+
+    client = FakeGateway(responses=[_reply(about=0.01, scope="not_a_scope")])
+    monkeypatch.setattr(gd, "_gateway_request", client)
+    monkeypatch.setattr(gd, "_sleep", lambda _s: None)
+    text = "The Flow Show\nAcme Corp (ACME) Rating: BUY Price Target $50. Shares look undervalued."
+    decision = _filter_decide(
+        tmp_path, env=_env(), content_hash="i" * 64, title="The Flow Show",
+        pages={1: text}, summary=[text], book=frozenset({"MU"}))
+    assert decision.outcome == "dropped"
+    assert decision.reason_code == "EQUITY_RESEARCH_NOT_IN_BOOK"
+    assert decision.review["equity_admission"].get("source") != "gemini"
+
+
 def test_non_pdf_bytes_are_skipped(tmp_path):
     client = FakeGateway()
     result = _classify(tmp_path, client, pdf_bytes=b"<html>not a pdf</html>")
