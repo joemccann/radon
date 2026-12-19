@@ -4065,3 +4065,129 @@ was red (`assert [1] == []`, the cycle called the gateway) then green.
 YAML or shell changed. `git diff --check` clean. Full suites, Vitest,
 Docker builds, and workflow lint are left to PR CI. There is no node,
 Docker, or actionlint on this machine.
+
+## CIP-046 - stop install-units spawning basename per control-plane target (2026-12-19) - VALIDATING
+
+**CIP-045 status.** Still `VALIDATING`. Do not rewrite the 2026-12-17 entry.
+Warm successful-deploy clocks after that merge, excluding queued runs
+[50028685182](https://github.com/joemccann/radon/actions/runs/50028685182)
+(clock 628s; `pytest (scripts-npsz)` started 337s after `createdAt`) and
+[50064062947](https://github.com/joemccann/radon/actions/runs/50064062947)
+(clock 654s, attempt 2; `pytest (rest)` started 306s after `createdAt`):
+321, 339, 374. n=3, linear p50 339s, against the before p50 of 460s.
+`pytest (scripts-jm)` job walls on those runs are 101s, 90s, and 86s,
+against the before p50 of 229s. That is not yet five after-runs. No
+revert. Do not allocate another Gemini-backoff experiment.
+
+**CIP-044 status.** Still `VALIDATING`. Gateway reuse still skips the
+build on these warm runs (5-6s). The job is not the gate tail. No revert.
+
+**CIP-043 status.** Still `VALIDATING`. No revert. Do not allocate another
+coverage-pause experiment.
+
+**CIP-042 status.** Remains `REJECTED` for the time claim. No revert. Do
+not ship another label or digest reader. On
+[50012063527](https://github.com/joemccann/radon/actions/runs/50012063527)
+the deploy log still prints `model clients staged from exact CI image` at
+38.8s, 24.2s after `exact release image set already local` (14.6s). The
+same gap is 27.3s on
+[50027147481](https://github.com/joemccann/radon/actions/runs/50027147481)
+and 24.0s on
+[50040188067](https://github.com/joemccann/radon/actions/runs/50040188067).
+That export stays `BLOCKED`: more than three identity probes missed, and
+the path still fails closed to export.
+
+**Audit.** Marker `c96538293db69dbddf40be7e0dcacb586a21fbb6`. Measured
+`origin/main` through `25fba2b138a006655e8616645c9cf49d8a48e4a2` (run
+50439854800). The only commit after the marker is a codemap refresh.
+No open `ci-performance/` pull request. Next free id is CIP-046.
+`deploy.needs` still lists secret-scan, changes, app-images,
+contract-cloud-tests, contract-script-tests, contract-root-tests,
+web-tests, web-coverage, py-tests, py-coverage, cloud-tests,
+perimeter-smoke, stage-release, and prepull-images. Lint and Playwright
+stay outside that closure. Ruleset `main-review` has no required status
+checks. Classic branch protection is admin-only and was not compared.
+Actions cache list has 16 entries; uv and bun keys are present on
+`refs/heads/main`.
+
+**Sample.** Warm mixed, successful `Deploy to VPS`, node image job under
+180s, gateway image job under 220s, no shard start later than 60s after
+workflow `createdAt`. Queue on these runs is 2s and is not part of the
+gain. Excluded from this window: queued
+[50028685182](https://github.com/joemccann/radon/actions/runs/50028685182)
+and
+[50064062947](https://github.com/joemccann/radon/actions/runs/50064062947);
+deploy-skipped
+[50439854800](https://github.com/joemccann/radon/actions/runs/50439854800)
+(Vitest shard 3/8 failed an assertion; deploy correctly did not start).
+Workflow conclusion is `failure` on the retained runs because non-gating
+Playwright fails; the deploy job succeeded, so those deploys stay in the
+production clock. No rollback in the window.
+
+Warm mixed after CIP-045, clocks 321, 339, 374. n=3, linear p50 339s.
+Run IDs: 50012063527, 50040188067, 50027147481. Deploy walls on the same
+runs: 109, 115, 138. p50 115s. Runner-seconds 2663, 2652, 2717. 10% of
+339s is 34s. n=3 is short of five before-runs; these are the only
+comparable clocks that exist after CIP-045.
+
+**Bottleneck.** On
+[50012063527](https://github.com/joemccann/radon/actions/runs/50012063527)
+the clock is 321s. `pytest (scripts-ac)` ends at 153s, coverage ratchet
+at 179s, prestage at 208s, deploy at 321s. Deploy via SSH is 102s. The
+40-second stability window ends at 100.9s of that log. Before it,
+`install-units` prints the first malformed-manifest line at 44.8s and
+`installed=0 updated=0 unchanged=158` at 59.8s (15.0s). The same gap is
+16.4s on 50027147481 (69.4s to 85.8s) and 15.1s on 50040188067 (47.0s to
+62.1s). Twenty ignored lines match the twenty drop-in and `.path` rows
+the manifest regex does not install. The gaps between those clusters
+match `control_plane_unit_name` spawning `basename` for each of about
+seventy `CONTROL_PLANE_TARGETS` on each of about 158 units. The batch
+blob read after that loop is under 1s (`installed=` follows the last
+ignored line by 0.8s). `pytest (scripts-npsz)` is work-bound on
+50027147481 (slowest call 7.37s inside a 138s pytest step) and is not a
+reorder candidate. The model-client export (24s) stays blocked as above.
+
+**Hypothesis.** Building the control-plane basename list once with
+`${target##*/}` removes the spawns and keeps the same matches, including
+the timer rule. Expected critical-path save is about 15s on every
+successful deploy, before the stability window. That clears 15s and does
+not clear 10% of the 339s warm mixed p50. Disclose that. Runner-seconds
+fall by about the same 15s (under 1% of 2663). No new shard, no `needs`
+change, no unit skipped that was installed before.
+
+**Not shipped.** Another model-client identity probe. The 40-second
+stability window. Scheduled-unit sync still fails `invalid manifest
+digest for radon-cta-sync.service` after the window (about 4s). The
+second `git fetch origin main` inside deploy is under 15s. Shard
+rebalance of work-bound `scripts-npsz`.
+
+**Change.** `control_plane_unit_name` reads a list filled once by
+`_load_control_plane_unit_names`. Exact SHA tags, the 40-second stability
+window, rollback, health checks, shard membership, and `deploy.needs`
+stay. No `latest` fallback is added.
+
+**Safety and revert trigger.** Revert if a control-plane unit or its
+timer is installed by `install-units`, if a non-control-plane unit in
+the manifest is skipped as control-plane, or if five comparable warm
+mixed after-runs show the deploy clock p50 worse by more than 15s.
+
+| Job | Before | After | % change |
+|---|---|---|---|
+| Deploy to VPS | 115s | pending | TBD until 5 samples |
+
+Before is the deploy-job wall median of runs 50012063527 (109s),
+50040188067 (115s), and 50027147481 (138s). Acceptance remains five
+comparable warm mixed before-runs and five after-runs: same-class p50 at
+least 10% and 15s faster; p95 no worse than 5% or 15s; cold p50 no worse
+than 10%; runner-seconds no more than 20% higher. Only three comparable
+before-runs exist after CIP-045. The expected save clears 15s on the
+deploy critical path and does not clear 10% of the 339s mixed p50.
+Status `VALIDATING`.
+
+**Verification.** `cloud/tests/test_cip046_install_units_basename.py` was
+red (`assert 'basename' not in` the classifier body) then green.
+`cloud/tests/test_install_units.py` and that contract: 29 passed.
+`bash -n cloud/scripts/deploy-root-helper.sh` passed. No workflow YAML
+changed. `git diff --check` clean. Full suites, Vitest, Docker builds,
+and workflow lint are left to PR CI. There is no node, Docker, or
+actionlint on this machine.
