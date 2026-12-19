@@ -1926,10 +1926,29 @@ github_origin_is_allowed() {
   esac
 }
 
-control_plane_unit_name() {
-  local name="$1" target base
+# CIP-046: install-units calls this once per manifest unit. Spawning
+# `basename` for every control-plane target held the deploy clock for
+# 15.0s on run 50012063527 (44.8s to 59.8s) before the stability window.
+# ${target##*/} matches basename for these absolute paths, which have no
+# trailing slash. The list is built once.
+_CONTROL_PLANE_UNIT_NAMES=()
+_CONTROL_PLANE_UNIT_NAMES_READY=0
+_load_control_plane_unit_names() {
+  local target
+  if (( _CONTROL_PLANE_UNIT_NAMES_READY == 1 )); then
+    return 0
+  fi
+  _CONTROL_PLANE_UNIT_NAMES=()
   for target in "${CONTROL_PLANE_TARGETS[@]}"; do
-    base="$(basename -- "$target")"
+    _CONTROL_PLANE_UNIT_NAMES+=("${target##*/}")
+  done
+  _CONTROL_PLANE_UNIT_NAMES_READY=1
+}
+
+control_plane_unit_name() {
+  local name="$1" base
+  _load_control_plane_unit_names
+  for base in "${_CONTROL_PLANE_UNIT_NAMES[@]}"; do
     [[ "$base" == "$name" ]] && return 0
     # The timer that schedules a control-plane service is control-plane too:
     # rewriting radon-drift-audit.timer hides an installed unit, and the same
