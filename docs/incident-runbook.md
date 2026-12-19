@@ -2154,9 +2154,12 @@ on a Turso heartbeat timeout while the cycle added no new rows.** Peak:
 
 - **(a) Relay stale-tick:** IB Gateway control plane alive, data plane dead (all
   `reqMktData` return nan). Ladder in `scripts/lib/staleDataMachine.js`: 45 s
-  no-tick during RTH → resubscribe → K=3 reconnects → **alert-only escalate**
-  (writes `ib-realtime-relay` error row; a relay-only restart does NOT fix a
-  gateway-side farm-down — that needs `radon restart`). Commit `9cdcf3e`.
+  no-tick during RTH → resubscribe → K=3 reconnects → escalate. Escalation
+  writes the `ib-realtime-relay` error row and the relay requests lock-held
+  `POST /ib/restart`. A relay-only restart does not fix a gateway-side
+  farm-down. Do not also `radon restart`: that stacks a 2FA push on a restart
+  the relay already requested.
+  [Relay recovery](ib-gateway-recovery.md#relay-recovery).
 - **(a2) Held prior close, live last:** Day Chg or Today P&L flipped while last
   prices are still ticking. This is not mode (a). IB reports the prior close
   when a line opens, not when the day rolls. The relay re-requests lines opened
