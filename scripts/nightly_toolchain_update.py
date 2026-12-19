@@ -74,13 +74,36 @@ def maintenance_gate(policy):
         os.close(fd)
 
 
-def package_manifest(policy):
+POLICY_OVERRIDES = ('@openai/codex', '@openai/codex-sdk')
+
+
+def package_manifest(policy, extra_overrides=None):
     for key in ('deepsec', 'codex'):
         if not re.fullmatch(r'\d+\.\d+\.\d+', policy[key]):
             raise ValueError(f'{key} requires an exact stable version')
     return {'private': True, 'name': 'radon-deepsec-reviewed-toolchain', 'version': '1.0.0',
             'dependencies': {'deepsec': policy['deepsec']},
-            'overrides': {'@openai/codex': policy['codex'], '@openai/codex-sdk': policy['codex']}}
+            'overrides': {**(extra_overrides or {}), '@openai/codex': policy['codex'], '@openai/codex-sdk': policy['codex']}}
+
+
+def exactly_pinned(overrides):
+    for value in overrides.values():
+        if isinstance(value, dict):
+            if not value or not exactly_pinned(value): return False
+        elif not (isinstance(value, str) and re.fullmatch(r'\d+\.\d+\.\d+', value)): return False
+    return True
+
+
+def reviewed_overrides(package_dir):
+    # The reviewed manifest carries security overrides (OSV bumps) the policy
+    # does not name. They are the review gate's own bytes, so they are carried
+    # forward rather than rejected or silently regenerated away; each one must
+    # still be an exact pin, never a tag, range, alias or URL.
+    overrides = json.loads((package_dir / 'package.json').read_text()).get('overrides') or {}
+    extra = {k: v for k, v in overrides.items() if k not in POLICY_OVERRIDES}
+    if not exactly_pinned(extra):
+        raise RuntimeError('reviewed package manifest carries an unpinned override')
+    return extra
 
 
 def runners_idle(output):
@@ -235,7 +258,7 @@ def candidate_allowed(candidate, policy):
 def stage_release(root, policy, package_dir):
     root.mkdir(parents=True, exist_ok=True, mode=0o700)
     stage = Path(tempfile.mkdtemp(prefix='candidate-', dir=root))
-    if json.loads((package_dir / 'package.json').read_text()) != package_manifest(policy):
+    if json.loads((package_dir / 'package.json').read_text()) != package_manifest(policy, reviewed_overrides(package_dir)):
         raise RuntimeError('reviewed package manifest differs from policy')
     for name in ('package.json', 'package-lock.json'):
         shutil.copyfile(package_dir / name, stage / name)
@@ -321,7 +344,7 @@ def ensure_deepsec(workspace, policy, package_dir):
         else:
             with tempfile.TemporaryDirectory(dir=root, prefix='resolved-') as directory:
                 source = Path(directory)
-                (source / 'package.json').write_text(json.dumps(package_manifest(candidate)))
+                (source / 'package.json').write_text(json.dumps(package_manifest(candidate, reviewed_overrides(package_dir))))
                 run(['/opt/homebrew/bin/npm', 'install', '--package-lock-only', '--ignore-scripts', '--no-audit', '--no-fund', '--registry=https://registry.npmjs.org'], cwd=source, timeout=600)
                 stage = stage_release(root, candidate, source)
         require_owned_deepsec(workspace)
@@ -417,9 +440,10 @@ def main(argv=None):
                 if not policy.get('automatic_stable_updates'): raise RuntimeError('automatic stable updates are disabled')
                 require_idle()
                 candidate = resolved_policy(policy)
+                extra = reviewed_overrides(a.package_dir)
                 with tempfile.TemporaryDirectory(dir=a.release_root, prefix='resolved-') as directory:
                     package_dir = Path(directory)
-                    (package_dir / 'package.json').write_text(json.dumps(package_manifest(candidate)))
+                    (package_dir / 'package.json').write_text(json.dumps(package_manifest(candidate, extra)))
                     run(['/opt/homebrew/bin/npm', 'install', '--package-lock-only', '--ignore-scripts', '--no-audit', '--no-fund', '--registry=https://registry.npmjs.org'], cwd=package_dir, timeout=600)
                     stage = stage_release(a.release_root, candidate, package_dir)
                 result = {'stage': str(stage), 'versions': {k:candidate[k] for k in ('deepsec','codex')}}
