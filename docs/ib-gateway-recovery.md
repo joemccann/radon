@@ -166,7 +166,7 @@ The api-watchdog is a oneshot fired every minute (`radon-ib-watchdog.timer`). Tw
 - **`TimeoutStartSec=60`** — `Type=oneshot` has no default start timeout, so a hung cycle (its own probe, or a slow DB write) runs forever and, since oneshot can't overlap, permanently stalls the timer. The 6h hang on 2026-06-10 was exactly this.
 - **No embedded replica** - when `get_db()` still defaulted to the replica, a missing `Environment=RADON_DB_NO_REPLICA=1` resurrected a multi-GB embedded `data/replica.db` and `conn.sync()`'d it every cycle, hanging the oneshot. Structurally fixed: no DB client can open a replica (the DUR-07 `RADON_DB_USE_REPLICA=1` opt-in was removed). The fleet drop-in `radon-.service.d/common.conf` no longer sets `RADON_DB_NO_REPLICA`; that variable is unread.
 
-See `feedback_gateway_api_hang_and_watchdog_self_hang`. Gateway-side farm-down (gateway authenticated but the relay gets zero ticks) is recovered by a full `radon restart`, not a relay-only restart.
+See `feedback_gateway_api_hang_and_watchdog_self_hang`. A gateway-side farm-down (authenticated, zero relay ticks) is not fixed by restarting the relay alone. Recovery is [Relay recovery](#relay-recovery): the relay requests lock-held `POST /ib/restart`. Do not add a `radon restart` on top of that request.
 
 ### 5. Pool self-heal — post-2FA stuck pool (2026-06-24, commit 46ba1e1)
 
