@@ -868,12 +868,22 @@ describe("computeRealizedPnl — portfolio-basis fallback for deliveries", () =>
   });
 
   it("does not synthesize an explicit future lapse just because the report window ends later", () => {
+    // Both dates are derived from the clock: a pinned expiry stops testing a
+    // FUTURE lapse the day it passes, and the case then fails on an untouched
+    // tree. The window end stays well beyond the expiry, which is the point.
+    const day = (offsetDays: number) =>
+      new Date(Date.now() + offsetDays * 86_400_000).toISOString().slice(0, 10);
+    const expiryDay = day(180);
+    const windowEnd = day(365);
+    expect(expiryDay > day(0)).toBe(true);
+    expect(windowEnd > expiryDay).toBe(true);
+
     const futureOpen = row("future-option", "2026-08-01T14:00:00Z", {
       ticker: "MSFT", action: "BUY_OPTION", contracts: 1, fill_price: 5,
-      total_cost: 500, right: "C", strike: 500, expiry: "20261218",
+      total_cost: 500, right: "C", strike: 500, expiry: expiryDay.replace(/-/g, ""),
       ib_exec_id: "future-option-open", ib_codes: "Ep",
     });
-    const summary = computeRealizedPnl([futureOpen], { from: "2026-08-01", to: "2027-01-31" });
+    const summary = computeRealizedPnl([futureOpen], { from: "2026-08-01", to: windowEnd });
     expect(summary.count).toBe(0);
   });
 });
