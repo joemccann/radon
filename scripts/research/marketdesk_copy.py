@@ -114,6 +114,10 @@ HUMANIZE_PATTERNS: tuple[tuple[str, re.Pattern], ...] = (
 TITLE_MAX = 180
 CONTENT_MAX = 2500
 CAPTION_MAX = 180
+# Joe McCann, Dec 20 2026: 3000 truncated Anthropic copy replies once figures
+# were attached (claude-haiku-5-5, 12 figures: incomplete at 3000, complete at
+# 8000, live probe through the production gateway). Text-only calls fit 3000.
+COPY_MAX_TOKENS = 8000
 # Image and text copy both use the shared ladder order (grok included). A read
 # timeout cools that provider down for the rest of this process, so one slow
 # grok-4.6 image call (153s or the 120s cap on 2026-10-27) is not repeated for
@@ -540,7 +544,7 @@ def write_copy(
             prompt,
             images=images,
             system=SYSTEM,
-            max_tokens=3000,
+            max_tokens=COPY_MAX_TOKENS,
             read_timeout=120.0,
             require_end_turn=True,
             accept=accept,

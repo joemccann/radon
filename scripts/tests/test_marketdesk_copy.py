@@ -310,7 +310,7 @@ def test_write_copy_ladder_kwargs_and_accept_walks_rungs() -> None:
 
     out = _call(fake)
     assert seen["system"] == mc.SYSTEM
-    assert seen["max_tokens"] == 3000
+    assert seen["max_tokens"] == mc.COPY_MAX_TOKENS == 8000
     assert seen["read_timeout"] == 120.0
     assert seen["require_end_turn"] is True
     assert seen["log_prefix"] == "marketdesk"

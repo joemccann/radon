@@ -1594,8 +1594,11 @@ def _run_ladder(
             return False
         last_response_error = exc
         attempted.append(f"{name}:{exc.code}")
+        # The message is built from allowlisted values only (stop_reason enum,
+        # bounded integer token counts), so it is safe to log. Without it an
+        # incomplete reply cannot be told apart: max_tokens vs refusal vs missing.
         logger.warning(
-            "%s provider=%s model=%s failed %s", log_prefix, name, model, exc.code
+            "%s provider=%s model=%s failed %s: %s", log_prefix, name, model, exc.code, exc
         )
         return True
 
