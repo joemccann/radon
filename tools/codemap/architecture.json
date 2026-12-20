@@ -1,12 +1,12 @@
 {
-  "generated_at": "2026-12-18T10:00:08Z",
-  "node_count": 4500,
-  "edge_count": 9129,
+  "generated_at": "2026-12-20T10:00:08Z",
+  "node_count": 4503,
+  "edge_count": 9130,
   "areas": {
     "web": 2464,
     "site": 134,
-    "scripts": 1675,
-    "cloud": 184,
+    "scripts": 1677,
+    "cloud": 185,
     "lib": 25,
     "tests": 15,
     "tools": 3
@@ -240,7 +240,7 @@
     {
       "id": "scripts/tests",
       "area": "scripts",
-      "count": 916
+      "count": 918
     },
     {
       "id": "scripts/trade_blotter",
@@ -285,7 +285,7 @@
     {
       "id": "cloud/tests",
       "area": "cloud",
-      "count": 159
+      "count": 160
     },
     {
       "id": "lib/tools",
