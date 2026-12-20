@@ -356,7 +356,10 @@ stored on `marketdesk_articles.last_error` (truncated, no draft body) and are
 included in the `marketdesk-research` health error. An incomplete provider reply is a rung failure: the gateway tries the next
 live provider before the article stops. A gateway envelope that is still
 incomplete or invalid after that failover raises `ModelResponseError` and
-stops the article (`CopyUnavailable`). Captions obey the same
+stops the article (`CopyUnavailable`). The figure-bearing copy call asks for
+`COPY_MAX_TOKENS` (8000) output tokens. At 3000, `claude-haiku-5-5` returned an
+incomplete reply with 12 figures attached (live probe, 2026-12-20); the
+text-only Humanizer calls keep 3000. Captions obey the same
 numeric rule as the content (system rule 26), since chart values are not in
 the source text.
 
