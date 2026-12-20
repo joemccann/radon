@@ -73,6 +73,7 @@ EXEMPT: dict[str, str] = {
     "GROK_CLI_VERSION": "optional stamp override for tests; unset is probed from `grok --version`",
     "RADON_GROK_LKG_PATH": "optional override; unset is /var/lib/radon/grok_lkg.json",
     "RADON_GROK_RUNTIME_LOCK": "optional override; unset is /var/lib/radon/grok-runtime/grok-runtime.lock",
+    "RADON_KNOWLEDGE_SKIP_CACHE": "optional path for the hourly knowledge body-skip cache; unset uses ~/.cache/radon/knowledge-skip.sqlite, and empty, 0, or off disables it",
     "IB_FLEX_FLOWS_QUERY_ID": "deliberately unset; _flows_query_id() falls back to the NAV id",
     # radon-marketdesk.service (docs/marketdesk-research.md). Each degrades in
     # a defined way, so requiring it would fail preflight on a value the job
