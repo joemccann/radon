@@ -287,3 +287,5 @@ unchanged old failure streak from reappearing after later successful requests.
 An unreadable or malformed pacing snapshot blocks teardown rather than
 resetting account limits. In-flight provider writes after the final snapshot
 are not claimed as verified; the new gateway state itself persists directly.
+
+A rung that ends `incomplete` logs `detail=` with the enumerated `stop_reason` and the input/output token counts (never model output), so a truncation (`max_tokens`) is told apart from a refusal or a missing stop reason.
