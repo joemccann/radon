@@ -144,9 +144,15 @@ def test_journal_rich_row_includes_thesis(db):
 
 
 def test_journal_last_activity_from_written_at(db):
+    # One clock read: a second _days_ago(3) straddles a second boundary often
+    # enough to fail CI (2026-12-19, run 50591019312). Compare the stored row.
     _seed_journal(db)
+    stored = db.execute(
+        "SELECT written_at FROM journal WHERE trade_id = ?",
+        (_AUTO_IMPORT_PAYLOAD["id"],),
+    ).fetchone()[0]
     docs = {d.doc_key: d for d in journal_source.fetch(db)}
-    assert docs["00019285.6a5a6b03.01.01"].last_activity_at == _days_ago(3)
+    assert docs["00019285.6a5a6b03.01.01"].last_activity_at == stored
 
 
 def test_journal_raw_and_deterministic(db):
