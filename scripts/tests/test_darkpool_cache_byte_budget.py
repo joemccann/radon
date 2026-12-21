@@ -13,6 +13,7 @@ stays for ``MAX_AGE_DAYS``.
 from __future__ import annotations
 
 import json
+from datetime import datetime, timedelta
 
 import utils.darkpool_cache as dpc
 from fetch_flow import analyze_darkpool
@@ -23,16 +24,24 @@ _PRINTS = 2_000
 # are 292094. Strip-without-compact is 320106. The ceiling sits between
 # those so neither partial change passes.
 _BUDGET = 310_000
-# Inside MAX_AGE_DAYS of the 2026-12-17 run, and a closed session so the
-# writer does not no-op and the first-write prune does not unlink it.
-_DATE = "2026-12-16"
 
 
-def _uw_print(i: int) -> dict:
+def _closed_session() -> str:
+    """Yesterday ET.
+
+    A hardcoded session ages out of ``MAX_AGE_DAYS``. The first write of a
+    process then prunes that file, and the budget read fails on a correct
+    writer. 14:00Z on that calendar day is still inside the Eastern session
+    in both standard and daylight time, so the day check does not miss.
+    """
+    return (datetime.now(dpc._ET) - timedelta(days=1)).strftime("%Y-%m-%d")
+
+
+def _uw_print(i: int, date: str) -> dict:
     """Documented ``/api/darkpool/{ticker}`` row plus the walk's tracking id."""
     return {
         "ticker": "QQQ",
-        "executed_at": f"{_DATE}T{14 + (i % 6):02d}:{(i // 60) % 60:02d}:{i % 60:02d}Z",
+        "executed_at": f"{date}T{14 + (i % 6):02d}:{(i // 60) % 60:02d}:{i % 60:02d}Z",
         "price": "512.34",
         "size": 18600,
         "premium": "9531524",
@@ -45,11 +54,18 @@ def _uw_print(i: int) -> dict:
     }
 
 
-def test_qqq_cap_day_persists_reader_fields_only(tmp_path):
-    trades = [_uw_print(i) for i in range(_PRINTS)]
-    dpc.set_cached_darkpool("QQQ", _DATE, trades)
+def test_qqq_cap_day_persists_reader_fields_only(monkeypatch):
+    date = _closed_session()
+    today = datetime.now(dpc._ET).strftime("%Y-%m-%d")
+    cutoff = (datetime.now(dpc._ET) - timedelta(days=dpc.MAX_AGE_DAYS)).strftime("%Y-%m-%d")
+    assert date < today
+    assert date >= cutoff
+    # Force the prune write. A later counter would skip it and hide an aged pin.
+    monkeypatch.setattr(dpc, "_write_count", 0)
+    trades = [_uw_print(i, date) for i in range(_PRINTS)]
+    dpc.set_cached_darkpool("QQQ", date, trades)
 
-    path = dpc._path("QQQ", _DATE)
+    path = dpc._path("QQQ", date)
     raw = path.read_bytes()
     stored = json.loads(raw)
     assert stored["count"] == _PRINTS
@@ -76,5 +92,5 @@ def test_qqq_cap_day_persists_reader_fields_only(tmp_path):
         assert "volume" not in trade
         assert "tracking_id" not in trade
 
-    cached = dpc.get_cached_darkpool("QQQ", _DATE)
+    cached = dpc.get_cached_darkpool("QQQ", date)
     assert analyze_darkpool(cached) == analyze_darkpool(trades)
