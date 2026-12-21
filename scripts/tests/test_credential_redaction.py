@@ -734,3 +734,83 @@ def test_private_key_block_with_nul_in_its_markers_is_redacted():
     assert scrubbed == "before\n[redacted-private-key]\nafter"
     assert find_credential_shapes(text) == ["[redacted-private-key]"]
     assert scrub_credential_text({"k": [split]}) == {"k": ["[redacted-private-key]"]}
+
+
+# DS-2026-11-18-05: the supplemental key names (bare `pass` / `auth` and a
+# generic `[_-]key`) are deliberately kept off the single-line rules so prose
+# survives, but a value carried on the FOLLOWING line is not prose: the
+# structural block-scalar rule already redacts `deploy_key: |`, while the same
+# key with a plain next-line scalar published the value. Values are invented.
+def test_a_next_line_plain_scalar_under_a_structural_only_key_is_redacted():
+    from credential_redaction import find_credential_shapes
+
+    for key in ("deploy_key", "deploy-key", "pass", "auth", "x_pwd", "signing_key"):
+        text = f"{key}:\n  qzSNOTREALnextline1\nsibling: keep\n"
+        out = scrub_credential_text(text)
+        assert "NOTREAL" not in out, out
+        assert "sibling: keep" in out, out
+        assert find_credential_shapes(text) == ["[redacted-secret]"], text
+
+
+def test_a_next_line_scalar_may_be_quoted_or_bulleted_like_a_report_excerpt():
+    for lead in ("> ", "# ", "- "):
+        text = f"{lead}deploy_key:\n{lead}  qzSNOTREALnextline2\n{lead}tail\n"
+        out = scrub_credential_text(text)
+        assert "NOTREAL" not in out, out
+        assert f"{lead}tail" in out, out
+
+
+def test_a_nested_mapping_under_a_structural_only_key_keeps_its_structure():
+    """The value of a next-line mapping or sequence is not the credential;
+    redacting it would hide report structure, and each child key is judged by
+    its own name."""
+    for body in ("  path: /tmp/deploy\n", "  - first\n", "\n  \n"):
+        text = f"deploy_key:\n{body}sibling: keep\n"
+        assert scrub_credential_text(text) == text, text
+
+
+def test_next_line_prose_under_a_prose_key_is_unchanged():
+    """`primary_key` is deliberately absent: a generic `[_-]key` carrying its
+    value on the next line is the same structural shape the block-scalar rule
+    already redacts, so it is redacted there too. Only same-line prose is what
+    the single-line alphabet protects."""
+    for text in (
+        "author:\n  Jane Doe\nnext: fine\n",
+        "tests pass: 3\nnext: fine\n",
+        "passage:\n  ordinary prose\n",
+    ):
+        assert scrub_credential_text(text) == text, text
+
+
+def test_next_line_scalar_scan_is_linear():
+    """Same bound as the block-scalar header: one start per line, one bounded
+    run per lookahead, no nested quantifier over an overlapping class."""
+    import subprocess
+
+    probe = (
+        "import sys;"
+        f"sys.path.insert(0, {str(_SCRIPTS_DIR)!r});"
+        "from credential_redaction import scrub_credential_text as s;"
+        "t = 'deploy_key:\\n' + '  a' * 40_000 + '\\n';"
+        "s(t)"
+    )
+    subprocess.run([sys.executable, "-c", probe], check=True, timeout=20)
+
+
+def test_a_quoted_value_opening_on_the_next_line_stays_with_the_tokenizer():
+    """The next-line rule must not eat the opening line of a QUOTED value:
+    the literal may close lines below, and consuming its opener alone
+    published the continuation (and released the streaming follower's hold)."""
+    text = 'password:\n  "qzSNOTREALquoted1\nqzSNOTREALquoted2"\ntail\n'
+    out = scrub_credential_text(text)
+    assert "NOTREAL" not in out, out
+    assert "tail" in out, out
+
+
+def test_a_next_line_body_ends_with_its_indented_run():
+    """A blank line and a sibling at the header's indentation end the value,
+    so the surrounding report survives."""
+    text = "deploy_key:\n  qzSNOTREALnextline3\n\nsibling: ordinary prose\n"
+    out = scrub_credential_text(text)
+    assert "NOTREAL" not in out, out
+    assert out.endswith("\nsibling: ordinary prose\n"), out

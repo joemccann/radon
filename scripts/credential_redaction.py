@@ -132,6 +132,45 @@ def build_block_scalar_re(key_pattern: str) -> "re.Pattern[str]":
     )
 
 
+def build_next_line_scalar_re(key_pattern: str) -> "re.Pattern[str]":
+    """A credential key whose PLAIN value sits on the following line(s).
+
+    `key:` then an indented value, with no block indicator. The single-line
+    alphabet deliberately keeps the supplemental names (a bare `pass` / `auth`
+    and a generic `[_-]key`) off its rules so prose survives, but prose is a
+    SAME-LINE shape: `tests pass: 3`. A value carried on the next line is the
+    same structure the block-scalar rule above already redacts, minus the `|`
+    indicator, and it published the value under those names (DS-2026-11-18-05).
+
+    The body is the run of MORE-indented lines that are plain scalars. A
+    nested mapping (`path: /x`), a sequence item and a blank line end it, so
+    report structure survives and each child key is judged by its own name.
+
+    Groups: `indent`, `lead` (comment or bullet prefix) and `key`, matching
+    ``build_block_scalar_re`` so a caller can keep the header. Every lookahead
+    is anchored at a line start and bounded, so the scan stays linear.
+    """
+    return re.compile(
+        rf"^(?P<indent>[ \t]*)"
+        rf"(?P<lead>(?:(?P<mark>[#>*+\-](?:[#>*+\- \t]{{0,22}}[#>*+\-])?)[ \t]{{0,23}})?)"
+        rf"(?P<key>[\"']?{key_pattern}[\"']?[ \t]*:)"
+        # Nothing but an optional trailing comment may follow on the header
+        # line; a value there is the single-line rules' business.
+        r"[ \t]*(?:(?<=[ \t])\#[^\r\n]*)?\r?\n"
+        r"(?P<body>(?:(?P=indent)(?:(?P=lead))?[ \t]+(?![ \t])"
+        # Not a sequence item, a comment or a repeated quote/bullet lead.
+        r"(?![#>*+-])"
+        # Not a QUOTED value: a literal opening here may close lines below,
+        # and the value tokenizer already follows it across the head gap.
+        # Eating its opening line alone would publish the continuation.
+        r"(?![\"'`]|(?:[rRbBuUfF]{1,2}|\$)[\"'])"
+        # Not a nested mapping or a fresh assignment: each carries its own
+        # key, and its own verdict.
+        r"(?![\"']?[A-Za-z0-9_.-]{1,64}[\"']?[ \t]*[:=](?:[ \t]|\r?\n|$))"
+        r"[^\r\n]*\r?\n?)+)",
+        re.I | re.M,
+    )
+
 # The hook's line alphabet also names `credential` and a bare `[-_]key`.
 # Those stay off the single-line rules (`author` must survive). Multiline
 # values are the gap: a block or triple-quoted body is not on the header
@@ -156,12 +195,28 @@ _SECRET_BLOCK_SCALAR_RE = build_block_scalar_re(
 
 _BLOCK_SCALAR_LABEL = "[redacted-secret]"
 
+# Same key wrapper as the block rule: prefixed and suffixed spellings
+# (`deploy_key`, `db_password`) are the ordinary ones and the rule is
+# line-anchored, so without the runs it would match neither.
+_SECRET_NEXT_LINE_SCALAR_RE = build_next_line_scalar_re(
+    rf"[A-Za-z0-9_-]{{0,64}}{_MULTILINE_KEY}[A-Za-z0-9_-]{{0,64}}"
+)
+
 # No leading identifier run, for the same reason the literal-assignment
 # scanner below has none: the search is unanchored, so a prefixed name still
 # matches from its credential word.
 _TRIPLE_QUOTED_ASSIGNMENT_RE = build_triple_quoted_assignment_re(
     rf"{_MULTILINE_KEY}{_KEY_SUFFIX}"
 )
+
+
+def _redact_next_line_scalar(text: str) -> str:
+    """Remove a plain next-line value BEFORE any line-oriented rule runs."""
+    return _SECRET_NEXT_LINE_SCALAR_RE.sub(
+        lambda m: f"{m.group('indent')}{m.group('lead')}{m.group('key')} "
+        f"{_BLOCK_SCALAR_LABEL}\n",
+        text,
+    )
 
 
 def _redact_triple_quoted(text: str) -> str:
@@ -1062,6 +1117,11 @@ def find_credential_shapes(text: str) -> list[str]:
     text = (text or "").replace("\x00", "")
     if _SECRET_BLOCK_SCALAR_RE.search(text):
         found.append(_BLOCK_SCALAR_LABEL)
+    # Detection covers every shape redaction covers; the publication gate
+    # reads this list, so a shape taught only to the scrubber approves what
+    # the scrubber would have hidden.
+    if _BLOCK_SCALAR_LABEL not in found and _SECRET_NEXT_LINE_SCALAR_RE.search(text):
+        found.append(_BLOCK_SCALAR_LABEL)
     # Detection has to cover every shape redaction covers, or the two drift
     # and the publication gate approves what the scrubber would have hidden.
     # The triple-delimited value was taught to the scrubber without being
@@ -1085,6 +1145,7 @@ def scrub_credential_text(value: Any) -> Any:
         # rule below while leaving the value readable; drop them first.
         value = value.replace("\x00", "")
         value = _redact_block_scalar(value)
+        value = _redact_next_line_scalar(value)
         value = _redact_triple_quoted(value)
         for pattern, repl in _SECRET_SCRUB_PATTERNS:
             value = pattern.sub(repl, value)
