@@ -153,9 +153,10 @@ maintenance action. The bot's release state is private and retained.
 
 ### Immutable Claude runtime floor
 
-Host Bun updates do not alter Claude's bundled runtime. The app image pins
-Claude Code 2.1.311, whose integrity-verified Linux payload contains Bun 1.4.4.
-Its existing unprivileged image smoke now checks the embedded Bun version as
-well as the CLI version and root ownership, and rejects a missing or older
-runtime marker. Promote a new exact native package through the normal image
-CI/deploy; never mutate the running container or enable its self-updater.
+Host Bun updates do not alter Claude's bundled runtime. The app image
+installs Claude Code from the version in `docker/app/vendor-clis/package.json`.
+The unprivileged image smoke checks that pin and root ownership, and rejects
+a missing or older embedded Bun marker than the floor in
+`docker/app/Dockerfile.python`. Promote a new exact native package through
+the normal image CI/deploy; never mutate the running container or enable
+its self-updater.
