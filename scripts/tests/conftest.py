@@ -40,6 +40,10 @@ def _isolate_model_ladder_auth_files(tmp_path, monkeypatch):
     # Rung mechanics stay covered for every provider; the shipped pause
     # baseline is pinned in test_model_ladder_paused_providers.
     monkeypatch.setattr(model_ladder, "PAUSED_BY_DEFAULT", frozenset())
+    # No test runs the host's `claude` binary for the user-agent version;
+    # test_model_ladder_claude_code_version covers the real probe.
+    monkeypatch.setattr(model_ladder, "_installed_claude_code_version", lambda: "9.9.9")
+    monkeypatch.setattr(model_ladder, "_claude_code_version_cache", None)
     for name in ("_json_load_object", "_read_secret_file"):
         original = getattr(model_ladder, name)
         empty = None if name == "_json_load_object" else ""
