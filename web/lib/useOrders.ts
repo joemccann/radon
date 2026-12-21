@@ -61,6 +61,9 @@ export function useOrders(
   const activeRef = useRef(active);
   const pollIntervalRef = useRef(pollIntervalMs);
   const failureRetryUntilRef = useRef(0);
+  // The open-market poll is 2s; orders-sync publishes every 5 minutes.
+  // An identical body must not replace order identity (PERF-097).
+  const lastPollBodyRef = useRef<string | null>(null);
   const routeKey = useRouteRefreshKey();
   const lastRouteKeyRef = useRef(routeKey);
   activeRef.current = active;
@@ -81,17 +84,26 @@ export function useOrders(
       if (meta.servedOffline) reportOfflineServed(meta.cachedAt);
       else reportFetchSuccess();
       if (!res.ok) throw new Error(`Failed to fetch orders (${res.status})`);
-      const json = (await res.json()) as OrdersData;
+      // Real responses compare the exact bytes. A test double that only
+      // implements json() still has to paint the snapshot.
+      const body = typeof res.text === "function"
+        ? await res.text()
+        : JSON.stringify(await res.json());
+      const warning = typeof res.headers?.get === "function"
+        ? res.headers.get("X-Sync-Warning")
+        : null;
       if (!mountedRef.current || generation !== dataGenerationRef.current) return "skipped";
+      if (lastPollBodyRef.current !== null && body === lastPollBodyRef.current) {
+        // Same string bails out. A cleared or new warning still lands.
+        setError(warning);
+        return warning ? "warning" : "ok";
+      }
+      const json = JSON.parse(body) as OrdersData;
+      lastPollBodyRef.current = body;
       setData(json);
       setLastSync(json.last_sync || null);
-      const warning = res.headers.get("X-Sync-Warning");
-      if (warning) {
-        setError(warning);
-        return "warning";
-      }
-      setError(null);
-      return "ok";
+      setError(warning);
+      return warning ? "warning" : "ok";
     } catch (err) {
       if (!networkResolved) reportFetchFailure();
       if (mountedRef.current && generation === dataGenerationRef.current) {
@@ -184,6 +196,9 @@ export function useOrders(
       const json = (await res.json()) as OrdersData;
       if (!mountedRef.current || syncGeneration !== dataGenerationRef.current) return;
       dataGenerationRef.current += 1;
+      // The POST body is not the next GET's bytes. The following poll applies
+      // the stored snapshot instead of treating it as already seen.
+      lastPollBodyRef.current = null;
       setData(json);
       setLastSync(json.last_sync || null);
       const warning = res.headers.get("X-Sync-Warning");
@@ -240,6 +255,7 @@ export function useOrders(
 
   const updateData = useCallback((newData: OrdersData) => {
     dataGenerationRef.current += 1;
+    lastPollBodyRef.current = null;
     setData(newData);
     setLastSync(newData.last_sync || null);
     setError(null);
