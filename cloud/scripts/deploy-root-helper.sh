@@ -833,8 +833,115 @@ wait_for_preheld_restart() {
   return 66
 }
 
+# Read Id, ActiveState and Type for every named unit in chunks of one
+# systemctl show. Prints unit, ActiveState, Type, tab-separated, in request
+# order. A failed show, a missing unit, or an empty ActiveState is a probe
+# failure. A missing record is never treated as inactive.
+show_unit_states() {
+  local output="" chunk_output unit parsed line
+  local -a chunk=()
+  local got=0
+  (( $# > 0 )) || return 0
+  for unit in "$@"; do
+    chunk+=("$unit")
+    if (( ${#chunk[@]} >= 40 )); then
+      chunk_output="$(systemctl_bounded show --property=Id,ActiveState,Type -- "${chunk[@]}")" || return 69
+      # Command substitution strips the trailing newline, which is the record
+      # separator. Put a blank line back so the next chunk cannot merge.
+      output="${output}${chunk_output}"$'\n\n'
+      chunk=()
+    fi
+  done
+  if (( ${#chunk[@]} > 0 )); then
+    chunk_output="$(systemctl_bounded show --property=Id,ActiveState,Type -- "${chunk[@]}")" || return 69
+    output="${output}${chunk_output}"$'\n\n'
+  fi
+  parsed="$(
+    {
+      printf 'REQUEST %s\n' "$@"
+      printf 'ENDREQUEST\n'
+      printf '%s\n' "$output"
+    } | awk '
+      function flush() {
+        if (record == "") return
+        id = ""
+        st = ""
+        ty = ""
+        nlines = split(record, lines, "\n")
+        for (j = 1; j <= nlines; j++) {
+          line = lines[j]
+          if (line == "") continue
+          eq = index(line, "=")
+          if (eq == 0) continue
+          key = substr(line, 1, eq - 1)
+          val = substr(line, eq + 1)
+          if (key == "Id") id = val
+          if (key == "ActiveState") st = val
+          if (key == "Type") ty = val
+        }
+        if (id != "") {
+          count[id]++
+          state[id] = st
+          type[id] = ty
+        }
+        record = ""
+      }
+      $1 == "REQUEST" && !in_show { req[++n] = substr($0, 9); next }
+      $1 == "ENDREQUEST" && !in_show { in_show = 1; next }
+      !in_show { next }
+      {
+        if ($0 == "") { flush(); next }
+        record = record $0 "\n"
+      }
+      END {
+        flush()
+        for (i = 1; i <= n; i++) {
+          if (count[req[i]] != 1 || state[req[i]] == "") {
+            printf "could not read active state for %s\n", req[i] > "/dev/stderr"
+            exit 69
+          }
+          printf "%s\t%s\t%s\n", req[i], state[req[i]], type[req[i]]
+        }
+      }
+    '
+  )" || return 69
+  while IFS= read -r line; do
+    [[ -n "$line" ]] || continue
+    got=$((got + 1))
+  done <<< "$parsed"
+  if (( got != $# )); then
+    echo "unit state probe returned ${got} of $# units" >&2
+    return 69
+  fi
+  printf '%s\n' "$parsed"
+}
+
+# One batched show confirms units that are already inactive or failed.
+# Anything else, including an unrecognized state, still uses the per-unit
+# waiter so the research stop budget and failed-is-inactive rule stay put.
+wait_until_inactive() {
+  local states unit state type extra
+  local -a pending=()
+  (( $# > 0 )) || return 0
+  states="$(show_unit_states "$@")" || return 69
+  while IFS=$'\t' read -r unit state type extra; do
+    [[ -n "$unit" && -z "$extra" ]] || {
+      echo "malformed unit state record" >&2
+      return 69
+    }
+    case "$state" in
+      inactive|failed) ;;
+      *) pending+=("$unit") ;;
+    esac
+  done <<< "$states"
+  for unit in ${pending[@]+"${pending[@]}"}; do
+    wait_for_unit_state "$unit" inactive || return $?
+  done
+}
+
 snapshot_active_units() {
-  local unit state type temporary
+  local unit state type extra temporary states
+  local -a units=()
   if [[ -f "$ACTIVE_STATE_FILE" && ! -f "$INVENTORY_FILE" ]]; then
     echo "active-unit snapshot exists without its inventory" >&2
     return 68
@@ -846,26 +953,39 @@ snapshot_active_units() {
   fi
   temporary="$(mktemp "${ACTIVE_STATE_FILE}.tmp.XXXXXX")"
   while IFS= read -r unit; do
-    if ! state="$(active_state "$unit")"; then
-      "$RM" -f "$temporary"
-      echo "could not read active state for ${unit}" >&2
-      return 69
-    fi
-    case "$state" in
-      active|activating|reloading)
-        if ! type="$(unit_type "$unit")"; then
-          "$RM" -f "$temporary"
-          echo "could not read service type for ${unit}" >&2
-          return 69
-        fi
-        snapshot_line_is_valid "$unit" "$type" || {
-          "$RM" -f "$temporary"
-          return 1
-        }
-        printf '%s\t%s\n' "$unit" "$type" >> "$temporary"
-        ;;
-    esac
+    [[ -n "$unit" ]] || continue
+    units+=("$unit")
   done < "$INVENTORY_FILE"
+  if (( ${#units[@]} > 0 )); then
+    states="$(show_unit_states "${units[@]}")" || {
+      "$RM" -f "$temporary"
+      return 69
+    }
+    while IFS=$'\t' read -r unit state type extra; do
+      [[ -n "$unit" && -z "$extra" ]] || {
+        "$RM" -f "$temporary"
+        echo "malformed unit state record" >&2
+        return 69
+      }
+      case "$state" in
+        active|activating|reloading)
+          if [[ "$unit" == *.timer ]]; then
+            type="timer"
+          fi
+          if [[ -z "$type" ]]; then
+            "$RM" -f "$temporary"
+            echo "could not read service type for ${unit}" >&2
+            return 69
+          fi
+          snapshot_line_is_valid "$unit" "$type" || {
+            "$RM" -f "$temporary"
+            return 1
+          }
+          printf '%s\t%s\n' "$unit" "$type" >> "$temporary"
+          ;;
+      esac
+    done <<< "$states"
+  fi
   chmod 0600 "$temporary"
   "$SYNC" -f "$temporary"
   mv -f "$temporary" "$ACTIVE_STATE_FILE"
@@ -913,14 +1033,10 @@ stop_release_consumers() {
   done < "$INVENTORY_FILE"
   (( ${#timers[@]} == 0 )) || stop_inventory_units "${timers[@]}"
   # bash 3.2 + set -u: an empty array is unbound. The child uses #!/bin/bash.
-  for unit in ${timers[@]+"${timers[@]}"}; do
-    wait_for_unit_state "$unit" inactive || return $?
-  done
+  wait_until_inactive ${timers[@]+"${timers[@]}"}
   wait_for_preheld_restart
   (( ${#services[@]} == 0 )) || stop_inventory_units "${services[@]}"
-  for unit in ${services[@]+"${services[@]}"}; do
-    wait_for_unit_state "$unit" inactive || return $?
-  done
+  wait_until_inactive ${services[@]+"${services[@]}"}
   wait_for_preheld_restart
 }
 
