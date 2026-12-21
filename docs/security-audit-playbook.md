@@ -625,7 +625,10 @@ line here whenever you ship a security fix.**
   wider alphabet: the body is the run of more-indented plain lines, and a
   nested mapping, a sequence item, a blank line or a sibling at the header's
   indentation ends it, so report structure survives and each child key keeps
-  its own verdict. A QUOTED value opening on the next line stays with the
+  its own verdict. The header may separate with `:` or `=`, and the comment
+  lines the value tokenizer walks in the head gap are walked here too and
+  kept, because a rotation note is not the credential. A QUOTED value
+  opening on the next line stays with the
   value tokenizer, which follows it to its real close across the head gap;
   consuming its opening line alone published the continuation and released the
   streaming log follower's hold on it.

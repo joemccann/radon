@@ -135,7 +135,7 @@ def build_block_scalar_re(key_pattern: str) -> "re.Pattern[str]":
 def build_next_line_scalar_re(key_pattern: str) -> "re.Pattern[str]":
     """A credential key whose PLAIN value sits on the following line(s).
 
-    `key:` then an indented value, with no block indicator. The single-line
+    `key:` (or `key =`) then an indented value, with no block indicator. The single-line
     alphabet deliberately keeps the supplemental names (a bare `pass` / `auth`
     and a generic `[_-]key`) off its rules so prose survives, but prose is a
     SAME-LINE shape: `tests pass: 3`. A value carried on the next line is the
@@ -153,10 +153,14 @@ def build_next_line_scalar_re(key_pattern: str) -> "re.Pattern[str]":
     return re.compile(
         rf"^(?P<indent>[ \t]*)"
         rf"(?P<lead>(?:(?P<mark>[#>*+\-](?:[#>*+\- \t]{{0,22}}[#>*+\-])?)[ \t]{{0,23}})?)"
-        rf"(?P<key>[\"']?{key_pattern}[\"']?[ \t]*:)"
+        rf"(?P<key>[\"']?{key_pattern}[\"']?[ \t]*[:=])"
         # Nothing but an optional trailing comment may follow on the header
         # line; a value there is the single-line rules' business.
         r"[ \t]*(?:(?<=[ \t])\#[^\r\n]*)?\r?\n"
+        # Whole comment lines may sit between the header and the value, the
+        # same gap the value tokenizer walks for a quoted one. Bounded, so a
+        # long comment run cannot drive a quadratic scan.
+        r"(?P<gap>(?:(?P=indent)(?:(?P=lead))?[ \t]+\#[^\r\n]*\r?\n){0,8})"
         r"(?P<body>(?:(?P=indent)(?:(?P=lead))?[ \t]+(?![ \t])"
         # Not a sequence item, a comment or a repeated quote/bullet lead.
         r"(?![#>*+-])"
@@ -210,13 +214,24 @@ _TRIPLE_QUOTED_ASSIGNMENT_RE = build_triple_quoted_assignment_re(
 )
 
 
+def _next_line_label(match: "re.Match[str]") -> str:
+    """The header, its comment gap and the label at the value's own indent.
+
+    The label keeps the value's line rather than joining the header: a
+    collapsed header made the assignment tokenizer read the comment gap as a
+    continuation of an already-redacted value and drop it, and a rotation
+    note is not the credential.
+    """
+    indent, lead, key = match.group("indent"), match.group("lead"), match.group("key")
+    first = match.group("body").split("\n", 1)[0]
+    measured = first[len(indent) + (len(lead) if first.startswith(indent + lead) else 0) :]
+    pad = measured[: len(measured) - len(measured.lstrip(" \t"))] or "  "
+    return f"{indent}{lead}{key}\n{match.group('gap')}{indent}{lead}{pad}{_BLOCK_SCALAR_LABEL}\n"
+
+
 def _redact_next_line_scalar(text: str) -> str:
     """Remove a plain next-line value BEFORE any line-oriented rule runs."""
-    return _SECRET_NEXT_LINE_SCALAR_RE.sub(
-        lambda m: f"{m.group('indent')}{m.group('lead')}{m.group('key')} "
-        f"{_BLOCK_SCALAR_LABEL}\n",
-        text,
-    )
+    return _SECRET_NEXT_LINE_SCALAR_RE.sub(_next_line_label, text)
 
 
 def _redact_triple_quoted(text: str) -> str:

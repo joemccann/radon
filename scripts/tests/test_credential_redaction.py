@@ -814,3 +814,19 @@ def test_a_next_line_body_ends_with_its_indented_run():
     out = scrub_credential_text(text)
     assert "NOTREAL" not in out, out
     assert out.endswith("\nsibling: ordinary prose\n"), out
+
+
+def test_a_next_line_value_is_redacted_under_an_equals_separator():
+    text = "deploy_key =\n  qzSNOTREALnextline5\n"
+    out = scrub_credential_text(text)
+    assert "NOTREAL" not in out, out
+
+
+def test_comment_lines_between_the_header_and_the_value_do_not_release_it():
+    """The value tokenizer walks whole comment lines in the head gap for a
+    quoted value; the plain next-line rule walks the same gap."""
+    text = "deploy_key:\n  # note\n  # second note\n  qzSNOTREALnextline6\ntail\n"
+    out = scrub_credential_text(text)
+    assert "NOTREAL" not in out, out
+    assert "# second note" in out, out
+    assert "tail" in out, out
