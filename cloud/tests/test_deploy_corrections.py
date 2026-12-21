@@ -1289,6 +1289,29 @@ if command == "show" and "--property=Id,Transient" in args:
         transient = "yes" if data["units"].get(unit, {{}}).get("transient") else "no"
         print(f"Id={{unit}}\\nTransient={{transient}}\\n")
     raise SystemExit(0)
+if command == "show" and "--" in args and any(arg.startswith("--property=Id,ActiveState") for arg in args):
+    props = next(arg.split("=", 1)[1] for arg in args if arg.startswith("--property="))
+    fields = props.split(",")
+    units = args[args.index("--") + 1:]
+    blocks = []
+    for unit in units:
+        if data["list_mode"] == "show-fail" and unit == "radon-demo-mirror.service":
+            raise SystemExit(9)
+        if data["units"].get(unit, {{}}).get("show_fail"):
+            raise SystemExit(9)
+        info = data["units"].get(unit, {{}})
+        lines = []
+        if "Id" in fields:
+            lines.append(f"Id={{unit}}")
+        if "ActiveState" in fields:
+            lines.append("ActiveState=" + info.get("state", "inactive"))
+        if "Type" in fields:
+            lines.append("Type=" + info.get("type", "timer" if unit.endswith(".timer") else "simple"))
+        blocks.append("\\n".join(lines))
+    sys.stdout.write("\\n\\n".join(blocks))
+    if blocks:
+        sys.stdout.write("\\n")
+    raise SystemExit(0)
 if command == "show":
     unit = args[1]
     if data["list_mode"] == "show-fail" and unit == "radon-demo-mirror.service":
@@ -1764,6 +1787,17 @@ case "${{args[0]}}" in
     exit 0
     ;;
   show)
+    if [[ " ${{args[*]}} " == *" --property=Id,ActiveState,Type "* ]]; then
+      for arg in "${{args[@]}}"; do
+        [[ "$arg" == radon-* ]] || continue
+        if [[ "$arg" == *.timer ]]; then
+          printf 'Id=%s\\nActiveState=active\\nType=timer\\n\\n' "$arg"
+        else
+          printf 'Id=%s\\nActiveState=active\\nType=simple\\n\\n' "$arg"
+        fi
+      done
+      exit 0
+    fi
     for arg in "${{args[@]}}"; do
       if [[ "$arg" == "--property=Type" ]]; then printf 'simple\\n'; exit 0; fi
       if [[ "$arg" == "--property=LoadState" ]]; then printf 'loaded\\n'; exit 0; fi
@@ -1898,7 +1932,17 @@ case "$1" in
     ;;
   stop) [[ {stop_result} == ok ]] ;;
   show)
-    if [[ "$2" == radon-ib-gateway-preheld-restart.service ]]; then
+    if [[ " $* " == *" --property=Id,ActiveState,Type "* ]]; then
+      shift
+      for arg in "$@"; do
+        [[ "$arg" == radon-* ]] || continue
+        if [[ "$arg" == *.timer ]]; then
+          printf 'Id=%s\\nActiveState={active_state}\\nType=timer\\n\\n' "$arg"
+        else
+          printf 'Id=%s\\nActiveState={active_state}\\nType=simple\\n\\n' "$arg"
+        fi
+      done
+    elif [[ "$2" == radon-ib-gateway-preheld-restart.service ]]; then
       printf 'inactive\\n'
     elif [[ "$*" == *"--property=Type"* ]]; then
       printf 'simple\\n'
