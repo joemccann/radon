@@ -473,6 +473,39 @@ class TestMultimodalReviewFailover:
         assert any("api.x.ai" in url for url in router.calls)
         assert "anthropic:incomplete" in result.attempted
 
+    def test_incomplete_anthropic_logs_stop_reason_and_token_counts(self, caplog):
+        """2026-12-20: every MarketDesk cycle logged only "failed incomplete", so
+        max_tokens could not be told apart from a refusal or a missing stop_reason."""
+        router = _Router(
+            {
+                "api.anthropic.com": _Resp(
+                    200,
+                    {
+                        "stop_reason": "max_tokens",
+                        "usage": {"input_tokens": 41000, "output_tokens": 3000},
+                        "content": [{"type": "text", "text": "{}"}],
+                    },
+                ),
+                "api.x.ai": _openai_obj_ok(),
+            }
+        )
+        with caplog.at_level("WARNING"):
+            complete_multimodal_json(
+                "evaluate",
+                env={"CLAUDE_CODE_OAUTH_TOKEN": "a", **GROK_ENV},
+                post=router,
+                stream_anthropic=True,
+                read_timeout=120.0,
+                max_response_bytes=2_000_000,
+                require_end_turn=True,
+            )
+        lines = [r.getMessage() for r in caplog.records if "provider=anthropic" in r.getMessage()]
+        assert any(
+            "failed incomplete" in line
+            and "stop_reason=max_tokens; input_tokens=41000; output_tokens=3000" in line
+            for line in lines
+        ), lines
+
     def test_oversized_anthropic_stream_falls_through_to_the_next_live_rung(self):
         oversized = _StreamingResponse({}, chunks=[b"x" * 17, b"x" * 17])
         calls: list[str] = []
