@@ -13389,6 +13389,38 @@ Serial from the repo root, Python 3.13.18, `/bin/bash` 3.2.57, caddy on PATH (`/
 | 2 | credentials clock flake then serial 2 passed; 20,778 passed / 1 failed / 12 skipped / 40 subtests (162.81s) | 11,823 passed / 21 skipped / 1,244 files (89.35s) | 58 failed / 4,372 passed / 23 skipped (1023.79s) | 0 added / 0 removed |
 | 3 | credentials clock flake then serial 2 passed; 20,778 passed / 1 failed / 12 skipped / 40 subtests (177.14s) | 11,823 passed / 21 skipped / 1,244 files (92.16s) | 58 failed / 4,372 passed / 23 skipped (1021.72s) | 0 added / 0 removed |
 
+## Delta audit 2026-12-20
+
+Range `25fba2b138a006655e8616645c9cf49d8a48e4a2..a54ab76ffb10b5bd16ba0d91d3787798844b599e`: 56 commits, 16 non-merge, 23 paths, 8 first-parent merges. The issue #83 checkpoint marker is `audited-through: 25fba2b138a006655e8616645c9cf49d8a48e4a2` and carries no open `T-###`. No open `testing/` pull request. Highest id before tonight T-640. Next id T-641. T-632 stays BLOCKED: three attempts are already recorded, and this host has no Playwright jammy image.
+
+Coverage thresholds are unchanged: `vitest.config.ts:121-123` lines 75 / functions 71 / branches 65. `.github/workflows/ci.yml` is not in the range. No new `skip` / `xfail` / `it.skip` / `test.skip` in the range. Codemap `generated_at` 2026-12-18T10:00:08Z. Edges: `scripts/research/gemini_decisions.py` is imported by `scripts/tests/test_gemini_decisions.py` and `scripts/tests/test_model_gateway_consumers.py`; `scripts/utils/darkpool_cache.py` by `scripts/tests/test_darkpool_cache.py` and `scripts/tests/test_discover.py`. `scripts/health_service/turso_http.py` and `scripts/nightly_toolchain_update.py` have no test edge in that graph. `rg` finds `scripts/tests/test_health_turso_keepalive_budget.py:17` and `scripts/tests/test_nightly_toolchain_update.py:7`. The new budget file is after the graph. Delta-touched tests re-run ×3: scripts 91 passed each run; Vitest `web/tests/journal-realized-pnl.test.ts` 40 passed each run; cloud `test_cip046_install_units_basename.py` 1 passed each run. Re-triaged `TEST_LOG.md`: T-632 stays BLOCKED. Older non-DONE rows have a later DONE or operator resolution and were not reopened.
+
+Not filed: CIP-046 at `cloud/scripts/deploy-root-helper.sh:1948-1958` is executed by `cloud/tests/test_cip046_install_units_basename.py:38-67` (control-plane timer skipped, basename calls bounded). PERF-094 at `scripts/health_service/turso_http.py:255-294` is executed by `scripts/tests/test_health_turso_keepalive_budget.py:83-264` (one socket, stale SELECT retried, HTTP error and timeout not retried). Reviewed overrides at `scripts/nightly_toolchain_update.py:97-106` and `:261` are executed by `scripts/tests/test_nightly_toolchain_update.py:370-396`. T-639 is already remediated at `scripts/research/gemini_decisions.py:252-265`. The journal pin at `web/tests/journal-realized-pnl.test.ts:874-901` uses fake timers and passed 40 tests. `tracking_id` is read only on the live walk at `scripts/fetch_flow.py:432`, before `set_cached_darkpool`. The incident-runbook and operations edits are documentation. No threshold moved.
+
+### T-641 — P2 — the dark-pool byte budget pins a session the first-write prune will unlink
+
+At `a54ab76ff`, `scripts/tests/test_darkpool_cache_byte_budget.py:28` pinned `_DATE = "2026-12-16"`. `scripts/utils/darkpool_cache.py:247-261` prunes on the first write of a process (`_write_count` becomes 1; `_PRUNE_EVERY = 50` at line 84) any file dated before today minus `MAX_AGE_DAYS` (45, line 83). On 2027-01-31 the cutoff is 2026-12-17, the pin is unlinked, and `path.read_bytes()` raises `FileNotFoundError`. The writer is correct. The comment at lines 26-27 named that prune and still hardcoded the session.
+
+Acceptance: the fixture date is yesterday ET, strictly before today and not older than `MAX_AGE_DAYS`, and the forced first-write prune leaves the file. A session older than `MAX_AGE_DAYS` fails that test.
+
+Audited through: a54ab76ffb10b5bd16ba0d91d3787798844b599e on 2026-12-20 — 1 new finding
+
+## Remediation 2026-12-20
+
+| Finding | Status | Red / green evidence |
+|---|---|---|
+| T-641 | DONE | Aged pin unlinked: `FileNotFoundError` on `QQQ_2026-12-16.json` (`/tmp/t641-red.log`). A session older than `MAX_AGE_DAYS` failed `assert '2026-11-04' >= '2026-11-05'` (`/tmp/t641-mutation.log`). Restored the yesterday derivation. Green: 1 passed (`/tmp/t641-green.log`). Product source unchanged. |
+
+### Closing gates 2026-12-20
+
+Serial from the repo root, Python 3.13.18, `/bin/bash` 3.2.57, caddy on PATH (`/opt/homebrew/bin/caddy`), node v26.15.1. Pytest rounds 1 and 3 EXIT 0. Round 2 hit `test_real_stalled_vault_stops_at_request_deadline_or_disconnect[True]` under xdist (elapsed about 1.01s against a 1.0s bound). Serial re-run passed (`/tmp/pytest-2-serial.log`, 2 passed). Vitest EXIT 0 each round. Cloud EXIT 1 each round. Sorted FAILED node ids are identical across the three rounds and identical to a worktree of `25fba2b13` (0 added / 0 removed, 58 nodes). Passed count is 4,373 against the base 4,372 because `test_cip046_install_units_basename.py` passes. Linux CI is the authority for that suite. The Darwin list is the standing baseline: bash 3.2 unbound arrays (`pin[@]`, `persistent_units[@]`, `mapfile`, `exec {fd}`) plus `test_notify_proxy_outlives_the_run_handoff_and_relays_while_docker_runs` (`ConnectionRefusedError`). Counts: `test_ib_gateway_control.py` 35, `test_sync_control_plane.py` 9, `test_control_service_wiring.py` 6, `test_operator_topology_lifecycle.py` 5, and one each in `test_app_runtime.py`, `test_media_publication.py` and `test_monorepo_cutover.py`.
+
+| Round | Root pytest | Vitest | cloud/tests | FAILED vs `25fba2b13` |
+|---|---|---|---|---|
+| 1 | 20,796 passed / 12 skipped / 40 subtests (134.32s) | 11,824 passed / 21 skipped / 1,244 files (48.26s) | 58 failed / 4,373 passed / 23 skipped (1115.82s) | 0 added / 0 removed |
+| 2 | credentials clock flake then serial 2 passed; 20,795 passed / 1 failed / 12 skipped / 40 subtests (176.83s) | 11,824 passed / 21 skipped / 1,244 files (97.28s) | 58 failed / 4,373 passed / 23 skipped (1158.11s) | 0 added / 0 removed |
+| 3 | 20,796 passed / 12 skipped / 40 subtests (176.80s) | 11,824 passed / 21 skipped / 1,244 files (95.77s) | 58 failed / 4,373 passed / 23 skipped (1163.07s) | 0 added / 0 removed |
+
 ## Delta audit 2026-12-21
 
 Range `a54ab76ffb10b5bd16ba0d91d3787798844b599e..e6c548a622e80e930afdc95473f021fa449417b4`: 4 commits, 9 paths. The issue #83 checkpoint marker is `audited-through: a54ab76ffb10b5bd16ba0d91d3787798844b599e` and carries no open `T-###`. Open `testing/` pull request #1820 carries T-641 and has no red or pending check, so that id was not repeated. Highest id before tonight T-641. Next ids T-642, T-643. T-632 stays BLOCKED: three attempts are already recorded, and this host has no Playwright jammy image.
