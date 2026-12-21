@@ -13389,8 +13389,6 @@ Serial from the repo root, Python 3.13.18, `/bin/bash` 3.2.57, caddy on PATH (`/
 | 2 | credentials clock flake then serial 2 passed; 20,778 passed / 1 failed / 12 skipped / 40 subtests (162.81s) | 11,823 passed / 21 skipped / 1,244 files (89.35s) | 58 failed / 4,372 passed / 23 skipped (1023.79s) | 0 added / 0 removed |
 | 3 | credentials clock flake then serial 2 passed; 20,778 passed / 1 failed / 12 skipped / 40 subtests (177.14s) | 11,823 passed / 21 skipped / 1,244 files (92.16s) | 58 failed / 4,372 passed / 23 skipped (1021.72s) | 0 added / 0 removed |
 
-<<<<<<< HEAD
-
 ## Delta audit 2026-12-20
 
 Range `25fba2b138a006655e8616645c9cf49d8a48e4a2..a54ab76ffb10b5bd16ba0d91d3787798844b599e`: 56 commits, 16 non-merge, 23 paths, 8 first-parent merges. The issue #83 checkpoint marker is `audited-through: 25fba2b138a006655e8616645c9cf49d8a48e4a2` and carries no open `T-###`. No open `testing/` pull request. Highest id before tonight T-640. Next id T-641. T-632 stays BLOCKED: three attempts are already recorded, and this host has no Playwright jammy image.
@@ -13422,7 +13420,7 @@ Serial from the repo root, Python 3.13.18, `/bin/bash` 3.2.57, caddy on PATH (`/
 | 1 | 20,796 passed / 12 skipped / 40 subtests (134.32s) | 11,824 passed / 21 skipped / 1,244 files (48.26s) | 58 failed / 4,373 passed / 23 skipped (1115.82s) | 0 added / 0 removed |
 | 2 | credentials clock flake then serial 2 passed; 20,795 passed / 1 failed / 12 skipped / 40 subtests (176.83s) | 11,824 passed / 21 skipped / 1,244 files (97.28s) | 58 failed / 4,373 passed / 23 skipped (1158.11s) | 0 added / 0 removed |
 | 3 | 20,796 passed / 12 skipped / 40 subtests (176.80s) | 11,824 passed / 21 skipped / 1,244 files (95.77s) | 58 failed / 4,373 passed / 23 skipped (1163.07s) | 0 added / 0 removed |
-=======
+
 ## Delta audit 2026-12-21
 
 Range `a54ab76ffb10b5bd16ba0d91d3787798844b599e..e6c548a622e80e930afdc95473f021fa449417b4`: 4 commits, 9 paths. The issue #83 checkpoint marker is `audited-through: a54ab76ffb10b5bd16ba0d91d3787798844b599e` and carries no open `T-###`. Open `testing/` pull request #1820 carries T-641 and has no red or pending check, so that id was not repeated. Highest id before tonight T-641. Next ids T-642, T-643. T-632 stays BLOCKED: three attempts are already recorded, and this host has no Playwright jammy image.
@@ -13461,4 +13459,3 @@ Serial from the repo root, Python 3.13.18, `/bin/bash` 3.2.57, caddy on PATH (`/
 | 1 | 20,798 passed / 12 skipped / 40 subtests (214.16s) | 11,824 passed / 21 skipped / 1,244 files (55.41s) | 58 failed / 4,374 passed / 23 skipped (983.54s) | 0 added / 0 removed |
 | 2 | 20,798 passed / 12 skipped / 40 subtests (212.61s) | 11,824 passed / 21 skipped / 1,244 files (68.76s) | 58 failed / 4,374 passed / 23 skipped (996.19s) | 0 added / 0 removed |
 | 3 | 20,798 passed / 12 skipped / 40 subtests (210.94s) | 11,824 passed / 21 skipped / 1,244 files (93.89s) | 58 failed / 4,374 passed / 23 skipped (1004.43s) | 0 added / 0 removed |
->>>>>>> origin/main
