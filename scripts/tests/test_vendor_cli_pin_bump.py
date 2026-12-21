@@ -1,8 +1,10 @@
 """Vendor CLI pin bumps keep checksum, team id, and architecture."""
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
+import subprocess
 import urllib.parse
 from pathlib import Path
 
@@ -282,7 +284,48 @@ def test_lock_regeneration_restores_registry_libc(tmp_path):
     assert lock.read_text().endswith("}\n")
 
 
-def test_apply_npm_restores_libc_after_regenerating_the_lock():
-    source = (ROOT / "scripts/ci/bump_vendor_cli_pins.py").read_text(encoding="utf-8")
-    body = source.split("def apply_npm", 1)[1].split("\ndef ", 1)[0]
-    assert body.index('"--package-lock-only"') < body.index("restore_lock_libc(")
+def test_apply_npm_restores_libc_on_the_lock_it_just_regenerated(monkeypatch, tmp_path):
+    # A comment that still contains restore_lock_libc( after "--package-lock-only"
+    # kept the old source grep green while apply_npm wrote the regenerated lock
+    # unchanged. npm ci then installs every libc variant (2026-12-20).
+    npm = tmp_path / "package.json"
+    lock = tmp_path / "package-lock.json"
+    npm.write_text(json.dumps({"dependencies": {name: "0.0.1" for name in pins.NPM_PACKAGES}}) + "\n")
+    monkeypatch.setattr(pins, "NPM_PIN", npm)
+    payload = b"vendor-tarball"
+    digest = base64.b64encode(hashlib.sha512(payload).digest()).decode()
+    tarball = "https://registry.npmjs.org/vendor/-/vendor-9.9.9.tgz"
+
+    def fake_fetch(url, timeout=120):
+        if url.endswith("/latest"):
+            return json.dumps({
+                "version": "9.9.9",
+                "os": ["linux", "darwin"],
+                "cpu": ["x64", "arm64"],
+                "dist": {"tarball": tarball, "integrity": f"sha512-{digest}"},
+            }).encode()
+        if url == tarball:
+            return payload
+        if "claude-code-linux-x64/9.9.9" in urllib.parse.unquote(url):
+            return json.dumps({"libc": ["glibc"]}).encode()
+        return json.dumps({}).encode()
+
+    def fake_npm(cmd, cwd, check):
+        assert "--package-lock-only" in cmd
+        assert Path(cwd) == tmp_path
+        lock.write_text(json.dumps({
+            "lockfileVersion": 3,
+            "packages": {
+                "": {"name": "vendor-clis"},
+                "node_modules/@anthropic-ai/claude-code-linux-x64": {
+                    "version": "9.9.9", "os": ["linux"], "cpu": ["x64"],
+                },
+            },
+        }, indent=2) + "\n")
+        return subprocess.CompletedProcess(cmd, 0)
+
+    monkeypatch.setattr(pins, "fetch_bytes", fake_fetch)
+    monkeypatch.setattr(subprocess, "run", fake_npm)
+    assert pins.apply_npm() is True
+    restored = json.loads(lock.read_text())["packages"]["node_modules/@anthropic-ai/claude-code-linux-x64"]
+    assert restored["libc"] == ["glibc"]
