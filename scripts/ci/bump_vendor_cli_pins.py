@@ -168,6 +168,34 @@ def fetch_bytes(url: str, timeout: float = 120) -> bytes:
         return response.read()
 
 
+def restore_lock_libc(lock_path: Path, *, fetch=None) -> int:
+    """Put back registry `libc` fields a lock regeneration dropped; returns the count.
+
+    Some npm releases regenerate a lock without glibc/musl constraints. `npm ci`
+    then installs every libc variant of a platform package (live 2026-12-20:
+    the unused 315 MB musl Claude build overflowed the gateway's client bounds).
+    Only platform entries (with `os` or `cpu`) that lack `libc` are checked.
+    """
+    fetch = fetch or fetch_bytes
+    document = json.loads(lock_path.read_text(encoding="utf-8"))
+    restored = 0
+    for path, entry in document.get("packages", {}).items():
+        if not path.startswith("node_modules/") or "libc" in entry:
+            continue
+        if "os" not in entry and "cpu" not in entry:
+            continue
+        name = entry.get("name") or path.rsplit("node_modules/", 1)[1]
+        url = "https://registry.npmjs.org/" + urllib.parse.quote(f"{name}/{entry['version']}", safe="@/")
+        require_trusted_url(url)
+        libc = json.loads(fetch(url).decode("utf-8")).get("libc")
+        if libc:
+            entry["libc"] = libc
+            restored += 1
+    if restored:
+        lock_path.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
+    return restored
+
+
 PLATFORM_MANIFEST = {
     "amd64": "linux_amd64.json",
     "arm64": "linux_arm64.json",
@@ -234,6 +262,8 @@ def apply_npm() -> bool:
             ["npm", "install", "--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund"],
             cwd=NPM_PIN.parent, check=True,
         )
+        restored = restore_lock_libc(NPM_PIN.with_name("package-lock.json"))
+        print(f"package-lock libc constraints restored: {restored}")
     return changed
 
 
