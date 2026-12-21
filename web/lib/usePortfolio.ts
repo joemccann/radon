@@ -104,6 +104,10 @@ export function usePortfolio(
   const error = portfolioErrorMessage(errors);
   const [lastSync, setLastSync] = useState<string | null>(() => initialSnapshot?.data.last_sync ?? null);
   const lastSyncRef = useRef<string | null>(initialSnapshot?.data.last_sync ?? null);
+  // The open-market poll is 2s; the stored snapshot is published once a minute.
+  // An identical body must not replace position object identity (PERF-096).
+  const lastPollBodyRef = useRef<string | null>(null);
+  const lastPollWarningRef = useRef<string | null>(initialSnapshot?.warning ?? null);
   const syncingRef = useRef(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pollCachedRef = useRef<() => Promise<void>>(async () => {});
@@ -168,7 +172,16 @@ export function usePortfolio(
       if (meta.servedOffline) reportOfflineServed(meta.cachedAt);
       else reportFetchSuccess();
       if (!res.ok) throw new Error(`Failed to fetch portfolio (${res.status})`);
-      const json = (await res.json()) as PortfolioData;
+      // Real responses compare the exact bytes. A test double that only
+      // implements json() still has to paint the snapshot.
+      const body = typeof res.text === "function"
+        ? await res.text()
+        : JSON.stringify(await res.json());
+      const warning = typeof res.headers?.get === "function"
+        ? res.headers.get("X-Sync-Warning")
+        : null;
+      const unchanged = hasDataRef.current && body === lastPollBodyRef.current;
+      const json = unchanged ? null : JSON.parse(body) as PortfolioData;
       if (
         !mountedRef.current
         || readId !== latestReadIdRef.current
@@ -177,11 +190,20 @@ export function usePortfolio(
       ) return retryDelayMs;
       hasDataRef.current = true;
       failureRetryUntilRef.current = 0;
-      setData(json);
-      setLastSync(json.last_sync);
-      lastSyncRef.current = json.last_sync;
-      const warning = res.headers.get("X-Sync-Warning");
-      dispatchError({ type: "snapshot", lastSync: json.last_sync, warning, fromSync: false });
+      if (unchanged) {
+        if (warning !== lastPollWarningRef.current) {
+          lastPollWarningRef.current = warning;
+          dispatchError({ type: "snapshot", lastSync: lastSyncRef.current, warning, fromSync: false });
+        }
+      } else {
+        const next = json as PortfolioData;
+        lastPollBodyRef.current = body;
+        lastPollWarningRef.current = warning;
+        setData(next);
+        setLastSync(next.last_sync);
+        lastSyncRef.current = next.last_sync;
+        dispatchError({ type: "snapshot", lastSync: next.last_sync, warning, fromSync: false });
+      }
       if (warning) {
         return retryDelayMs;
       }
