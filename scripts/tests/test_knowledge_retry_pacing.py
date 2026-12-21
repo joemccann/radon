@@ -88,9 +88,15 @@ def test_existing_page_picks_ids_before_fetching_rows():
     embeddings: 25s for 50 rows on a radon fork (2026-09-28), past the 4s
     client timeout. Paging ids first through the source index took 0.08s."""
     inner = "id IN (SELECT id FROM knowledge WHERE source = ? AND id > ? ORDER BY id LIMIT ?)"
-    for sql in (ingest_mod._EXISTING_SQL, ingest_mod._EXISTING_SQL_V2):
+    for sql in (
+        ingest_mod._EXISTING_SQL,
+        ingest_mod._EXISTING_SQL_V2,
+        ingest_mod._EXISTING_LIGHT_SQL,
+        ingest_mod._EXISTING_LIGHT_SQL_V2,
+    ):
         assert inner in sql
         assert sql.rstrip().endswith("ORDER BY id")
+        assert "ORDER BY id LIMIT" in sql
 
 
 def test_existing_page_stays_small_enough_for_the_read_timeout():
