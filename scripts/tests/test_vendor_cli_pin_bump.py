@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import urllib.parse
 from pathlib import Path
 
 import pytest
@@ -238,3 +239,50 @@ def test_workflow_opens_a_factory_branch_and_keeps_verification():
 def re_sha(value: str) -> bool:
     import re
     return bool(re.fullmatch(r"[0-9a-f]{128}", value))
+
+
+def test_lock_regeneration_restores_registry_libc(tmp_path):
+    # Live 2026-12-20: the runner's npm regenerated the lock without the
+    # glibc/musl `libc` fields, so `npm ci` on glibc also installed the
+    # unused 315 MB musl Claude build and the gateway image overflowed its
+    # client bounds. The bump restores whatever the registry declares.
+    lock = tmp_path / "package-lock.json"
+    lock.write_text(json.dumps({"lockfileVersion": 3, "packages": {
+        "": {"name": "vendor-clis"},
+        "node_modules/@anthropic-ai/claude-code-linux-x64": {
+            "version": "2.1.353", "optional": True, "os": ["linux"], "cpu": ["x64"]},
+        "node_modules/@anthropic-ai/claude-code-linux-x64-musl": {
+            "version": "2.1.353", "optional": True, "os": ["linux"], "cpu": ["x64"]},
+        "node_modules/@openai/codex-linux-x64": {
+            "name": "@openai/codex", "version": "0.179.0-linux-x64", "os": ["linux"], "cpu": ["x64"]},
+        "node_modules/@xai-official/grok": {"version": "1.0.116"},
+        "node_modules/@xai-official/grok-linux-x64": {
+            "version": "1.0.116", "os": ["linux"], "cpu": ["x64"], "libc": ["glibc"]},
+    }}, indent=2) + "\n")
+    registry = {
+        "@anthropic-ai/claude-code-linux-x64/2.1.353": {"libc": ["glibc"]},
+        "@anthropic-ai/claude-code-linux-x64-musl/2.1.353": {"libc": ["musl"]},
+        "@openai/codex/0.179.0-linux-x64": {},
+    }
+    fetched = []
+
+    def fake_fetch(url, timeout=120):
+        fetched.append(url)
+        prefix = "https://registry.npmjs.org/"
+        assert url.startswith(prefix)
+        return json.dumps(registry[urllib.parse.unquote(url[len(prefix):])]).encode()
+
+    assert pins.restore_lock_libc(lock, fetch=fake_fetch) == 2
+    packages = json.loads(lock.read_text())["packages"]
+    assert packages["node_modules/@anthropic-ai/claude-code-linux-x64"]["libc"] == ["glibc"]
+    assert packages["node_modules/@anthropic-ai/claude-code-linux-x64-musl"]["libc"] == ["musl"]
+    assert "libc" not in packages["node_modules/@openai/codex-linux-x64"]
+    # Entries that already carry libc, and non-platform packages, cost no request.
+    assert len(fetched) == 3
+    assert lock.read_text().endswith("}\n")
+
+
+def test_apply_npm_restores_libc_after_regenerating_the_lock():
+    source = (ROOT / "scripts/ci/bump_vendor_cli_pins.py").read_text(encoding="utf-8")
+    body = source.split("def apply_npm", 1)[1].split("\ndef ", 1)[0]
+    assert body.index('"--package-lock-only"') < body.index("restore_lock_libc(")

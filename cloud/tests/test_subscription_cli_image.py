@@ -41,7 +41,11 @@ def test_native_image_disables_hooks_and_checks_unprivileged_binaries() -> None:
     assert "python /opt/radon-clis/install-antigravity.py" in text
     assert "chmod -R a-w /opt/radon-clis" in text
     assert "ENV DISABLE_AUTOUPDATER=1" in text
-    assert text.index("USER radon") < text.index('for cli, version in {"claude"')
+    assert text.index("USER radon") < text.index("for cli, version in pins.items()")
+    # Expected versions come from the pin files vendor-cli-latest bumps; a
+    # second hardcoded copy broke every bump's image build (2026-12-20).
+    assert '(clients / "package.json")' in text and '(clients / "antigravity.json")' in text
+    assert not re.search(r'for cli, version in \{\s*"claude"\s*:', text)
     assert 'assert executable.stat().st_uid == 0' in text
     assert 'assert not os.access(executable.parent, os.W_OK)' in text
     assert 'subprocess.run([cli, "--version"]' in text
