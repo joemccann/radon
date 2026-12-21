@@ -47,7 +47,7 @@ jobs:
           git config user.email "joemccann@mail.grokbot.com"
           git checkout -B "$branch"
           git add docker/app/vendor-clis/antigravity.json docker/app/vendor-clis/package.json docker/app/vendor-clis/package-lock.json scripts/runner/antigravity-darwin.json
-          git commit -m "Bump verified vendor CLI pins"
+          git commit -m "Bump verified vendor CLI pins" -m "docs-skip: pin-only bump to the newest verified releases; no behavior or contract change"
           git push --force-with-lease "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/${branch}"
           python3 scripts/ci/check_pr_body.py --body-file scripts/ci/vendor_cli_pin_pr_body.md
           existing="$(gh pr list --head "$branch" --json number --jq '.[0].number' || true)"
