@@ -4191,3 +4191,143 @@ red (`assert 'basename' not in` the classifier body) then green.
 changed. `git diff --check` clean. Full suites, Vitest, Docker builds,
 and workflow lint are left to PR CI. There is no node, Docker, or
 actionlint on this machine.
+
+## CIP-047 - batch stop-clean systemctl show probes (2026-12-20) - VALIDATING
+
+**CIP-046 status.** Still `VALIDATING`. Do not rewrite the 2026-12-19 entry.
+The install-units malformed-to-installed gap is now 0.4s on
+[50502018511](https://github.com/joemccann/radon/actions/runs/50502018511)
+(72.2s to 72.6s) and 0.3s on
+[50501055321](https://github.com/joemccann/radon/actions/runs/50501055321)
+(70.5s to 70.8s). Before-samples remain the three deploy walls 109s, 115s,
+and 138s. That is not yet five after-runs. No revert. Do not allocate
+another basename experiment.
+
+**CIP-045 status.** Still `VALIDATING`. Do not rewrite the 2026-12-17 entry.
+No revert. Do not allocate another Gemini-backoff experiment.
+
+**CIP-044 status.** Still `VALIDATING`. Gateway reuse still skips the build
+on these warm runs. The job is not the gate tail. No revert.
+
+**CIP-043 status.** Still `VALIDATING`. No revert. Do not allocate another
+coverage-pause experiment.
+
+**CIP-042 status.** Remains `REJECTED` for the time claim. No revert. Do
+not ship another label or digest reader. On
+[50502018511](https://github.com/joemccann/radon/actions/runs/50502018511)
+the deploy log still prints `model clients staged from exact CI image` at
+37.1s, 28.9s after `exact release image set already local` (8.2s). The
+same gap is 27.6s on
+[50501055321](https://github.com/joemccann/radon/actions/runs/50501055321)
+and 21.2s on
+[50501531615](https://github.com/joemccann/radon/actions/runs/50501531615).
+That export stays `BLOCKED`.
+
+**Audit.** Marker `25fba2b138a006655e8616645c9cf49d8a48e4a2`. Measured
+`origin/main` through `a54ab76ffb10b5bd16ba0d91d3787798844b599e` (run
+50502018511). CIP-046 merged in that range via PR #1816. No open
+`ci-performance/` pull request. Next free id is CIP-047.
+`deploy.needs` still lists secret-scan, changes, app-images,
+contract-cloud-tests, contract-script-tests, contract-root-tests,
+web-tests, web-coverage, py-tests, py-coverage, cloud-tests,
+perimeter-smoke, stage-release, and prepull-images. Lint and Playwright
+stay outside that closure. Ruleset `main-review` has no required status
+checks. Classic branch protection returned 404 (admin) and was not
+compared. Actions cache list includes uv and bun keys on `refs/heads/main`,
+last accessed 2026-12-20.
+
+**Sample.** Warm mixed, successful `Deploy to VPS`, queue to the first
+job 2-3s, no shard start later than 60s after workflow `createdAt`, and
+no prestage start more than 30s after the pytest coverage ratchet.
+Queue is not part of the gain. Excluded from this window: queued
+[50498658712](https://github.com/joemccann/radon/actions/runs/50498658712)
+(clock 636s; first job 48s after `createdAt`) and
+[50028685182](https://github.com/joemccann/radon/actions/runs/50028685182)
+(clock 628s); degraded
+[50497439853](https://github.com/joemccann/radon/actions/runs/50497439853)
+(clock 489s; prestage started 273s after `createdAt`) and
+[50499881678](https://github.com/joemccann/radon/actions/runs/50499881678)
+(clock 375s; prestage started 45s after the coverage ratchet).
+Deploy-skipped
+[50439854800](https://github.com/joemccann/radon/actions/runs/50439854800)
+is a reliability sample (Vitest assertion failure; deploy correctly did
+not start). Workflow conclusion is `failure` on the retained runs because
+non-gating Playwright fails; the deploy job succeeded.
+
+Clean warm mixed clocks 306, 307, 337, 347. n=4, linear p50 322s, p95
+347s. Run IDs: 50501531615, 50500414466, 50501055321, 50502018511.
+Runner-seconds 2671, 2593, 2756, 2702. 10% of 322s is 32s. n=4 is short
+of five. Cache was warm (setup-uv install 1-2s on 50502018511).
+
+**Bottleneck.** On payload-restart deploys the clock after the gates is
+the deploy SSH step. Image builds finish before pytest coverage on these
+runs, so they are not the tail. Pytest steps are work-bound (121s inside
+a 140s `pytest (scripts-npsz)` job on 50502018511); the longest shard
+exceeds the next required job by under 15s. Between the last
+`captured_pacing_sources` line and `HEAD is now` there is no log line.
+That gap is 17.1s on 50502018511 (39.7s to 56.8s), 17.1s on 50501055321
+(37.7s to 54.8s), and 17.2s on 50499881678 (37.7s to 54.9s). Promote-in-place
+runs have no pacing lines and reach `HEAD is now` 0.1s after the promote
+log, so the git reset is not the gap. The code in the gap is
+`snapshot_active_units` and `stop_release_consumers`, each walking the
+inventory with one `systemctl show` per unit. A contract inventory of 44
+units spawned 84 shows before this change. The 40-second stability window
+remains after that gap (76.6s class of wait; 73.5s to 115.0s on
+50502018511). The model-client export (21-29s) stays blocked as above.
+
+**Hypothesis.** One batched `systemctl show` per 40 units, for the
+snapshot and for the already-inactive confirmation, removes those spawns.
+Units that are not yet inactive still use `wait_for_unit_state`. Expected
+critical-path save is about 15s on payload-restart deploys only. It does
+not apply to promote-in-place. It clears 15s of the 134s payload-restart
+deploy-job median and does not clear 10% of the 322s mixed clock p50.
+Disclose that. Runner-seconds are unchanged: the spawns are on the VPS,
+inside the existing deploy job. No new shard, no `needs` change, no unit
+skipped that was stopped before.
+
+**Not shipped.** Another model-client identity probe. The 40-second
+stability window. Moving the export into prepull (deploy already waits
+for that job, and prepull may not start before the full gate set).
+Shard rebalance of work-bound pytest. Node image build time, which ends
+before pytest coverage on the clean warm runs.
+
+**Change.** `show_unit_states` reads `Id`, `ActiveState`, and `Type` in
+chunks of 40. `snapshot_active_units` and `wait_until_inactive` use it.
+A missing unit, an empty state, or a failed show returns 69 and does not
+delete the replica. A unit that is still stopping, including a leftover
+`radon-research.service`, still uses `wait_for_unit_state`. Exact SHA
+tags, the 40-second stability window, rollback, health checks, shard
+membership, and `deploy.needs` stay. No `latest` fallback is added.
+
+**Safety and revert trigger.** Revert if a payload-restart deploy stops
+services that were not inactive, if a missing unit is treated as
+inactive, if the research stop budget is no longer 150s, or if five
+comparable warm mixed after-runs show the deploy clock p50 worse by more
+than 15s.
+
+| Job | Before | After | % change |
+|---|---|---|---|
+| Deploy to VPS | 134s | pending | TBD until 5 samples |
+
+Before is the deploy-job wall median of payload-restart runs
+50499881678 (128s), 50502018511 (134s), and 50501055321 (135s).
+Promote-in-place walls on 50501531615 (93s) and 50500414466 (86s) are
+not in that median; this change does not run on that path. Acceptance
+remains five comparable warm mixed before-runs and five after-runs:
+same-class p50 at least 10% and 15s faster; p95 no worse than 5% or
+15s; cold p50 no worse than 10%; runner-seconds no more than 20% higher.
+Only four clean warm clocks exist after CIP-046. The expected save
+clears 15s on payload-restart deploys and does not clear 10% of the
+322s mixed p50. Status `VALIDATING`.
+
+**Verification.** `cloud/tests/test_cip047_batch_systemctl_show.py` was
+red (84 `systemctl show` calls, bound 8) then green, including a 44-unit
+inventory that crosses the 40-unit chunk. The missing-record case
+returns 69 before any stop. A unit that is still deactivating still
+gets a per-unit wait. `cloud/tests/test_deploy_corrections.py -k
+TestRootHelper`: 38 passed, 1 skipped. `cloud/tests/test_research_deploy.py`:
+passed, including the 150s / 60s / 0s bounds. `bash -n
+cloud/scripts/deploy-root-helper.sh` passed. No workflow YAML changed.
+`git diff --check` clean. Full suites, Vitest, Docker builds, and
+workflow lint are left to PR CI. There is no node, Docker, or actionlint
+on this machine.
