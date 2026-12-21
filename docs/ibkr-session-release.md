@@ -64,11 +64,11 @@ All production paths converge on **two chokepoints** on the broker:
 | S8 | Laptop `scripts/cloud.sh` broker start | retired 2026-10-23: the launcher is attach-only and never starts a Gateway | `scripts/cloud.sh` |
 | S9 | IBC internal relogin / `ExistingSessionDetectedAction=primary` | broker (in-container) | **IBKR "existing session" event - today's kicker** | compose env; `TWOFA_TIMEOUT_ACTION=exit`, `RELOGIN_AFTER_TWOFA_TIMEOUT=no`, daily `AUTO_RESTART_TIME=11:45 PM` is a token restart, not a new login |
 | S10 | Local-mode FastAPI Docker auto-recovery / `launchctl kickstart local.ibc-gateway` | retired 2026-10-23 with the laptop stacks | `scripts/api/ib_gateway.py` legacy branch |
-| S11 | Deploy / bootstrap | app (CI) | CI deploy is app-only and app role never execs helper; broker updates are manual root SSH | `cloud/scripts/deploy.sh:111,354`, `bootstrap-control-plane.sh` |
+| S11 | Deploy / bootstrap | app (CI) | CI deploy is app-only and app role never execs helper; broker updates are manual root SSH | `cloud/scripts/deploy.sh`, `cloud/scripts/bootstrap-control-plane.sh` |
 
-Not start paths (verified): `restart_ib_gateway()` in cloud mode on app returns a refusal
-(`ib_gateway.py:1469`); `_run_ib_script_with_recovery` (`server.py:5703`) uses that refusal;
-grok page responder stands down on IB / restart pages (`docs/grok-page-responder.md:43-45`);
+Not start paths (verified): `restart_ib_gateway()` always refuses a remote Gateway cycle
+(`scripts/api/ib_gateway.py`); `_run_ib_script_with_recovery` (`scripts/api/server.py`) does not restart and leaves recovery to the remote host;
+grok page responder stands down on IB / restart pages ([Path](grok-page-responder.md#path));
 health daemon reads `/health/lite` only.
 
 ### 1c. Gateway socket clients (hold no IBKR session; generate noise / pages when Gateway is gone)
@@ -149,10 +149,10 @@ Break-glass if the broker shell is unreachable: Hetzner Cloud console or API `PO
 | **SSH one-liner** `ssh radon-broker radon ib release` | yes | root key over Tailscale | Primary. Add `ib release|resume|status` subcommands to `cloud/scripts/operator-radon.sh` |
 | **Phone: iOS Shortcut "IBKR Release"** (Shortcuts "Run script over SSH") | yes | dedicated ed25519 key in broker `authorized_keys` with `from="100.64.0.0/10",command="/usr/local/sbin/radon-ib-hold-ssh",no-pty,no-port-forwarding,no-agent-forwarding,no-X11-forwarding,restrict` | Forced command allowlists `release`, `resume`, `status` from `SSH_ORIGINAL_COMMAND`; nothing else. Requires Tailscale on phone. Separate "IBKR Resume" shortcut asks for typed confirm |
 | **Pushover action link** | yes | link opens `shortcuts://run-shortcut?name=IBKR%20Release` on the phone; auth is still the SSH key | No public endpoint. Attach to every Pushover sent by S2/S5 and to a new "Existing session detected" alert (watchdog greps `radon-docker-gw logs` for the IBC line; P1) so today's incident would have been one tap |
-| **Admin page button** (Release / Resume) | no | Clerk operator (`ALLOWED_USER_IDS`) + type-to-confirm; FastAPI -> mTLS `hold` verb on broker daemon | Convenience when app is up. `hold` bypasses `VERB_COOLDOWN_S` and the stop/start sequencing (`serve.py:56`); `unhold` does not bypass |
+| **Admin page button** (Release / Resume) | no | Clerk operator (`ALLOWED_USER_IDS`) + type-to-confirm; FastAPI -> mTLS `hold` verb on broker daemon | Convenience when app is up. `hold` bypasses `VERB_COOLDOWN_S` and the stop/start sequencing (`scripts/ib_gateway_remote/serve.py` `HOLD_VERBS`); `unhold` does not bypass |
 | **Hetzner poweroff** (console / `hcloud` token on phone) | yes | Hetzner account 2FA / scoped API token | Break-glass only |
 
-Never: a public unauthenticated URL, Tailscale Funnel, signed GET links, or the Clerk loopback bypass for these verbs (already disabled for Gateway POSTs, `server.py:2158`).
+Never: a public unauthenticated URL, Tailscale Funnel, signed GET links, or the Clerk loopback bypass for these verbs (already disabled for Gateway POSTs, `scripts/api/server.py` `_is_app_role_gateway_mutation`).
 
 The phone key remains restricted by its tailnet `from=` constraint. Broker public SSH is separately limited by `fw-radon-broker` to the configured recovery IPv4 `/32`; public IPv6 SSH is blocked. The broker sshd inventory still allows passwords for non-root users (root is key-only); the provider source rule controls reachability, not authentication. A listening sshd socket alone does not prove internet exposure. [Network trust](operations.md#network-trust-ops-plane-step-2) owns provider verification and recovery-IP updates.
 
