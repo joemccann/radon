@@ -23,8 +23,9 @@ Primary distribution sources:
 - https://antigravity.google/cli/install.sh
 - https://github.com/google-antigravity/antigravity-cli
 
-To update, change exact package versions and regenerate the lock with
-`npm install --package-lock-only --ignore-scripts --no-audit --no-fund` in this
-directory. Update Antigravity artifact URLs and hashes together from the official
-manifests. Update the image's version smoke expectations. CI must build and
-verify the image before deployment.
+To update pins, run `python3 scripts/ci/bump_vendor_cli_pins.py --apply`
+from the repo root. Do not regenerate this lock with
+`npm install --package-lock-only` alone, and do not add a second version
+list to the image smoke. The operator contract is
+[model gateway upgrades](../../../docs/model-gateway.md#upgrades-and-rollback).
+CI must build and verify the image before deployment.
