@@ -13389,6 +13389,7 @@ Serial from the repo root, Python 3.13.18, `/bin/bash` 3.2.57, caddy on PATH (`/
 | 2 | credentials clock flake then serial 2 passed; 20,778 passed / 1 failed / 12 skipped / 40 subtests (162.81s) | 11,823 passed / 21 skipped / 1,244 files (89.35s) | 58 failed / 4,372 passed / 23 skipped (1023.79s) | 0 added / 0 removed |
 | 3 | credentials clock flake then serial 2 passed; 20,778 passed / 1 failed / 12 skipped / 40 subtests (177.14s) | 11,823 passed / 21 skipped / 1,244 files (92.16s) | 58 failed / 4,372 passed / 23 skipped (1021.72s) | 0 added / 0 removed |
 
+<<<<<<< HEAD
 
 ## Delta audit 2026-12-20
 
@@ -13421,3 +13422,43 @@ Serial from the repo root, Python 3.13.18, `/bin/bash` 3.2.57, caddy on PATH (`/
 | 1 | 20,796 passed / 12 skipped / 40 subtests (134.32s) | 11,824 passed / 21 skipped / 1,244 files (48.26s) | 58 failed / 4,373 passed / 23 skipped (1115.82s) | 0 added / 0 removed |
 | 2 | credentials clock flake then serial 2 passed; 20,795 passed / 1 failed / 12 skipped / 40 subtests (176.83s) | 11,824 passed / 21 skipped / 1,244 files (97.28s) | 58 failed / 4,373 passed / 23 skipped (1158.11s) | 0 added / 0 removed |
 | 3 | 20,796 passed / 12 skipped / 40 subtests (176.80s) | 11,824 passed / 21 skipped / 1,244 files (95.77s) | 58 failed / 4,373 passed / 23 skipped (1163.07s) | 0 added / 0 removed |
+=======
+## Delta audit 2026-12-21
+
+Range `a54ab76ffb10b5bd16ba0d91d3787798844b599e..e6c548a622e80e930afdc95473f021fa449417b4`: 4 commits, 9 paths. The issue #83 checkpoint marker is `audited-through: a54ab76ffb10b5bd16ba0d91d3787798844b599e` and carries no open `T-###`. Open `testing/` pull request #1820 carries T-641 and has no red or pending check, so that id was not repeated. Highest id before tonight T-641. Next ids T-642, T-643. T-632 stays BLOCKED: three attempts are already recorded, and this host has no Playwright jammy image.
+
+Coverage thresholds are unchanged: `vitest.config.ts:121-123` lines 75 / functions 71 / branches 65. `.github/workflows/ci.yml` is not in the range. No new `skip` / `xfail` / `it.skip` / `test.skip` in the range. Codemap lists `scripts/ci/bump_vendor_cli_pins.py` and gives it no edges; `rg` finds the importer at `scripts/tests/test_vendor_cli_pin_bump.py:13`. `cloud/tests/test_subscription_cli_image.py` is collected by the `al` shard (`ci.yml:614`, not in the omit list at `:615`). `scripts/tests/test_vendor_cli_pin_bump.py` matches the `test_[t-v]` shard (`ci.yml:409`). Delta-touched tests re-run ×3: scripts 20 passed each run; cloud image file 8 passed each run. No Vitest file is in the delta. Re-triaged `TEST_LOG.md`: T-632 stays BLOCKED. Older non-DONE rows have a later DONE or operator resolution in `TEST_AUDIT.md` and were not reopened.
+
+Not filed: the lockfile's platform packages that lack `libc` are the ones whose registry document does not declare it. The committed Claude linux entries at `docker/app/vendor-clis/package-lock.json` carry `glibc` or `musl`. The image check at `docker/app/Dockerfile.python:220-227` reads those pin files and is correct today.
+
+### T-642 — P2 — the lockfile libc restore is pinned by a source grep
+
+At `e6c548a62`, `scripts/ci/bump_vendor_cli_pins.py:265` calls `restore_lock_libc` after `npm install --package-lock-only`. The only pin that `apply_npm` makes that call was a source index in `scripts/tests/test_vendor_cli_pin_bump.py`. Commenting the call out and leaving `restore_lock_libc(` in a comment kept that pin green (`/tmp/t642-grep-green.log`) while the regenerated lock shipped without `libc`. `npm ci` then installs every libc variant, the overflow that landed this range.
+
+Acceptance: `apply_npm` run against a fake npm that writes a platform entry without `libc` leaves `libc` `["glibc"]` on that entry when the registry declares it. A comment that still contains the old spellings fails that test.
+
+### T-643 — P2 — the image version check accepts a comment in place of the pin files
+
+At `e6c548a62`, `cloud/tests/test_subscription_cli_image.py` required the strings `(clients / "package.json")` and `(clients / "antigravity.json")` and banned only `for cli, version in {"claude":`. A comment with those paths plus `pins = {"claude": "2.1.311", ...}` and `for cli, version in pins.items()` kept the pin green (`/tmp/t643-grep-green.log`). That is the hardcoded copy `docker/app/Dockerfile.python:220-227` was changed to stop. The image build would pass today and fail on the next pin bump.
+
+Acceptance: executing the image check's pin reader against fixture pin files returns those fixture versions. A hardcoded dictionary fails that test.
+
+Audited through: e6c548a622e80e930afdc95473f021fa449417b4 on 2026-12-21 — 2 new findings
+
+## Remediation 2026-12-21
+
+| Finding | Status | Red / green evidence |
+|---|---|---|
+| T-642 | DONE | Commented-out call left the source grep green (`/tmp/t642-grep-green.log`). The executing test failed `KeyError: 'libc'` (`/tmp/t642-red.log`). Restored `scripts/ci/bump_vendor_cli_pins.py:265`. Green: 1 passed (`/tmp/t642-green.log`); focused 20 passed (`/tmp/t642-focused.log`). Product source unchanged. |
+| T-643 | DONE | Hardcoded dictionary left the substring pin green (`/tmp/t643-grep-green.log`). The executing reader failed `{'claude': '2.1.311'} != {'claude': '9.1.1'}` (`/tmp/t643-red.log`). Restored `docker/app/Dockerfile.python`. Green: 1 passed (`/tmp/t643-green.log`); focused 8 passed (`/tmp/t643-focused.log`). Product source unchanged. |
+
+### Closing gates 2026-12-21
+
+Serial from the repo root, Python 3.13.18, `/bin/bash` 3.2.57, caddy on PATH (`/opt/homebrew/bin/caddy`), node v26.15.1. Pytest EXIT 0 each round. Vitest EXIT 0 each round. Cloud EXIT 1 each round. Sorted FAILED node ids are identical across the three rounds and identical to a worktree of `e6c548a62` (0 added / 0 removed, 58 nodes). The head cloud run passed 4,374 versus 4,373 at that SHA: the extra pass is the new image pin test. Linux CI is the authority for that suite. The Darwin list is the standing baseline: bash 3.2 unbound arrays (`pin[@]`, `persistent_units[@]`, `mapfile`, `exec {fd}`) plus `test_notify_proxy_outlives_the_run_handoff_and_relays_while_docker_runs` (`ConnectionRefusedError`). Counts: `test_ib_gateway_control.py` 35, `test_sync_control_plane.py` 9, `test_control_service_wiring.py` 6, `test_operator_topology_lifecycle.py` 5, and one each in `test_app_runtime.py`, `test_media_publication.py` and `test_monorepo_cutover.py`.
+
+| Round | Root pytest | Vitest | cloud/tests | FAILED vs `e6c548a62` |
+|---|---|---|---|---|
+| 1 | 20,798 passed / 12 skipped / 40 subtests (214.16s) | 11,824 passed / 21 skipped / 1,244 files (55.41s) | 58 failed / 4,374 passed / 23 skipped (983.54s) | 0 added / 0 removed |
+| 2 | 20,798 passed / 12 skipped / 40 subtests (212.61s) | 11,824 passed / 21 skipped / 1,244 files (68.76s) | 58 failed / 4,374 passed / 23 skipped (996.19s) | 0 added / 0 removed |
+| 3 | 20,798 passed / 12 skipped / 40 subtests (210.94s) | 11,824 passed / 21 skipped / 1,244 files (93.89s) | 58 failed / 4,374 passed / 23 skipped (1004.43s) | 0 added / 0 removed |
+>>>>>>> origin/main
