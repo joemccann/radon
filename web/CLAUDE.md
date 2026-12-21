@@ -350,7 +350,9 @@ tab with nothing to show reports it (2026-08-24: 963 "Too Many Requests"
 banners from five aligned tabs).
 While the equity session is `MarketState.OPEN`, `WorkspaceShell` polls cached
 portfolio and orders GETs every 2 seconds. Extended and closed sessions stay
-on the hook default of 30 seconds. `GET /api/portfolio` admits 2000 requests
+on the hook default of 30 seconds. An unchanged poll body keeps the portfolio
+and orders object identity (PERF-096, PERF-097). A changed body, a new or
+cleared warning, a manual sync, and an order-action update still apply. `GET /api/portfolio` admits 2000 requests
 per 60 seconds on `portfolio:route`. One open tab at that pace stays inside
 that budget. `GET /api/orders` is not on that bucket. A failed portfolio read
 retries on the 30-second hook constant and does not keep the 2-second pace.
