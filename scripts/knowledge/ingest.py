@@ -8,7 +8,10 @@ and an embedding, whenever an embedder is actually available this run — is
 skipped entirely. LLM output must never cause re-distillation of unchanged
 docs: the skip is keyed on connector output, not on content_hash (which
 covers the summary too), and the tickers key distill merges into metadata is
-excluded from the comparison. Rows left FTS-only by a degraded run are
+excluded from the comparison. A local digest of that content, keyed by the
+stored content_hash, lets the next hourly process compare bodies without
+selecting them. Title and metadata still come from the row. A missing or
+unreadable cache reads content as before. Rows left FTS-only by a degraded run are
 reprocessed once an embedder returns (store backfills the vector even when
 the re-distilled summary hashes identical). The skip is per DOCUMENT, not per
 chunk: passing only a doc's changed chunks to upsert_documents would falsely
@@ -29,8 +32,11 @@ error row + embargo + non-zero exit.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import os
 import random
+import sqlite3
 import struct
 import sys
 import time
@@ -104,6 +110,23 @@ _EXISTING_SQL_V2 = (
     "FROM knowledge WHERE id IN (SELECT id FROM knowledge "
     "WHERE source = ? AND id > ? ORDER BY id LIMIT ?) ORDER BY id"
 )
+# Warm skip. Content is the large column; a digest from the previous run
+# answers that comparison. Summary text is loaded only for documents that
+# are actually reprocessed.
+_EXISTING_LIGHT_SQL = (
+    "SELECT id, doc_key, chunk_ix, title, metadata, "
+    "summary IS NOT NULL, embedding IS NOT NULL, content_hash "
+    "FROM knowledge WHERE id IN (SELECT id FROM knowledge "
+    "WHERE source = ? AND id > ? ORDER BY id LIMIT ?) ORDER BY id"
+)
+_EXISTING_LIGHT_SQL_V2 = (
+    "SELECT id, doc_key, chunk_ix, title, metadata, "
+    "summary IS NOT NULL, embedding IS NOT NULL, content_hash, "
+    "embedding_v2 IS NOT NULL "
+    "FROM knowledge WHERE id IN (SELECT id FROM knowledge "
+    "WHERE source = ? AND id > ? ORDER BY id LIMIT ?) ORDER BY id"
+)
+_MISS_ID_BATCH = 50
 # Reprocessed documents only. 50 rows of both vectors stay under the 8 MiB
 # response cap. Key batches stay well under the SQL variable limit.
 _HYDRATE_ROWS = 50
@@ -122,9 +145,13 @@ class _StoredChunk(NamedTuple):
     # the blobs empty so an unchanged corpus never retains the vectors.
     embedding_present: bool | None = None
     embedding_v2_present: bool | None = None
+    summary_present: bool | None = None
+    connector_digest: str | None = None
 
     @property
     def has_summary(self):
+        if self.summary_present is not None:
+            return self.summary_present
         return self.summary is not None
 
     @property
@@ -178,6 +205,7 @@ def ingest_source(
     limit: int | None = None,
     db_factory=None,
     enrichment: EnrichmentBudget | None = None,
+    skip_cache: _SkipCache | Path | None = None,
 ) -> dict:
     """Run one connector module through the full pipeline. Returns counts.
 
@@ -187,16 +215,19 @@ def ingest_source(
     fresh connection per authoritative document; without it the shared
     ``db`` is used."""
     enrichment = enrichment if enrichment is not None else EnrichmentBudget()
+    if skip_cache is not None and not isinstance(skip_cache, _SkipCache):
+        skip_cache = _SkipCache.open(Path(skip_cache))
     source = module.SOURCE
     fresh_db = db_factory if db_factory is not None else (lambda: db)
     docs = _fetch_docs(module, db, limit)
-    existing = _load_existing(db, source)
+    existing = _load_existing(db, source, skip_cache=skip_cache)
     embedder = get_embedder() if embed_enabled else None
     to_process, skipped_docs = _pre_filter(
         docs, existing, require_embedding=embedder is not None,
         require_summary=distill_enabled
     )
     if to_process:
+        _hydrate_bodies(db, source, existing, {doc.doc_key for doc in to_process})
         _hydrate_embeddings(db, source, existing, {doc.doc_key for doc in to_process})
 
     distilled = distill_failed = distill_deferred = embedded = 0
@@ -309,8 +340,136 @@ def _row_wire_bytes(row) -> int:
     return total
 
 
-def _load_existing(db, source: str) -> dict[str, dict[int, _StoredChunk]]:
+def _content_digest(content: str | None) -> str:
+    """Digest of connector content only. Summary and tickers stay out."""
+    encoded = (content or "").encode("utf-8")
+    digest = hashlib.sha256()
+    digest.update(len(encoded).to_bytes(8, "big"))
+    digest.update(encoded)
+    return digest.hexdigest()
+
+
+class _SkipCache:
+    """Local content digests keyed by stored content_hash.
+
+    The hourly oneshot is a new process, so the file is what the next run
+    reads. Title and metadata are not cached. A bad file falls open to a
+    full content read.
+    """
+
+    def __init__(self, db: sqlite3.Connection):
+        self._db = db
+
+    @classmethod
+    def open(cls, path: Path) -> "_SkipCache | None":
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            db = sqlite3.connect(path)
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS knowledge_skip ("
+                "source TEXT NOT NULL, content_hash TEXT NOT NULL, "
+                "content_digest TEXT NOT NULL, "
+                "PRIMARY KEY (source, content_hash))"
+            )
+            db.commit()
+        except (OSError, sqlite3.Error):
+            return None
+        return cls(db)
+
+    def has_source(self, source: str) -> bool:
+        try:
+            row = self._db.execute(
+                "SELECT 1 FROM knowledge_skip WHERE source = ? LIMIT 1", (source,)
+            ).fetchone()
+        except sqlite3.Error:
+            return False
+        return row is not None
+
+    def get_many(self, source: str, hashes: list[str]) -> dict[str, str]:
+        if not hashes:
+            return {}
+        try:
+            marks = ",".join("?" for _ in hashes)
+            rows = self._db.execute(
+                "SELECT content_hash, content_digest FROM knowledge_skip "
+                f"WHERE source = ? AND content_hash IN ({marks})",
+                (source, *hashes),
+            ).fetchall()
+        except sqlite3.Error:
+            return {}
+        return {row[0]: row[1] for row in rows}
+
+    def put_many(self, source: str, pairs: list[tuple[str, str]]) -> None:
+        if not pairs:
+            return
+        try:
+            self._db.executemany(
+                "INSERT INTO knowledge_skip (source, content_hash, content_digest) "
+                "VALUES (?, ?, ?) ON CONFLICT(source, content_hash) DO UPDATE SET "
+                "content_digest = excluded.content_digest",
+                [(source, content_hash, digest) for content_hash, digest in pairs],
+            )
+            self._db.commit()
+        except sqlite3.Error:
+            return
+
+    def retain(self, source: str, seen: set[str]) -> None:
+        try:
+            rows = self._db.execute(
+                "SELECT content_hash FROM knowledge_skip WHERE source = ?", (source,)
+            ).fetchall()
+        except sqlite3.Error:
+            return
+        stale = [row[0] for row in rows if row[0] not in seen]
+        try:
+            for offset in range(0, len(stale), 400):
+                group = stale[offset:offset + 400]
+                marks = ",".join("?" for _ in group)
+                self._db.execute(
+                    "DELETE FROM knowledge_skip WHERE source = ? "
+                    f"AND content_hash IN ({marks})",
+                    (source, *group),
+                )
+            self._db.commit()
+        except sqlite3.Error:
+            return
+
+    def remember(self, source: str, existing: dict) -> None:
+        pairs = []
+        seen: set[str] = set()
+        for chunks in existing.values():
+            for stored in chunks.values():
+                if not stored.content_hash or stored.content is None:
+                    continue
+                seen.add(stored.content_hash)
+                pairs.append((stored.content_hash, _content_digest(stored.content)))
+        self.put_many(source, pairs)
+        self.retain(source, seen)
+
+
+def _open_production_skip_cache() -> _SkipCache | None:
+    """Operator cache for the hourly oneshot. Tests do not write that file."""
+    raw = os.environ.get("RADON_KNOWLEDGE_SKIP_CACHE")
+    if raw in ("", "0", "off"):
+        return None
+    if raw:
+        return _SkipCache.open(Path(raw))
+    if os.environ.get("PYTEST_CURRENT_TEST"):
+        return None
+    return _SkipCache.open(Path.home() / ".cache" / "radon" / "knowledge-skip.sqlite")
+
+
+def _load_existing(db, source: str, skip_cache: _SkipCache | None = None) -> dict[str, dict[int, _StoredChunk]]:
     """{doc_key: {chunk_ix: _StoredChunk}} for the source."""
+    if skip_cache is not None and skip_cache.has_source(source):
+        return _load_existing_light(db, source, skip_cache)
+    existing = _load_existing_full(db, source)
+    if skip_cache is not None:
+        skip_cache.remember(source, existing)
+    return existing
+
+
+def _load_existing_full(db, source: str) -> dict[str, dict[int, _StoredChunk]]:
     existing: dict[str, dict[int, _StoredChunk]] = {}
     has_v2 = _knowledge_has_embedding_v2(db)
     sql = _EXISTING_SQL_V2 if has_v2 else _EXISTING_SQL
@@ -339,6 +498,107 @@ def _load_existing(db, source: str) -> dict[str, dict[int, _StoredChunk]]:
             seen_bytes += _row_wire_bytes(row)
         if len(rows) < limit:
             return existing
+
+
+def _load_existing_light(db, source: str, skip_cache: _SkipCache) -> dict[str, dict[int, _StoredChunk]]:
+    """Skip the content column when a previous run already digested it."""
+    existing: dict[str, dict[int, _StoredChunk]] = {}
+    id_index: dict[int, tuple[str, int]] = {}
+    misses: list[int] = []
+    seen: set[str] = set()
+    has_v2 = _knowledge_has_embedding_v2(db)
+    sql = _EXISTING_LIGHT_SQL_V2 if has_v2 else _EXISTING_LIGHT_SQL
+    cursor = 0
+    seen_rows = 0
+    seen_bytes = 0
+    while True:
+        limit = _existing_page_limit(has_v2, seen_bytes, seen_rows)
+        rows = db.execute(sql, (source, cursor, limit)).fetchall()
+        if not rows:
+            break
+        known = skip_cache.get_many(source, [row[7] for row in rows])
+        for row in rows:
+            embedding_v2_present = False
+            if has_v2:
+                (row_id, doc_key, chunk_ix, title, metadata_json, summary_present,
+                 embedding_present, digest, embedding_v2_present) = row
+            else:
+                (row_id, doc_key, chunk_ix, title, metadata_json, summary_present,
+                 embedding_present, digest) = row
+            seen.add(digest)
+            content_digest = known.get(digest)
+            if content_digest is None:
+                misses.append(row_id)
+                id_index[row_id] = (doc_key, chunk_ix)
+            existing.setdefault(doc_key, {})[chunk_ix] = _StoredChunk(
+                None, title, metadata_json, None, None, digest, None,
+                bool(embedding_present), bool(embedding_v2_present),
+                summary_present=bool(summary_present),
+                connector_digest=content_digest,
+            )
+            cursor = row_id
+            seen_rows += 1
+            seen_bytes += _row_wire_bytes(row)
+        if len(rows) < limit:
+            break
+    if misses:
+        _fill_miss_bodies(db, existing, misses, id_index, skip_cache, source)
+    skip_cache.retain(source, seen)
+    return existing
+
+
+def _fill_miss_bodies(db, existing, miss_ids, id_index, skip_cache: _SkipCache, source: str) -> None:
+    pairs = []
+    for offset in range(0, len(miss_ids), _MISS_ID_BATCH):
+        group = miss_ids[offset:offset + _MISS_ID_BATCH]
+        marks = ",".join("?" for _ in group)
+        rows = db.execute(
+            f"SELECT id, content, summary FROM knowledge WHERE id IN ({marks})",
+            tuple(group),
+        ).fetchall()
+        for row_id, content, summary in rows:
+            doc_key, chunk_ix = id_index[row_id]
+            stored = existing[doc_key][chunk_ix]
+            digest = _content_digest(content)
+            existing[doc_key][chunk_ix] = stored._replace(
+                content=content,
+                summary=summary,
+                summary_present=summary is not None,
+                connector_digest=digest,
+            )
+            pairs.append((stored.content_hash, digest))
+    skip_cache.put_many(source, pairs)
+
+
+def _hydrate_bodies(db, source: str, existing: dict, doc_keys: set[str]) -> None:
+    """Load content and summary for documents the skip did not drop.
+
+    A cache hit leaves content empty. Reprocessing needs the stored body so
+    an unchanged sibling chunk can keep its summary and embedding.
+    """
+    keys = [
+        key for key in doc_keys
+        if any(chunk.content is None for chunk in existing.get(key, {}).values())
+    ]
+    if not keys:
+        return
+    for offset in range(0, len(keys), _HYDRATE_KEY_BATCH):
+        group = keys[offset:offset + _HYDRATE_KEY_BATCH]
+        marks = ",".join("?" for _ in group)
+        rows = db.execute(
+            "SELECT doc_key, chunk_ix, content, summary FROM knowledge "
+            f"WHERE source = ? AND doc_key IN ({marks})",
+            (source, *group),
+        ).fetchall()
+        for doc_key, chunk_ix, content, summary in rows:
+            stored = existing.get(doc_key, {}).get(chunk_ix)
+            if stored is None or stored.content is not None:
+                continue
+            existing[doc_key][chunk_ix] = stored._replace(
+                content=content,
+                summary=summary,
+                summary_present=summary is not None,
+            )
 
 
 def _hydrate_sql(n_keys: int, has_v2: bool) -> str:
@@ -434,6 +694,14 @@ def _chunk_is_current(
     if ((require_summary and not stored.has_summary)
             or (require_embedding and not stored.has_embedding)):
         return False
+    if stored.content is None:
+        if stored.connector_digest is None:
+            return False
+        return (
+            _content_digest(chunk.content) == stored.connector_digest
+            and stored.title == chunk.title
+            and _comparable_metadata(stored.metadata_json) == _comparable_metadata(chunk.metadata)
+        )
     return (
         stored.content == chunk.content
         and stored.title == chunk.title
@@ -630,6 +898,7 @@ def main(argv: list[str] | None = None) -> int:
     results: dict[str, dict] = {}
     errors: dict[str, str] = {}
     enrichment = EnrichmentBudget()
+    skip_cache = _open_production_skip_cache()
     with service_cycle(SERVICE_NAME, market_hours_class="daily"):
         for name, module in modules.items():
             last_exc: BaseException | None = None
@@ -647,6 +916,7 @@ def main(argv: list[str] | None = None) -> int:
                         limit=args.limit,
                         db_factory=_fresh_db,
                         enrichment=enrichment,
+                        skip_cache=skip_cache,
                     )
                     last_exc = None
                     break
