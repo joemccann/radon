@@ -618,6 +618,17 @@ line here whenever you ship a security fix.**
   excerpt that is quoted (`> `) or commented (`# `) repeats that lead on every
   continuation line, and the body is still redacted. The scrubber's multi-line
   key alphabet includes `authorization`.
+  The multi-line key alphabet is wider than the single-line one, because the
+  prose the single-line rules protect is a SAME-LINE shape (`tests pass: 3`,
+  `primary_key = "id"`). The canonical scrubber therefore also redacts a PLAIN
+  value carried on the line after its key, with no block indicator, under that
+  wider alphabet: the body is the run of more-indented plain lines, and a
+  nested mapping, a sequence item, a blank line or a sibling at the header's
+  indentation ends it, so report structure survives and each child key keeps
+  its own verdict. A QUOTED value opening on the next line stays with the
+  value tokenizer, which follows it to its real close across the head gap;
+  consuming its opening line alone published the continuation and released the
+  streaming log follower's hold on it.
   The scrubber's own patterns are a denial-of-service surface, because the
   publication gate runs them over branch text an outside contributor shapes:
   every repeated character class in them is bounded, so a long run of
