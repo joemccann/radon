@@ -45,6 +45,8 @@ Nemotron ids (`nvidia/nemotron…`) still send `reasoning_effort: none` and `str
 
 ## Upgrades and rollback
 
+Subscription CLI pin updates go through `scripts/ci/bump_vendor_cli_pins.py --apply`, the same check `.github/workflows/vendor-cli-latest.yml` runs. It verifies publisher host, checksum and architecture, writes the pin files, regenerates the lock, and restores registry `libc` constraints that regeneration drops. A lock rewritten with `npm install --package-lock-only` alone omits those constraints, so `npm ci` installs every libc variant and the gateway image can exceed `LINUX_MAX_PAYLOAD_BYTES` in `cloud/scripts/model_clients.py`. The image smoke reads versions from `docker/app/vendor-clis/package.json` and `docker/app/vendor-clis/antigravity.json`. There is no second version list in the Dockerfile.
+
 CLI packages and inference dependencies are built at reviewed pins in immutable release images. The gateway target starts from `runtime-deps` and copies `scripts/` after the torch lock so a scripts-only push reuses those layers. `scripts/model_gateway/model-artifacts.json` pins the existing Chronos and local embedding snapshots and their asset hashes. Loading and cache migration verify those assets. Embedding model spaces do not change during fallback or upgrades.
 
 A release needs all required checks on its exact head and matching immutable application, archive and gateway images. The managed gateway status reports the SHA of its already-selected immutable gateway image. The runtime supplies a gateway-only `RADON_DEPLOY_SHA` after validating the fixed image repository and full lowercase SHA; caller environment, dotenv values and a later checkout lookup are not identity authorities. Host coding clients are promoted from verified release artifacts; automated consumers do not install or upgrade provider CLIs. The first gateway cutover records a root-owned, hash-verified previous control-plane bundle for bounded rollback to that exact serving release. The privileged control-plane floor remains monotonic.
@@ -287,3 +289,5 @@ unchanged old failure streak from reappearing after later successful requests.
 An unreadable or malformed pacing snapshot blocks teardown rather than
 resetting account limits. In-flight provider writes after the final snapshot
 are not claimed as verified; the new gateway state itself persists directly.
+
+A rung that ends `incomplete` logs `detail=` with the enumerated `stop_reason` and the input/output token counts (never model output), so a truncation (`max_tokens`) is told apart from a refusal or a missing stop reason.

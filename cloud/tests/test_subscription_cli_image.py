@@ -42,13 +42,42 @@ def test_native_image_disables_hooks_and_checks_unprivileged_binaries() -> None:
     assert "chmod -R a-w /opt/radon-clis" in text
     assert "ENV DISABLE_AUTOUPDATER=1" in text
     assert text.index("USER radon") < text.index("for cli, version in pins.items()")
-    # Expected versions come from the pin files vendor-cli-latest bumps; a
-    # second hardcoded copy broke every bump's image build (2026-12-20).
-    assert '(clients / "package.json")' in text and '(clients / "antigravity.json")' in text
-    assert not re.search(r'for cli, version in \{\s*"claude"\s*:', text)
     assert 'assert executable.stat().st_uid == 0' in text
     assert 'assert not os.access(executable.parent, os.W_OK)' in text
     assert 'subprocess.run([cli, "--version"]' in text
+
+
+def image_pin_versions(text: str, clients: Path) -> dict:
+    """Run the image check's pin reader. A comment cannot supply the versions."""
+    marker = 'clients = Path("/opt/radon-clis")'
+    start = text.index(marker)
+    head = text.rfind("RUN python - <<'PY'\n", 0, start)
+    body = text[head + len("RUN python - <<'PY'\n"):].split("\nPY\n", 1)[0]
+    body = body.split("for cli, version in pins.items()", 1)[0]
+    body = body.replace('Path("/opt/radon-clis")', f"Path({str(clients)!r})")
+    namespace: dict = {}
+    exec(body, namespace)
+    return namespace["pins"]
+
+
+def test_image_version_check_reads_pin_files_not_a_comment(tmp_path) -> None:
+    # 2026-12-20: a second hardcoded copy broke every bump's image build.
+    # The substring pin stayed green when those paths lived only in a comment
+    # and pins was a literal dict.
+    clients = tmp_path / "clients"
+    clients.mkdir()
+    (clients / "package.json").write_text(json.dumps({"dependencies": {
+        "@anthropic-ai/claude-code": "9.1.1",
+        "@openai/codex": "8.2.2",
+        "@xai-official/grok": "7.3.3",
+    }}))
+    (clients / "antigravity.json").write_text(json.dumps({"version": "6.4.4"}))
+    assert image_pin_versions(DOCKERFILE.read_text(), clients) == {
+        "claude": "9.1.1",
+        "codex": "8.2.2",
+        "grok": "7.3.3",
+        "agy": "6.4.4",
+    }
 
 
 def test_antigravity_pins_both_architectures_without_mutable_installer() -> None:

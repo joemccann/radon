@@ -207,7 +207,46 @@ _ANTHROPIC_OAUTH_BETA = "oauth-2025-04-20"
 # answers a bare 429 unless the system prompt opens with this identity block
 # (live 2026-09-18: 200 with it, 429 without, 401 when sent as x-api-key).
 _CLAUDE_CODE_SYSTEM_PREFIX = "You are Claude Code, Anthropic's official CLI for Claude."
-_CLAUDE_CODE_USER_AGENT = "claude-cli/2.1.140"
+# The user agent names the Claude Code CLI installed beside the gateway, read
+# from `claude --version`; never a pinned release. The Messages API refuses
+# newer models to an old client (live 2026-12-20: "Claude Code 2.1.140 does not
+# support this model; version 2.1.280 or newer is required"), so the CLI is
+# kept current and the header follows it. No CLI, no Anthropic rung.
+_CLAUDE_CODE_VERSION_RE = re.compile(r"^\s*(\d+\.\d+\.\d+)\b")
+_CLAUDE_CODE_VERSION_TTL_S = 3600.0
+_claude_code_version_cache: tuple[float, str] | None = None
+_claude_code_version_lock = threading.Lock()
+
+
+def _installed_claude_code_version() -> str:
+    """Version of the installed `claude` CLI, or "" when absent or unreadable."""
+    binary = shutil.which("claude")
+    if not binary:
+        return ""
+    try:
+        done = subprocess.run([binary, "--version"], capture_output=True, text=True,
+                              timeout=15, check=False, env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+                                                            "HOME": os.environ.get("HOME", "/tmp")})
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    match = _CLAUDE_CODE_VERSION_RE.match(done.stdout or "") if done.returncode == 0 else None
+    return match.group(1) if match else ""
+
+
+def _claude_code_user_agent() -> str:
+    """`claude-cli/<installed version>`, re-read hourly so a CLI update takes effect."""
+    global _claude_code_version_cache
+    now = time.monotonic()
+    with _claude_code_version_lock:
+        cached = _claude_code_version_cache
+        if cached is not None and now - cached[0] < _CLAUDE_CODE_VERSION_TTL_S:
+            version = cached[1]
+        else:
+            version = _installed_claude_code_version()
+            _claude_code_version_cache = (now, version) if version else None
+    if not version:
+        raise ValueError("claude_cli_unavailable")
+    return f"claude-cli/{version}"
 # ChatGPT subscription endpoint the codex CLI uses. api.openai.com meters the
 # prepaid wallet and rejects the grant ("no credits remaining", live 2026-09-18).
 _CHATGPT_CODEX_RESPONSES_URL = "https://chatgpt.com/backend-api/codex/responses"
@@ -652,7 +691,7 @@ def _anthropic_headers(api_key: str, *, subscription: bool) -> dict[str, str]:
     # user agent. As an x-api-key the same grant is a 401.
     headers["authorization"] = f"Bearer {api_key}"
     headers["anthropic-beta"] = _ANTHROPIC_OAUTH_BETA
-    headers["user-agent"] = _CLAUDE_CODE_USER_AGENT
+    headers["user-agent"] = _claude_code_user_agent()
     return headers
 
 
@@ -1594,11 +1633,11 @@ def _run_ladder(
             return False
         last_response_error = exc
         attempted.append(f"{name}:{exc.code}")
-        # The message is built from allowlisted values only (stop_reason enum,
-        # bounded integer token counts), so it is safe to log. Without it an
-        # incomplete reply cannot be told apart: max_tokens vs refusal vs missing.
+        # The detail carries only fixed text, an enumerated stop_reason and
+        # token counts (see parse_success), never model output.
         logger.warning(
-            "%s provider=%s model=%s failed %s: %s", log_prefix, name, model, exc.code, exc
+            "%s provider=%s model=%s failed %s detail=%s",
+            log_prefix, name, model, exc.code, str(exc)[:240],
         )
         return True
 
