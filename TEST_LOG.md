@@ -1587,6 +1587,12 @@ Per-finding pre-commit focused gates passed 133 (T-538), 361 (T-540), 8 (T-541) 
 | T-639 | DONE | Off-menu scope left `skip_equity` True and the discard test green (`/tmp/t639-red.log`, `assert not True`). A rejected choice is not absence. Green 5 passed (`/tmp/t639-green.log`). Closing rounds: pytest r1 20,779 passed; r2/r3 credentials clock flake then serial 2 passed. Vitest 11,823 passed / 21 skipped each round. Cloud 58 failed / 4,372 passed / 23 skipped each round, 0 added / 0 removed against `c96538293`. |
 | T-640 | DONE | Pinned expiry `20261218` failed alone (`/tmp/vitest-1-serial.log`, `expected 1 to be +0`). Expiry is 30 ET days ahead of today. Removing the today cap failed the new test (`/tmp/t640-red.log`). Restored product source. Green 1 passed (`/tmp/t640-green.log`). Product source unchanged. Closing rounds: same as T-639.
 
+## 2026-12-20
+
+| ID | Status | Evidence |
+|---|---|---|
+| T-641 | DONE | Aged pin `2026-12-16` unlinked on 2027-01-31 (`/tmp/t641-red.log`, `FileNotFoundError`). A session older than `MAX_AGE_DAYS` failed the cutoff guard (`/tmp/t641-mutation.log`, `2026-11-04 >= 2026-11-05`). Yesterday ET. Green 1 passed (`/tmp/t641-green.log`). Product source unchanged. Closing rounds: pytest r1/r3 20,796 passed; r2 credentials clock flake then serial 2 passed. Vitest 11,824 passed / 21 skipped each round. Cloud 58 failed / 4,373 passed / 23 skipped each round, 0 added / 0 removed against `25fba2b13`. |
+
 ## 2026-12-21
 
 | ID | Status | Evidence |
