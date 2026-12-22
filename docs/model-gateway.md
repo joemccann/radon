@@ -82,13 +82,13 @@ bounded simultaneous CLI archives/trees, pinned model-cache bytes not already
 present at their pinned digest, member metadata, and retains a declared
 1GiB/1024-inode operational/recovery margin. The CLI bounds are pinned per
 release in `cloud/scripts/model_clients.py` (Linux payload 2030000000 bytes /
-1024 members, Darwin export 880000000 bytes, about 25% over the observed
+1024 members, Darwin export 1120000000 bytes, about 25% over the observed
 release); export and extraction refuse anything larger, and app-images runs
 `scripts/ci/check_model_client_bounds.py` against the exact built image so a
 bigger bundle fails CI. A later rebuild whose client payload hash already
 passed that check (GHCR tag `pbounds-<64 hex>`, not a deploy SHA and not
 `:latest`) skips the export and still smokes the new image; a missing tag
-or payload hash still measures. The shared 4KiB filesystem budget is 5144893312
+or payload hash still measures. The shared 4KiB filesystem budget is 5352789888
 writable bytes (plus 545128448 when the model cache must be fetched) and 3209 inodes.
 Unknown inode capacity refuses; root-reserved blocks never satisfy the check.
 There is no threshold override or automatic data deletion. A rejected prestage
@@ -195,6 +195,10 @@ sudo /usr/bin/install -o root -g wheel -m 0555 "$manager" /Library/Radon/model-g
 rm "$manager"
 ```
 
+Repeat these four lines whenever a release changes the Mac file list in
+`mac_model_gateway.py` (`COMMANDS`): an older installed manager refuses the
+new bundle as incomplete and keeps the previous clients selected.
+
 Obtain the server's **public** Ed25519 host key through that authenticated
 connection (`ssh radon-app-root 'cat /etc/ssh/ssh_host_ed25519_key.pub'`), rather
 than trusting an unauthenticated key scan. Use the actual model host DNS name
@@ -241,7 +245,9 @@ sudo /usr/bin/python3 -I /Library/Radon/model-gateway/manager.py activate
 Activation verifies the published bundle before starting launchd. It checks
 the release manifest, every file's SHA-256 and size, Apple signatures and
 arm64 architecture, and root ownership/nonwritable ancestry before selecting
-`/Library/Radon/model-clients/current`. Only four native clients and four
+`/Library/Radon/model-clients/current`. Only five native executables (the
+three clients, `rg`, and Codex's `codex-code-mode-host`, which runs every
+Codex tool call) and four
 consumer transport helpers are installed. Provider credentials, native
 provider engine code, operator SSH keys and GitHub tokens are not included.
 The private Mac socket is `/Library/Radon/model-gateway/gateway.sock`;

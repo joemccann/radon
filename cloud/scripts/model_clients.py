@@ -35,7 +35,7 @@ LINUX_MAX_PAYLOAD_BYTES = 2_030_000_000
 LINUX_MAX_MEMBERS = 1024
 # Per member: header, data padding, GNU long-name header and name block.
 LINUX_MAX_STREAM_BYTES = LINUX_MAX_PAYLOAD_BYTES + LINUX_MAX_MEMBERS * 2048 + 10240
-DARWIN_MAX_EXPORT_BYTES = 880_000_000
+DARWIN_MAX_EXPORT_BYTES = 1_120_000_000
 DARWIN_MAX_MEMBERS = 32
 # Root-owned admission authority, contract-tested against the exact image's
 # model-artifacts.json. Never import or trust a mutable application manifest.
@@ -476,7 +476,9 @@ def export_from_image(
         subprocess.run([engine, "rm", "-f", EXPORT_NAME], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10, check=False)
 
 
-DARWIN_FILES = {"package.json", *("bin/"+name for name in (*PACKAGES,"rg")), *("model_gateway/"+name for name in HELPERS)}
+# codex-code-mode-host: Codex >= 0.179 runs every tool call through it.
+DARWIN_COMMANDS = (*PACKAGES, "rg", "codex-code-mode-host")
+DARWIN_FILES = {"package.json", *("bin/"+name for name in DARWIN_COMMANDS), *("model_gateway/"+name for name in HELPERS)}
 
 
 def _darwin_payload(stream):

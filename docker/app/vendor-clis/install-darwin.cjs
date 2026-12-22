@@ -26,6 +26,9 @@ function materialize({sourceRoot = __dirname, helpersRoot, targetRoot = '/opt/ra
     ['claude', '@anthropic-ai/claude-code', '@anthropic-ai/claude-code-darwin-arm64', 'claude'],
     ['codex', '@openai/codex', '@openai/codex-darwin-arm64', 'vendor/aarch64-apple-darwin/bin/codex'],
     ['rg', '@openai/codex', '@openai/codex-darwin-arm64', 'vendor/aarch64-apple-darwin/codex-path/rg'],
+    // Codex >= 0.179 spawns this sibling of its own executable for every tool
+    // call; without it each command fails before it runs.
+    ['codex-code-mode-host', '@openai/codex', '@openai/codex-darwin-arm64', 'vendor/aarch64-apple-darwin/bin/codex-code-mode-host'],
     ['grok', '@xai-official/grok', '@xai-official/grok-darwin-arm64', 'bin/grok.br'],
   ];
   const files = new Map([['package.json', packageBytes]]);
