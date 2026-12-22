@@ -214,6 +214,8 @@ _CLAUDE_CODE_SYSTEM_PREFIX = "You are Claude Code, Anthropic's official CLI for 
 # kept current and the header follows it. No CLI, no Anthropic rung.
 _CLAUDE_CODE_VERSION_RE = re.compile(r"^\s*(\d+\.\d+\.\d+)\b")
 _CLAUDE_CODE_VERSION_TTL_S = 3600.0
+# A miss is often one timed-out probe, so it expires sooner than a version.
+_CLAUDE_CODE_VERSION_MISS_TTL_S = 60.0
 _claude_code_version_cache: tuple[float, str] | None = None
 _claude_code_version_lock = threading.Lock()
 
@@ -234,15 +236,17 @@ def _installed_claude_code_version() -> str:
 
 
 def _read_cached_claude_code_version(now: float) -> str | None:
-    """Installed version inside the hourly window, or None when a probe is due.
+    """Cached version (1 hour) or remembered miss (60 seconds), else None.
 
     An empty string is a remembered miss. It is not a reason to run
-    ``claude --version`` again (R-756 / REL-345).
+    ``claude --version`` again inside its window (R-756 / REL-345).
     """
     cached = _claude_code_version_cache
-    if cached is not None and now - cached[0] < _CLAUDE_CODE_VERSION_TTL_S:
-        return cached[1]
-    return None
+    if cached is None:
+        return None
+    probed_at, version = cached
+    ttl = _CLAUDE_CODE_VERSION_TTL_S if version else _CLAUDE_CODE_VERSION_MISS_TTL_S
+    return version if now - probed_at < ttl else None
 
 
 def _claude_code_user_agent() -> str:

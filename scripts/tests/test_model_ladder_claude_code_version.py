@@ -142,8 +142,8 @@ def test_unreadable_cli_skips_the_anthropic_rung(real_probe, monkeypatch, tmp_pa
     assert all("api.anthropic.com" not in url for url in calls)
 
 
-def test_unreadable_cli_is_remembered_for_the_cache_window(real_probe, monkeypatch):
-    """A failed probe must not run again until the hourly window ends (R-756)."""
+def test_unreadable_cli_is_remembered_for_the_miss_window(real_probe, monkeypatch):
+    """A failed probe must not run again inside the miss window (R-756)."""
     calls: list[str] = []
 
     def which(name):
@@ -157,6 +157,34 @@ def test_unreadable_cli_is_remembered_for_the_cache_window(real_probe, monkeypat
     with pytest.raises(RuntimeError, match="claude_cli_unavailable"):
         engine._claude_code_user_agent()
     assert calls == ["claude"]
+
+
+def test_a_failed_probe_is_retried_after_the_miss_window(real_probe, monkeypatch):
+    """One timed-out probe must not cost the Anthropic rung a full hour."""
+    clock = [1000.0]
+    probes: list[str] = []
+    monkeypatch.setattr(engine.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(engine.shutil, "which", lambda name: "/usr/local/bin/claude")
+
+    def timed_out(argv, **kwargs):
+        probes.append("timeout")
+        raise subprocess.TimeoutExpired(argv, 15)
+
+    monkeypatch.setattr(engine.subprocess, "run", timed_out)
+    with pytest.raises(RuntimeError, match="claude_cli_unavailable"):
+        engine._claude_code_user_agent()
+    monkeypatch.setattr(engine.subprocess, "run", _fake_run("2.1.311 (Claude Code)\n"))
+    clock[0] += 59
+    with pytest.raises(RuntimeError, match="claude_cli_unavailable"):
+        engine._claude_code_user_agent()
+    assert probes == ["timeout"]
+    clock[0] += 2
+    assert engine._claude_code_user_agent() == "claude-cli/2.1.311"
+    # The recovered version is a hit again, kept for the full hourly window.
+    monkeypatch.setattr(engine.subprocess, "run", timed_out)
+    clock[0] += engine._CLAUDE_CODE_VERSION_TTL_S - 1
+    assert engine._claude_code_user_agent() == "claude-cli/2.1.311"
+    assert probes == ["timeout"]
 
 
 def test_version_probe_does_not_hold_the_header_lock(monkeypatch):
