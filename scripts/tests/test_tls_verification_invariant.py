@@ -1,10 +1,8 @@
 """Certificate verification stays on in every hand-rolled stdlib HTTPS client.
 
-Four modules now build their own TLS client (`scripts/db/hrana_transport.py`,
-`scripts/health_service/turso_http.py`, `scripts/research/dropbox_writer.py`,
-`scripts/runner/update_installed.py`) and the count grows. Two server-side
-mTLS paths switch hostname checking off on purpose and pin the peer by CA;
-nothing else may.
+Hand-rolled stdlib HTTPS clients under ``scripts/`` and ``cloud/`` must verify
+the peer certificate. ``PINNED_PEER_ALLOWLIST`` names the mTLS paths that
+switch hostname checking off and bind the peer by CA. Nothing else may.
 """
 from __future__ import annotations
 
