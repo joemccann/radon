@@ -24,6 +24,8 @@ def source(tmp_path):
             subprocess.run(['node','-e','const f=require("fs"),z=require("zlib");f.writeFileSync(process.argv[1],z.brotliCompressSync(f.readFileSync(process.argv[1])))',str(target)],check=True)
         entries['node_modules/'+name]={'version':version}
     rg=root/'node_modules/@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin/codex-path/rg';rg.parent.mkdir(parents=True);rg.write_bytes(MACHO)
+    # Codex 0.179 runs every tool through this sibling of bin/codex (2026-12-22).
+    (root/'node_modules/@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin/bin/codex-code-mode-host').write_bytes(MACHO)
     (root/'package-lock.json').write_text(json.dumps({'packages':entries}))
     helpers=tmp_path/'helpers';helpers.mkdir()
     for name in ('__init__.py','client.py','cli.py','cli_bridge.py'):(helpers/name).write_text('# public helper\n')
@@ -41,8 +43,8 @@ def test_cross_builder_exports_only_native_executables_and_public_helpers(tmp_pa
     result=build(root,helpers,out)
     assert result.returncode==0,result.stderr
     files={str(path.relative_to(out)) for path in out.rglob('*') if path.is_file()}
-    assert files=={'package.json',*(f'bin/{name}' for name in ('claude','codex','grok','rg')),*(f'model_gateway/{name}' for name in ('__init__.py','client.py','cli.py','cli_bridge.py'))}
-    assert all((out/'bin'/name).read_bytes()==MACHO for name in ('claude','codex','grok','rg'))
+    assert files=={'package.json',*(f'bin/{name}' for name in ('claude','codex','grok','rg','codex-code-mode-host')),*(f'model_gateway/{name}' for name in ('__init__.py','client.py','cli.py','cli_bridge.py'))}
+    assert all((out/'bin'/name).read_bytes()==MACHO for name in ('claude','codex','grok','rg','codex-code-mode-host'))
     assert not any(path.is_symlink() for path in out.rglob('*'))
 
 
@@ -69,3 +71,12 @@ def test_darwin_payload_and_native_smoke_are_required_image_gates():
     assert 'codesign --verify --strict' in workflow
     assert 'check_model_cli_transport.py' in workflow
     assert 'npm ci --ignore-scripts' in workflow
+
+
+@pytest.mark.skipif(not shutil.which('node'),reason='Node toolchain unavailable')
+def test_a_codex_package_without_its_code_mode_host_is_refused(tmp_path):
+    root,helpers=source(tmp_path);out=tmp_path/'out'
+    (root/'node_modules/@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin/bin/codex-code-mode-host').unlink()
+    result=build(root,helpers,out)
+    assert result.returncode!=0
+    assert not out.exists()

@@ -1138,7 +1138,7 @@ manifest; files already present at their digest are not charged. Each
 filesystem must also have sufficient `f_favail` for bounded members/cache
 metadata; unknown or unbounded inode metadata refuses. The serving checkout
 filesystem retains an explicit 1GiB/1024-inode operational and recovery margin.
-A shared 4KiB filesystem requires 5144893312 writable bytes (+545128448 when
+A shared 4KiB filesystem requires 5352789888 writable bytes (+545128448 when
 the model cache is absent) and 3209 inodes after pulls. This is admission
 evidence, not a reservation against later writes. A client payload identical to
 the selected release is hardlinked into the new SHA (receipt rewritten, never a

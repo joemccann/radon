@@ -652,7 +652,7 @@ jobs:
         run: |
           set -euo pipefail
           payload="$RUNNER_TEMP/radon-darwin"
-          for cli in claude codex grok rg; do
+          for cli in claude codex grok rg codex-code-mode-host; do
             codesign --verify --strict --all-architectures "$payload/bin/$cli"
           done
           /usr/bin/sandbox-exec -p '(version 1)(allow default)(deny network-outbound)(allow network-outbound (remote ip "localhost:*"))' \
