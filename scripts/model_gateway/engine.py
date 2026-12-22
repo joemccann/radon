@@ -215,7 +215,10 @@ _CLAUDE_CODE_SYSTEM_PREFIX = "You are Claude Code, Anthropic's official CLI for 
 _CLAUDE_CODE_VERSION_RE = re.compile(r"^\s*(\d+\.\d+\.\d+)\b")
 _CLAUDE_CODE_VERSION_TTL_S = 3600.0
 _claude_code_version_cache: tuple[float, str] | None = None
+# Cache reads take this lock. The probe must not: `claude --version` can
+# take the full 15s timeout, and every Anthropic call reads the cache.
 _claude_code_version_lock = threading.Lock()
+_claude_code_probe_lock = threading.Lock()
 
 
 def _installed_claude_code_version() -> str:
@@ -233,17 +236,28 @@ def _installed_claude_code_version() -> str:
     return match.group(1) if match else ""
 
 
+def _fresh_claude_code_version(now: float) -> str | None:
+    cached = _claude_code_version_cache
+    if cached is not None and now - cached[0] < _CLAUDE_CODE_VERSION_TTL_S:
+        return cached[1]
+    return None
+
+
 def _claude_code_user_agent() -> str:
     """`claude-cli/<installed version>`, re-read hourly so a CLI update takes effect."""
     global _claude_code_version_cache
-    now = time.monotonic()
     with _claude_code_version_lock:
-        cached = _claude_code_version_cache
-        if cached is not None and now - cached[0] < _CLAUDE_CODE_VERSION_TTL_S:
-            version = cached[1]
-        else:
-            version = _installed_claude_code_version()
-            _claude_code_version_cache = (now, version) if version else None
+        version = _fresh_claude_code_version(time.monotonic())
+    if version is None:
+        # One probe at a time, outside the cache lock (PERF-099).
+        with _claude_code_probe_lock:
+            with _claude_code_version_lock:
+                version = _fresh_claude_code_version(time.monotonic())
+            if version is None:
+                version = _installed_claude_code_version()
+                with _claude_code_version_lock:
+                    if version:
+                        _claude_code_version_cache = (time.monotonic(), version)
     if not version:
         raise ValueError("claude_cli_unavailable")
     return f"claude-cli/{version}"
