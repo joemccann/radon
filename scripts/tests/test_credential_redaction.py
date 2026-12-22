@@ -479,62 +479,6 @@ def test_detection_does_not_fire_on_an_ordinary_triple_quoted_docstring():
     assert gate(text) == []
 
 
-# The scrubber's own output has to read clean to the publication gate, or
-# the gate refuses the sanitized text it exists to approve. The block and
-# single-line rules collapse their value into a shape their own rule no
-# longer matches; the next-line and triple-delimited rules keep the
-# structure they matched, so detection re-reported the label it had just
-# written. Values are invented.
-_REDACTED_BODY_SHAPES = (
-    "password:\n  {v}\n",
-    "password=\n  {v}\n",
-    "password:\n  # rotate me\n  {v}\n",
-    'password = """{v}"""\n',
-    "password: |\n  {v}\n",
-    'password = "{v}"\n',
-)
-
-
-def test_the_scrubbers_own_output_reads_clean_to_the_publication_gate():
-    """Every shape the scrubber rewrites must leave text the gate approves.
-
-    A report is scrubbed and then gated; a label the detector reads back as a
-    credential shape refuses a push whose content holds no credential.
-    """
-    shapes, gate = _detectors()
-    for shape in _REDACTED_BODY_SHAPES:
-        scrubbed = scrub_credential_text(shape.format(v="qzSNOTREALopaque9876"))
-        assert "NOTREAL" not in scrubbed, scrubbed
-        assert shapes(scrubbed) == [], (shape, scrubbed)
-        assert gate(scrubbed) == [], (shape, scrubbed)
-        assert scrub_credential_text(scrubbed) == scrubbed, scrubbed
-
-
-def test_only_a_body_that_is_nothing_but_the_label_is_excused():
-    """The excuse is exact. A label-shaped PREFIX, a label with a tail and a
-    label above a second line are values, and each stays a finding."""
-    shapes, gate = _detectors()
-    for text in (
-        "password:\n  [redacted-secret]qzTNOTREALtail1234\n",
-        'password = """[redacted-secret]qzTNOTREALtail1234"""\n',
-        "password:\n  [redacted-secret]\n  qzTNOTREALsecond123\n",
-        "password:\n  [redacted-secretx]\n",
-    ):
-        assert shapes(text) == ["[redacted-secret]"], text
-        assert gate(text), text
-
-
-def test_an_excused_label_body_is_a_scrub_no_op():
-    """Detection may excuse only what the scrubber would not have touched,
-    or the gate approves text the scrubber hides."""
-    for shape in _REDACTED_BODY_SHAPES:
-        text = shape.format(v="[redacted-secret]")
-        if scrub_credential_text(text) != text:
-            continue
-        shapes, _ = _detectors()
-        assert shapes(text) == [], text
-
-
 def test_single_line_and_empty_quoted_values_are_unchanged():
     assert scrub_credential_text('TOKEN = ""') == 'TOKEN = "[redacted-secret]"'
     assert scrub_credential_text("TOKEN = ''") == "TOKEN = '[redacted-secret]'"

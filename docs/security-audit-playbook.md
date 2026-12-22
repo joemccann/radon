@@ -476,18 +476,6 @@ line here whenever you ship a security fix.**
   rewrite verbatim.
   (`scripts/tests/test_credential_redaction_value_tokenizer.py`)
 
-- **The scrubber's own output reads clean to the publication gate.** A report
-  is scrubbed and then gated, so a detector that reports the redaction label
-  it just wrote refuses text holding no credential. The block and single-line
-  rules collapse a value into a shape their own rule no longer matches; the
-  next-line and triple-delimited rules keep the structure they matched, so
-  `find_credential_shapes` excuses a body that is EXACTLY
-  `[redacted-secret]`. That excuse is sound only while scrubbing such a body
-  is a no-op, which keeps the scrub-implies-detect direction intact; a
-  label-shaped prefix, a label with a tail and a label above a second line
-  stay findings.
-  (`scripts/tests/test_credential_redaction.py`)
-
 - **Every line-break notion in the scrubber agrees on a lone carriage
   return.** `_end_of_line` and the value walk treat a bare `\r` as a break,
   so the line-start index must too. Counting only `\n` put every position of

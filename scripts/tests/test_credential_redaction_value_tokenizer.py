@@ -941,12 +941,29 @@ def test_the_commented_gap_walk_stays_linear_when_lines_end_in_a_bare_cr():
     assert large < max(small * 12, 1.0), (small, large)
 
 
-def test_a_credential_in_the_gap_of_an_already_redacted_next_line_shape():
-    """The redaction-label excuse is judged on the WHOLE matched span.
+def test_many_commented_keys_each_with_an_lf_comment_gap_stay_linear():
+    """The scan resumes past the gap the comment-run pattern consumed, not at
+    a value start inside it: resuming inside re-paid the whole run for every
+    later credential key (availability)."""
+    import time
 
-    The next-line pattern also consumes comment-gap lines, and `finditer` is
-    non-overlapping, so excusing on the value body alone hid a credential
-    parked in that gap from the publication gate.
+    def elapsed(n):
+        payload = "# password:\n  # note\n#   aaaaaaaaaaaaaaaa\n" * n
+        start = time.perf_counter()
+        scrub_credential_text(payload)
+        find_secret_assignments(payload)
+        return time.perf_counter() - start
+
+    small, large = elapsed(200), elapsed(800)
+    assert large < max(small * 12, 1.0), (small, large)
+
+
+def test_a_credential_in_the_gap_of_an_already_redacted_next_line_shape():
+    """A gap line that is itself a credential key ends the gap.
+
+    The next-line pattern rewrites its match with the gap verbatim and
+    `finditer` is non-overlapping, so a credential header absorbed into the
+    gap was neither redacted nor matched on its own.
     """
     text = f"password:\n  # token:\n  #   {OPAQUE}\n  [redacted-secret]\n"
     assert find_credential_shapes(text) == ["[redacted-secret]"], text
