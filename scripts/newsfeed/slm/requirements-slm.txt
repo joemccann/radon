@@ -17,9 +17,11 @@
 #
 # Security overrides (OSV scan of main @ 194f62060, 2026-11-22). A normal
 # resolver rejects them, so install with --no-deps.
-#   transformers==5.17.0
+#   transformers==5.27.1
 #     GHSA-xrqw-3rrv-vx5w fixed in 5.10.0
 #     GHSA-x9r9-c232-4q39 last affected 5.8.1
+#     GHSA-p9cj-vqc4-6qf6 / CVE-2026-145808 fixed in 5.25.0
+#     transformers 5.25.0 requires huggingface-hub>=2.4.0 and kernels>=0.19.1,<0.20
 #   fsspec[http]==2026.9.0
 #     GHSA-27vj-qcqg-25rc fixed in 2026.6.0
 #     datasets==4.0.0 still caps fsspec<=2025.3.0
@@ -36,8 +38,9 @@
 #
 # Isolated from requirements.txt. The fleet pins tokenizers==0.23.1 and
 # huggingface-hub==1.24.0 for fastembed. This lock resolves
-# tokenizers==0.23.3 (transformers 5.17.0 requires tokenizers>=0.23.1,<0.24)
-# and huggingface-hub==1.33.0. pandas, numpy, fastapi, and torch also diverge.
+# tokenizers==0.23.3 (transformers 5.27.1 requires tokenizers>=0.23.1,<0.24)
+# and huggingface-hub==2.8.0 (transformers 5.27.1 requires huggingface-hub>=2.4.0,<3.0).
+# pandas, numpy, fastapi, and torch also diverge.
 # requirements-forecasting.txt keeps its own torch pin.
 #
 accelerate==1.11.0
@@ -63,7 +66,7 @@ antlr4-python3-runtime==4.9.3
 anyio==4.15.1
     # via
     #   fastapi
-    #   httpx
+    #   httpx2
     #   sse-starlette
     #   starlette
 attrs==26.1.0
@@ -73,10 +76,7 @@ av==16.0.0
 bitsandbytes==0.50.2
     # via -r /tmp/slm-qlora.in
 certifi==2026.10.19
-    # via
-    #   httpcore
-    #   httpx
-    #   requests
+    # via requests
 cffi==2.1.1
     # via cryptography
 charset-normalizer==3.5.2
@@ -137,31 +137,34 @@ fsspec==2026.9.0
     #   torch
 h11==0.16.0
     # via
-    #   httpcore
+    #   httpcore2
     #   uvicorn
 hf-transfer==0.1.9
     # via llamafactory
-hf-xet==1.7.0
+hf-xet==1.8.2
     # via huggingface-hub
-httpcore==1.0.9
-    # via httpx
-httpx==0.28.1
+httpcore2==2.18.1
+    # via httpx2
+httpx2==2.18.1
     # via huggingface-hub
-huggingface-hub==1.33.0
+huggingface-hub==2.8.0
     # via
     #   accelerate
     #   datasets
+    #   kernels
     #   peft
     #   tokenizers
     #   transformers
 idna==3.20
     # via
     #   anyio
-    #   httpx
+    #   httpx2
     #   requests
     #   yarl
 jinja2==3.1.6
     # via torch
+kernels==0.19.3
+    # via transformers
 kiwisolver==1.5.1
     # via matplotlib
 llamafactory==0.9.5
@@ -252,6 +255,7 @@ packaging==26.3
     #   bitsandbytes
     #   datasets
     #   huggingface-hub
+    #   kernels
     #   llamafactory
     #   matplotlib
     #   modelscope
@@ -305,6 +309,7 @@ pyyaml==6.0.3
     #   accelerate
     #   datasets
     #   huggingface-hub
+    #   kernels
     #   llamafactory
     #   omegaconf
     #   peft
@@ -359,6 +364,8 @@ tiktoken==0.14.0
     # via llamafactory
 tokenizers==0.23.3
     # via transformers
+tomlkit==0.15.3
+    # via kernels
 torch==2.14.1
     # via
     #   -r /tmp/slm-qlora.in
@@ -388,7 +395,7 @@ tqdm==4.70.1
     #   modelscope-hub
     #   peft
     #   transformers
-transformers==5.17.0
+transformers==5.27.1
     # via
     #   --override /tmp/slm-overrides.txt
     #   -r /tmp/slm-qlora.in
@@ -401,6 +408,10 @@ trl==0.24.0
     # via
     #   -r /tmp/slm-qlora.in
     #   llamafactory
+truststore==0.10.5
+    # via
+    #   httpcore2
+    #   httpx2
 typer==0.27.3
     # via transformers
 typing-extensions==4.16.0
