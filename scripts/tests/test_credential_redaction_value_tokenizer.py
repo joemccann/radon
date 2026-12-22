@@ -865,3 +865,94 @@ def test_yaml_comment_lines_before_a_value_still_keep_no_value():
     scrubbed = scrub_credential_text(text)
     assert _clean(scrubbed), scrubbed
     assert "# rotated monthly" in scrubbed and "next: 1" in scrubbed
+
+
+# A commented excerpt repeats its `#` lead on every line, and a shallower
+# comment line may sit in the gap between the key and its value. That line
+# carries the lead mark without repeating the lead deeper, and the head-gap
+# walk gave up on it and fell back to the plain comment gap, which consumed
+# the value line as one more comment: the value was neither redacted nor
+# reported, so the publication gate approved it.
+@pytest.mark.parametrize("quote", ["'", '"', ""])
+@pytest.mark.parametrize(
+    "gap",
+    [
+        "  # note\n",
+        "  # a\n  # b\n",
+        "# note\n",
+        "   #\n  # note\n",
+    ],
+)
+def test_a_shallow_comment_in_the_gap_of_a_commented_excerpt_keeps_no_value(gap, quote):
+    text = f"# password:\n{gap}#   {quote}{OPAQUE}{quote}\n# next: ok\n"
+    scrubbed = scrub_credential_text(text)
+    assert _clean(scrubbed), scrubbed
+    assert "# next: ok" in scrubbed, scrubbed
+    assert find_secret_assignments(text), text
+
+
+def test_the_gap_walk_of_a_commented_excerpt_is_bounded():
+    """A long comment run before the value may not drive a quadratic scan,
+    and a run past the bound leaves the value to the line rules rather than
+    reading it as this key's."""
+    import time
+
+    text = f"# password:\n" + "  # note\n" * 4000 + f"#   {OPAQUE}\n"
+    start = time.perf_counter()
+    scrubbed = scrub_credential_text(text)
+    elapsed = time.perf_counter() - start
+    assert _clean(scrubbed), scrubbed[:200]
+    assert elapsed < 10, elapsed
+
+
+def test_tokenizer_stays_linear_on_carriage_return_only_text():
+    """A lone CR is a line break to the value walk but was not one to the
+    line-start index, so every bracket-depth slice ran from byte zero and one
+    pasted CR-only document made the publication gate and every scrub call
+    site quadratic (availability)."""
+    import time
+
+    def elapsed(n):
+        payload = "# password:\r" * n
+        start = time.perf_counter()
+        scrub_credential_text(payload)
+        find_secret_assignments(payload)
+        return time.perf_counter() - start
+
+    small, large = elapsed(400), elapsed(3200)
+    assert large < max(small * 40, 2.0), (small, large)
+
+
+def test_the_commented_gap_walk_stays_linear_when_lines_end_in_a_bare_cr():
+    """The gap the regex consumed is the only thing the lead check may read:
+    walking on past it cost one pass over the remainder PER credential key,
+    because the fallback gap cannot cross a bare CR and the cursor advanced
+    one line (availability)."""
+    import time
+
+    def elapsed(n):
+        payload = "# token:\n# x\r" * n
+        start = time.perf_counter()
+        scrub_credential_text(payload)
+        find_secret_assignments(payload)
+        return time.perf_counter() - start
+
+    small, large = elapsed(400), elapsed(1600)
+    assert large < max(small * 12, 1.0), (small, large)
+
+
+def test_many_commented_keys_each_with_an_lf_comment_gap_stay_linear():
+    """The scan resumes past the gap the comment-run pattern consumed, not at
+    a value start inside it: resuming inside re-paid the whole run for every
+    later credential key (availability)."""
+    import time
+
+    def elapsed(n):
+        payload = "# password:\n  # note\n#   aaaaaaaaaaaaaaaa\n" * n
+        start = time.perf_counter()
+        scrub_credential_text(payload)
+        find_secret_assignments(payload)
+        return time.perf_counter() - start
+
+    small, large = elapsed(200), elapsed(800)
+    assert large < max(small * 12, 1.0), (small, large)
