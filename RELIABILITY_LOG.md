@@ -1124,3 +1124,10 @@ Exact-head CI repair (2026-10-07): initial scripts-df gate reported 1 failed / 1
 | ID | Status | Red / green evidence | Change |
 |---|---|---|---|
 | REL-343 / R-754 | DONE | RED: `test_off_menu_scope_does_not_grant_the_equity_skip` (`skip_equity is True` on scope `not_a_scope`) and `test_off_menu_scope_still_drops_off_book_equity` (outcome `publish`, `/tmp/r754-red-filter.log`). GREEN: 2 passed (`/tmp/r754-green.log`). Focused 657 passed across the decisions, filter, job, gateway-consumer, and equity-admission suites. Catalog parity and the order-limit funnel: 46 passed, 1 warning. Permanent drills that still exist: 112 passed, 1 warning. | A scope choice the question did not offer does not grant the equity skip. A missing scope still skips. The equity regex remains the fail-closed path for a rejected scope, including a cached answer replayed through `map_answers`. No catch was widened and no retry was added. |
+
+## Nightly remediation 2026-12-22
+
+| ID | Status | Red / green evidence | Change |
+|---|---|---|---|
+| REL-344 / R-755 | DONE | RED 1 failed in `test_unreadable_cli_skips_the_anthropic_rung` (`ValueError: claude_cli_unavailable` escaped `complete_multimodal_json` before grok ran, `/tmp/r755-red.log`). GREEN 10 passed in `test_model_ladder_claude_code_version.py` (`/tmp/r755-green.log`). Focused 181 passed across the ladder, native gateway, and chat suites (`/tmp/r755-focused.log`). | A missing or unreadable Claude CLI raises `RuntimeError("claude_cli_unavailable")`. The ladder's existing handler records that code and continues. No catch was widened and no retry was added. |
+| REL-345 / R-756 | DONE | RED 2 failed (`which` called twice; header lock acquire False while the probe ran, `/tmp/r756-red.log`). GREEN 12 passed in the file (`/tmp/r756-green.log`). Focused 183 passed (`/tmp/r756-focused.log`). Catalog parity and the order-limit funnel: 53 passed, 1 warning. Permanent drills that still exist: 112 passed, 1 warning. | The version probe runs outside the header lock. A miss is stored for the same hourly window as a hit. A readable concurrent result wins over a miss. No catch was widened and no retry was added. |
