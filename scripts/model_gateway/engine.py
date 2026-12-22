@@ -214,6 +214,8 @@ _CLAUDE_CODE_SYSTEM_PREFIX = "You are Claude Code, Anthropic's official CLI for 
 # kept current and the header follows it. No CLI, no Anthropic rung.
 _CLAUDE_CODE_VERSION_RE = re.compile(r"^\s*(\d+\.\d+\.\d+)\b")
 _CLAUDE_CODE_VERSION_TTL_S = 3600.0
+# A miss is often one timed-out probe, so it expires sooner than a version.
+_CLAUDE_CODE_VERSION_MISS_TTL_S = 60.0
 _claude_code_version_cache: tuple[float, str] | None = None
 # Cache reads take this lock. The probe must not: `claude --version` can
 # take the full 15s timeout, and every Anthropic call reads the cache.
@@ -236,30 +238,41 @@ def _installed_claude_code_version() -> str:
     return match.group(1) if match else ""
 
 
-def _fresh_claude_code_version(now: float) -> str | None:
+def _read_cached_claude_code_version(now: float) -> str | None:
+    """Cached version (1 hour) or remembered miss (60 seconds), else None.
+
+    An empty string is a remembered miss. It is not a reason to run
+    ``claude --version`` again inside its window (R-756 / REL-345).
+    """
     cached = _claude_code_version_cache
-    if cached is not None and now - cached[0] < _CLAUDE_CODE_VERSION_TTL_S:
-        return cached[1]
-    return None
+    if cached is None:
+        return None
+    probed_at, version = cached
+    ttl = _CLAUDE_CODE_VERSION_TTL_S if version else _CLAUDE_CODE_VERSION_MISS_TTL_S
+    return version if now - probed_at < ttl else None
 
 
 def _claude_code_user_agent() -> str:
     """`claude-cli/<installed version>`, re-read hourly so a CLI update takes effect."""
     global _claude_code_version_cache
     with _claude_code_version_lock:
-        version = _fresh_claude_code_version(time.monotonic())
+        version = _read_cached_claude_code_version(time.monotonic())
     if version is None:
-        # One probe at a time, outside the cache lock (PERF-099).
+        # One probe at a time, outside the cache lock (PERF-099). A miss is
+        # remembered for its shorter window, so a wedged `claude --version`
+        # is not re-run on every header build (R-756 / REL-345).
         with _claude_code_probe_lock:
             with _claude_code_version_lock:
-                version = _fresh_claude_code_version(time.monotonic())
+                version = _read_cached_claude_code_version(time.monotonic())
             if version is None:
                 version = _installed_claude_code_version()
                 with _claude_code_version_lock:
-                    if version:
-                        _claude_code_version_cache = (time.monotonic(), version)
+                    _claude_code_version_cache = (time.monotonic(), version)
     if not version:
-        raise ValueError("claude_cli_unavailable")
+        # The ladder continues on RuntimeError and records str(exc) as the
+        # rung code. ValueError leaves this function and aborts every later
+        # provider (R-755 / REL-344).
+        raise RuntimeError("claude_cli_unavailable")
     return f"claude-cli/{version}"
 # ChatGPT subscription endpoint the codex CLI uses. api.openai.com meters the
 # prepaid wallet and rejects the grant ("no credits remaining", live 2026-09-18).
