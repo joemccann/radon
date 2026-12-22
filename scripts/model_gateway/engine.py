@@ -217,7 +217,10 @@ _CLAUDE_CODE_VERSION_TTL_S = 3600.0
 # A miss is often one timed-out probe, so it expires sooner than a version.
 _CLAUDE_CODE_VERSION_MISS_TTL_S = 60.0
 _claude_code_version_cache: tuple[float, str] | None = None
+# Cache reads take this lock. The probe must not: `claude --version` can
+# take the full 15s timeout, and every Anthropic call reads the cache.
 _claude_code_version_lock = threading.Lock()
+_claude_code_probe_lock = threading.Lock()
 
 
 def _installed_claude_code_version() -> str:
@@ -252,21 +255,19 @@ def _read_cached_claude_code_version(now: float) -> str | None:
 def _claude_code_user_agent() -> str:
     """`claude-cli/<installed version>`, re-read hourly so a CLI update takes effect."""
     global _claude_code_version_cache
-    now = time.monotonic()
     with _claude_code_version_lock:
-        version = _read_cached_claude_code_version(now)
+        version = _read_cached_claude_code_version(time.monotonic())
     if version is None:
-        # The probe can take the full subprocess timeout. It stays outside
-        # the lock so one wedged `claude --version` cannot stall every other
-        # header build (R-756 / REL-345).
-        probed = _installed_claude_code_version()
-        now = time.monotonic()
-        with _claude_code_version_lock:
-            # A concurrent probe may have won. A readable version beats a miss.
-            version = _read_cached_claude_code_version(now)
-            if not version:
-                version = probed
-                _claude_code_version_cache = (now, version)
+        # One probe at a time, outside the cache lock (PERF-099). A miss is
+        # remembered for its shorter window, so a wedged `claude --version`
+        # is not re-run on every header build (R-756 / REL-345).
+        with _claude_code_probe_lock:
+            with _claude_code_version_lock:
+                version = _read_cached_claude_code_version(time.monotonic())
+            if version is None:
+                version = _installed_claude_code_version()
+                with _claude_code_version_lock:
+                    _claude_code_version_cache = (time.monotonic(), version)
     if not version:
         # The ladder continues on RuntimeError and records str(exc) as the
         # rung code. ValueError leaves this function and aborts every later
