@@ -560,10 +560,9 @@ line here whenever you ship a security fix.**
   both halves: an off-menu answer maps to nothing, and a valid one still maps.
   (`scripts/tests/test_gemini_decisions.py`)
 
-- **A hand-rolled stdlib HTTPS client verifies the peer certificate.** Four
-  modules now build their own TLS client instead of sharing one, each
-  re-deriving its context, and the count grows about one a quarter. The two
-  pinned-certificate mTLS paths switch hostname checking off on purpose and
+- **A hand-rolled stdlib HTTPS client verifies the peer certificate.**
+  Hand-rolled clients under `scripts/` and `cloud/` build their own TLS context.
+  The two pinned-certificate mTLS paths switch hostname checking off on purpose and
   bind the peer by CA; every other site keeps `ssl.create_default_context()`
   or passes no context at all, so `check_hostname` and `CERT_REQUIRED` hold.
   A repository-wide test pins the allowlist, so a copy-pasted
