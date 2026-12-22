@@ -10,7 +10,7 @@ from test_model_clients_install import module,SHA
 
 def payload(unsafe=None):
     raw=io.BytesIO()
-    files={**{f'bin/{name}':b'\xcf\xfa\xed\xfe\x0c\x00\x00\x01pinned MachO' for name in ('claude','codex','grok','rg')},
+    files={**{f'bin/{name}':b'\xcf\xfa\xed\xfe\x0c\x00\x00\x01pinned MachO' for name in ('claude','codex','grok','rg','codex-code-mode-host')},
            **{f'model_gateway/{name}':b'pass\n' for name in ('__init__.py','client.py','cli.py','cli_bridge.py')},
            'package.json':b'{"dependencies":{"@anthropic-ai/claude-code":"2.1.311","@openai/codex":"0.160.1","@xai-official/grok":"1.0.70"}}'}
     if unsafe:files[unsafe]=b'forbidden'

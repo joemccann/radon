@@ -215,7 +215,7 @@ Before prestage allocation, after exact image pulls and just before teardown,
 `sudo /usr/local/sbin/radon-app-runtime check-model-space` checks fixed destination
 filesystems using UID1000-available bytes (`f_bavail`) and available inodes.
 Root-reserved blocks do not count. The shared 4KiB-volume budget is
-5144893312 bytes/3209 inodes, including archive/tree peaks from the pinned
+5352789888 bytes/3209 inodes, including archive/tree peaks from the pinned
 per-release CLI bounds (enforced at export and CI-checked against the exact
 image), pinned model-cache assets not already present at their digest (+545128448
 bytes when absent) and an explicit 1GiB/1024-inode runtime/recovery margin.
