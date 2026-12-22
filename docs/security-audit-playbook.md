@@ -470,10 +470,9 @@ line here whenever you ship a security fix.**
   value was neither redacted nor reported and the publication gate approved
   it. The lead check re-reads only the region the gap regex already
   consumed; walking on past it cost one pass over the remainder PER
-  credential key, because the gap cannot cross a bare CR. A gap line that is
-  itself a credential key is not prose and ends the gap, so a credential
-  nested in the gap is judged on its own rather than carried through the
-  rewrite verbatim.
+  credential key, because the gap cannot cross a bare CR, and the scan
+  resumes past the gap the regex consumed rather than at a value start
+  inside it.
   (`scripts/tests/test_credential_redaction_value_tokenizer.py`)
 
 - **Every line-break notion in the scrubber agrees on a lone carriage

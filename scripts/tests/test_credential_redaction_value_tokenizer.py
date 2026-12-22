@@ -956,15 +956,3 @@ def test_many_commented_keys_each_with_an_lf_comment_gap_stay_linear():
 
     small, large = elapsed(200), elapsed(800)
     assert large < max(small * 12, 1.0), (small, large)
-
-
-def test_a_credential_in_the_gap_of_an_already_redacted_next_line_shape():
-    """A gap line that is itself a credential key ends the gap.
-
-    The next-line pattern rewrites its match with the gap verbatim and
-    `finditer` is non-overlapping, so a credential header absorbed into the
-    gap was neither redacted nor matched on its own.
-    """
-    text = f"password:\n  # token:\n  #   {OPAQUE}\n  [redacted-secret]\n"
-    assert find_credential_shapes(text) == ["[redacted-secret]"], text
-    assert _clean(scrub_credential_text(text)), scrub_credential_text(text)

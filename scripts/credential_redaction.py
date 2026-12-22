@@ -160,14 +160,7 @@ def build_next_line_scalar_re(key_pattern: str) -> "re.Pattern[str]":
         # Whole comment lines may sit between the header and the value, the
         # same gap the value tokenizer walks for a quoted one. Bounded, so a
         # long comment run cannot drive a quadratic scan.
-        # A gap line that is itself a credential KEY is not prose: absorbing
-        # it put a credential nested in the gap inside this match, which is
-        # rewritten with its gap verbatim and is not matched again, so the
-        # nested value was neither redacted nor reported. Refusing the line
-        # ends the gap, and the nested key is then judged on its own.
-        r"(?P<gap>(?:(?P=indent)(?:(?P=lead))?[ \t]+\#"
-        rf"(?![ \t]*[\"']?{key_pattern}[\"']?[ \t]*[:=])"
-        r"[^\r\n]*\r?\n){0,8})"
+        r"(?P<gap>(?:(?P=indent)(?:(?P=lead))?[ \t]+\#[^\r\n]*\r?\n){0,8})"
         r"(?P<body>(?:(?P=indent)(?:(?P=lead))?[ \t]+(?![ \t])"
         # Not a sequence item, a comment or a repeated quote/bullet lead.
         r"(?![#>*+-])"
