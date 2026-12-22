@@ -29,7 +29,7 @@ def test_installs_only_verified_consumer_payload_and_checks_apple_signatures(tmp
     root=tmp_path/'clients'
     path=module.install_bundle(archive,proof,root,owner_uid=os.getuid(),verify_signature=lambda p:checked.append(p.name))
     assert (root/'current').resolve()==path
-    assert set(checked)=={'claude','codex','grok','rg'}
+    assert set(checked)=={'claude','codex','grok','rg','codex-code-mode-host'}
     assert (path/'lib/model_gateway/client.py').is_file()
     assert not (path/'lib/model_gateway/engine.py').exists()
     assert not (path/'bin/grok').stat().st_mode & 0o222

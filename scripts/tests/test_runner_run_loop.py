@@ -1766,6 +1766,44 @@ def test_a_commit_without_a_pr_marks_the_fix_up_changed_and_delivery_failed(rig)
     assert "exit=1" in deliver and "state=failed" in deliver and "reason=no-pr" in deliver  # pragma: allowlist secret
 
 
+def test_a_failed_rungs_leftover_edits_never_score_the_next_rungs_clean_exit(rig):  # pragma: allowlist secret
+    # 2026-12-22 ci-performance: grok edited two tracked files, died with exit 1,
+    # then codex exited 0 without touching the tree. The runner scored grok's
+    # leftovers as codex's remediation and posted deliver failed reason=no-pr.
+    rig.configure(AGENTS="grok codex", DEADMAN_LABEL="testing-nightly", DEADMAN_TITLE="Nightly testing runner")
+    proc = rig.run(
+        STUB_PR_URL="",
+        STUB_GROK=(
+            "echo edited >> .claude/runner-prompts/doc.md\n"
+            "echo scratch > leftover.txt\n"
+            "git -c user.email=t@t -c user.name=t commit --allow-empty -qm partial\n"
+            "exit 1\n"
+        ),
+        STUB_CODEX="git status --porcelain > \"$CALLS/codex.status\"; git log --format=%s -1 > \"$CALLS/codex.head\"; exit 0",
+    )
+    assert proc.returncode == 0, rig.log()
+    assert rig.called() == ["grok", "codex"]
+    assert (rig.calls / "codex.status").read_text() == ""
+    assert (rig.calls / "codex.head").read_text().strip() == "init"
+    assert "reset the clone after grok exited 1" in rig.log()
+    assert "state=ran-no-change" in _one_phase(rig, "remediate")
+    deliver = _one_phase(rig, "deliver")  # pragma: allowlist secret
+    assert "state=skipped" in deliver and "reason=nothing-to-publish" in deliver  # pragma: allowlist secret
+
+
+def test_a_clone_already_dirty_before_the_agent_is_never_reset(rig):
+    rig.hook("pre.sh", "echo seeded > seeded.txt\n")
+    rig.configure(AGENTS="grok codex", PRE_RUN="hooks/pre.sh")
+    proc = rig.run(
+        STUB_GROK="echo edited >> .claude/runner-prompts/doc.md\nexit 1\n",
+        STUB_CODEX="git status --porcelain > \"$CALLS/codex.status\"; exit 0",
+    )
+    assert proc.returncode == 0, rig.log()
+    status = (rig.calls / "codex.status").read_text()
+    assert "seeded.txt" in status and "doc.md" in status
+    assert "not resetting the clone" in rig.log()
+
+
 def test_a_timeout_posts_failed_and_skips_the_phases_it_did_not_reach(rig):
     rig.configure(AGENTS="grok", DEADMAN_LABEL="testing-nightly", DEADMAN_TITLE="Nightly testing runner")
     proc = rig.run(STUB_GROK="exit 124", STUB_PR_URL="")
