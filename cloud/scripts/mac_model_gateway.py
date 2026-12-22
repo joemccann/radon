@@ -30,7 +30,7 @@ GROUP='_radonmodel'
 USER='radon-model-tunnel'
 MAX_BYTES=2*1024*1024*1024
 HELPERS=('__init__.py','client.py','cli.py','cli_bridge.py')
-COMMANDS=('claude','codex','grok','rg')
+COMMANDS=('claude','codex','grok','rg','codex-code-mode-host')
 FILES={'package.json',*('bin/'+name for name in COMMANDS),*('model_gateway/'+name for name in HELPERS)}
 LABEL='com.radon.model-gateway'
 

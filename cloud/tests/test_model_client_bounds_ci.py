@@ -28,7 +28,7 @@ def checker():
 def fake_engine(tmp_path: Path, *, linux_files: int = 3, linux_size: int = 10) -> str:
     """Emit tar archives shaped like the gateway image's two exports."""
     darwin = io.BytesIO()
-    files = {**{f"bin/{name}": b"macho" for name in ("claude", "codex", "grok", "rg")},
+    files = {**{f"bin/{name}": b"macho" for name in ("claude", "codex", "grok", "rg", "codex-code-mode-host")},
              **{f"model_gateway/{name}": b"pass\n" for name in ("__init__.py", "client.py", "cli.py", "cli_bridge.py")},
              "package.json": json.dumps({"dependencies": {"@anthropic-ai/claude-code": "2.1.311", "@openai/codex": "0.160.1", "@xai-official/grok": "1.0.70"}}).encode()}
     with tarfile.open(fileobj=darwin, mode="w") as archive:

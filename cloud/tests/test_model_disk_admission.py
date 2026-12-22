@@ -73,7 +73,7 @@ def test_production_shaped_volume_admits_with_cache_present_and_old_bound_did_no
     api = setup_volumes(monkeypatch, available=6_721_466_368)
     monkeypatch.setattr(api, '_model_file_present', lambda *args: True)
     row = api.check_model_space()['filesystems'][0]
-    assert row['required_bytes'] == 5_144_893_312
+    assert row['required_bytes'] == 5_352_789_888
     assert row['required_bytes'] < 6_721_466_368 < 8_881_176_576
 
 
@@ -116,9 +116,10 @@ def test_admission_budget_is_derived_from_the_enforced_bounds(monkeypatch):
 
 def test_pinned_bounds_keep_headroom_over_observed_production_release():
     api = module()
-    # Observed on radon-app for 38154af: Linux payload/members/stream and the
-    # Darwin bundle.tar. Bounds stay within ~20-30% so admission is not generic.
-    linux_payload, linux_members, linux_stream_bytes, darwin = 1_621_817_729, 148, 1_621_964_800, 700_866_560
+    # Observed on radon-app for 38154af: Linux payload/members/stream. Darwin:
+    # the 5c33909 bundle.tar (838_236_160) plus Codex 0.179's 59_678_976-byte
+    # codex-code-mode-host and its tar header. Bounds stay within ~20-30%.
+    linux_payload, linux_members, linux_stream_bytes, darwin = 1_621_817_729, 148, 1_621_964_800, 897_915_648
     for observed, bound in ((linux_payload, api.LINUX_MAX_PAYLOAD_BYTES), (linux_stream_bytes, api.LINUX_MAX_STREAM_BYTES), (darwin, api.DARWIN_MAX_EXPORT_BYTES)):
         assert 1.20 * observed <= bound <= 1.30 * observed
     assert linux_members * 4 <= api.LINUX_MAX_MEMBERS <= 2048

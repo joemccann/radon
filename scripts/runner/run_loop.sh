@@ -725,6 +725,7 @@ run_agents_in_order() {
     FAILURES="$FAILURES $agent=$AGENT_RC"
     log "$agent exited $AGENT_RC"
     [[ "$AGENT_RC" == "$TIMED_OUT" ]] && return 1
+    [[ "$agent" == "${AGENTS##* }" ]] || reset_after_failed_rung "$agent"
   done
   if [[ "$retried" == 1 && "$AGENT_RC" != "$TIMED_OUT" ]] && phase_progress_checkpointed; then
     log "checkpointed progress after a claude CLI failure; scoring INCOMPLETE"
@@ -798,6 +799,24 @@ snapshot_tree() {
 tree_changed() {
   [[ -e "$WORK/.git" ]] || return 1
   [[ "$(tree_fingerprint)" != "${PHASE_TREE:-}" ]]
+}
+
+# A failed rung's edits belong to no one: the next rung starts the task over,
+# and leaving them would score that rung's clean exit as a tree change it never
+# made (2026-12-22: grok's uncommitted edits + codex exit 0 = deliver no-pr).
+# Only a clone that was clean at the snapshot is reset, so nothing the pre-run
+# hook or the runner left in the tree is lost. Ignored files (KEEP_PATHS,
+# node_modules, vendor wheels) survive: clean runs without -x.
+reset_after_failed_rung() {
+  local agent="$1" head="${PHASE_TREE%% *}" count="${PHASE_TREE##* }"
+  [[ -e "$WORK/.git" && -n "$head" ]] || return 0
+  tree_changed || return 0
+  if [[ "$count" != 0 ]]; then
+    log "not resetting the clone after $agent exited $AGENT_RC: it had $count dirty path(s) before the agent"
+    return 0
+  fi
+  log "reset the clone after $agent exited $AGENT_RC: $(git -C "$WORK" status --porcelain 2>/dev/null | wc -l | tr -d ' ') dirty path(s), HEAD $(git -C "$WORK" rev-parse --short HEAD 2>/dev/null)"
+  git -C "$WORK" reset -q --hard "$head" && git -C "$WORK" clean -q -fd
 }
 
 record_phase() {
