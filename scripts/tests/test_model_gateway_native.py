@@ -105,6 +105,11 @@ def test_claude_native_headers_include_verified_pinned_advanced_feature_betas(mo
     beta=set(seen[0]["anthropic-beta"].split(","))
     assert {"context-management-2025-06-27","mid-conversation-tool-changes-2026-07-01","thinking-token-count-2026-05-13","advanced-tool-use-2025-11-20","effort-2025-11-24"} <= beta
     assert seen[0]["x-app"]=="cli"
+    # The ladder header follows the installed CLI. Native Messages replace it
+    # with the pinned client string after that build (native.py).
+    installed = engine._claude_code_user_agent()
+    assert seen[0]["user-agent"] != installed
+    assert seen[0]["user-agent"].endswith(" (external, sdk-cli)")
 
 
 def test_claude_per_turn_output_config_on_system_message_carries_its_beta(monkeypatch):
