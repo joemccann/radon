@@ -1599,3 +1599,9 @@ Per-finding pre-commit focused gates passed 133 (T-538), 361 (T-540), 8 (T-541) 
 |---|---|---|
 | T-642 | DONE | Commented-out `restore_lock_libc` left the source grep green (`/tmp/t642-grep-green.log`). Executing test failed `KeyError: 'libc'` (`/tmp/t642-red.log`). Restored the call. Green 1 passed (`/tmp/t642-green.log`); focused 20 passed. Product source unchanged. Closing rounds: pytest 20,798 passed / 12 skipped each round. Vitest 11,824 passed / 21 skipped each round. Cloud 58 failed / 4,374 passed / 23 skipped each round, 0 added / 0 removed against `e6c548a62`. |
 | T-643 | DONE | Hardcoded pin dictionary left the substring check green (`/tmp/t643-grep-green.log`). Executing reader failed `2.1.311 != 9.1.1` (`/tmp/t643-red.log`). Restored the Dockerfile. Green 1 passed (`/tmp/t643-green.log`); focused 8 passed. Product source unchanged. Closing rounds: same as T-642. |
+
+## 2026-12-22
+
+| ID | Status | Evidence |
+|---|---|---|
+| T-644 | DONE | Dropped `skip_cache=` left the budget case green and the entry test failed `assert 'MISSING' != 'MISSING'` (`/tmp/t644-red.log`). Empty disable tuple failed on `"0"` (`/tmp/t644-off-red.log`). `open` raising failed `FileExistsError` (`/tmp/t644-fallopen-red.log`). Restored product source. Green 4 passed (`/tmp/t644-green.log`); focused 4 passed ×3. Product source unchanged. Closing rounds: pytest r1 credentials clock flake then serial 2 passed; r2/r3 20,826 passed / 12 skipped. Vitest 11,831 passed / 21 skipped each round. Cloud r1/r3 58 failed / 4,377 passed / 23 skipped; r2 hung-upstream load flake then serial 1 passed. 0 added / 0 removed against `5c33909f2`. |
