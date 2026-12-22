@@ -86,7 +86,7 @@ def test_a_cli_update_takes_effect_after_the_cache_window(real_probe, monkeypatc
 def test_missing_or_unreadable_cli_fails_closed(real_probe, monkeypatch, which, stdout, code):
     monkeypatch.setattr(engine.shutil, "which", lambda name: which)
     monkeypatch.setattr(engine.subprocess, "run", _fake_run(stdout, returncode=code))
-    with pytest.raises(ValueError, match="claude_cli_unavailable"):
+    with pytest.raises(RuntimeError, match="claude_cli_unavailable"):
         engine._claude_code_user_agent()
 
 
@@ -104,6 +104,41 @@ def test_anthropic_request_sends_the_installed_version(monkeypatch):
     )
     assert result.provider == "anthropic"
     assert captured[0]["user-agent"] == "claude-cli/2.1.311"
+
+
+def test_unreadable_cli_skips_the_anthropic_rung(real_probe, monkeypatch, tmp_path):
+    """A missing Claude CLI must not abort the ladder (R-755 / REL-344).
+
+    The documented contract is a rung skip named ``claude_cli_unavailable``.
+    The next live provider still runs, and Anthropic is not called.
+    """
+    home = tmp_path / "home"
+    (home / ".grok").mkdir(parents=True)
+    (home / ".grok" / "auth.json").write_text(json.dumps({"access_token": "grok-grant"}))
+    monkeypatch.setattr(engine.shutil, "which", lambda name: None)
+    calls: list[str] = []
+
+    def post(url, *, headers=None, json=None, timeout=None, stream=False):
+        calls.append(url)
+        return _Resp({"choices": [{"message": {"content": '{"ok": true}'}}]})
+
+    result = complete_multimodal_json(
+        "evaluate",
+        env={
+            "CLAUDE_CODE_OAUTH_TOKEN": "oauth-sub",
+            "ANTHROPIC_MODEL": "claude-test",
+            "HOME": str(home),
+            "XAI_MODEL": "grok-test",
+        },
+        post=post,
+        stream_anthropic=False,
+        providers=["anthropic", "grok"],
+    )
+    assert result.provider == "grok"
+    assert result.data == {"ok": True}
+    assert "anthropic:claude_cli_unavailable" in result.attempted
+    assert calls and "api.x.ai" in calls[0]
+    assert all("api.anthropic.com" not in url for url in calls)
 
 
 def test_incomplete_logs_stop_reason_and_token_counts(caplog):

@@ -245,7 +245,10 @@ def _claude_code_user_agent() -> str:
             version = _installed_claude_code_version()
             _claude_code_version_cache = (now, version) if version else None
     if not version:
-        raise ValueError("claude_cli_unavailable")
+        # The ladder continues on RuntimeError and records str(exc) as the
+        # rung code. ValueError leaves this function and aborts every later
+        # provider (R-755 / REL-344).
+        raise RuntimeError("claude_cli_unavailable")
     return f"claude-cli/{version}"
 # ChatGPT subscription endpoint the codex CLI uses. api.openai.com meters the
 # prepaid wallet and rejects the grant ("no credits remaining", live 2026-09-18).
