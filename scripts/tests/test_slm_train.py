@@ -161,7 +161,9 @@ class TestQwen35Candidate:
         assert fields["output_dir"] != "models/slm-tagger/v1/adapter"
         reqs = _req_pins(REQS.read_text(encoding="utf-8"))
         assert reqs["llamafactory"] == "0.9.5"
-        assert reqs["transformers"] == "5.17.0"
+        assert reqs["transformers"] == "5.27.1"
+        assert reqs["huggingface-hub"] == "2.8.0"
+        assert reqs["kernels"] == "0.19.3"
         assert reqs["torch"] == "2.14.1"
         assert reqs["peft"] == "0.18.1"
         assert reqs["bitsandbytes"] == "0.50.2"
