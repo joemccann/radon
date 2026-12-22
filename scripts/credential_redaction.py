@@ -741,6 +741,12 @@ class _LineStarts:
     """Start of the line holding each position, for positions in order.
 
     Searches back only to the previous position, so the total is linear.
+
+    A LONE carriage return is a line break here too, because it is one to
+    `_end_of_line` and to the value walk. Counting only `\n` put every
+    position of a CR-only document on line one, so each bracket-depth slice
+    ran from byte zero and the whole scan went quadratic: a pasted CR-only
+    document stalled the publication gate and every other scrub call site.
     """
 
     def __init__(self, text: str) -> None:
@@ -749,7 +755,8 @@ class _LineStarts:
         self._start = 0
 
     def __call__(self, pos: int) -> int:
-        newline = self._text.rfind("\n", self._seen, pos)
+        text = self._text
+        newline = max(text.rfind("\n", self._seen, pos), text.rfind("\r", self._seen, pos))
         if newline != -1:
             self._start = newline + 1
         self._seen = max(self._seen, pos)
@@ -768,14 +775,19 @@ def _iter_assignments(text: str):
         head = _ASSIGNMENT_HEAD.search(text, cursor)
         if head is None:
             return
-        head_end = _head_gap_end(text, head.end(), line_start(head.start()))
+        head_end, gap_end = _head_gap_end(text, head.end(), line_start(head.start()))
         body_start, body_end, delimiter = _scan_value(text, head_end)
         yield head.start(), head_end, body_start, body_end, delimiter
-        cursor = max(body_end + len(delimiter), head_end + 1)
+        cursor = max(body_end + len(delimiter), head_end + 1, gap_end)
 
 
-def _head_gap_end(text: str, separator_end: int, line_start: int) -> int:
-    """Where the value starts after the key's separator at ``separator_end``.
+def _head_gap_end(text: str, separator_end: int, line_start: int) -> "tuple[int, int]":
+    """Value start after the key's separator at ``separator_end``, and the end
+    of the gap the comment-run pattern consumed.
+
+    The caller resumes past the LATER of the value and that gap end. Resuming
+    at a value start inside the gap re-paid the whole comment-run match for
+    every later credential key, which is quadratic in the input.
 
     Whole comment lines may sit between the key and its value
     (DS-2026-10-25-11). DS-2026-11-20-03: a commented excerpt repeats its
@@ -804,9 +816,41 @@ def _head_gap_end(text: str, separator_end: int, line_start: int) -> int:
                 first += _span_of(text, first, " \t")
                 continue
             if text.startswith(lead.group(0), first) and padding > len(lead.group(0)) - len(mark):
-                return first
+                return first, first
             break
-    return _HEAD_GAP_RE.match(text, separator_end).end()
+    gap_end = _HEAD_GAP_RE.match(text, separator_end).end()
+    if lead is not None and lead.group("mark").startswith("#"):
+        # A comment line that carries the mark without repeating the lead
+        # deeper is a comment in the gap, not the value, and the value may
+        # repeat the lead on a LATER line. The walk above stops at the first
+        # such line, and the plain comment gap then read the value line as
+        # one more comment: the value was neither redacted nor reported, so
+        # the publication gate approved it. Re-read only the region the gap
+        # already consumed, so the cost stays what the regex paid; walking
+        # on past it cost one pass over the REMAINDER per credential key,
+        # because the gap cannot cross a bare CR and the cursor then
+        # advanced a single line.
+        value = _lead_value_in_gap(text, separator_end, gap_end, lead.group(0), mark)
+        if value is not None:
+            return value, gap_end
+    return gap_end, gap_end
+
+
+def _lead_value_in_gap(text: str, start: int, end: int, lead: str, mark: str) -> "int | None":
+    """Start of the first line in ``text[start:end]`` that repeats ``lead``
+    indented deeper than the mark: the value of a commented excerpt."""
+    cursor = start
+    while cursor < end:
+        cursor += 2 if text.startswith("\r\n", cursor) else 1
+        cursor += _span_of(text, cursor, " \t")
+        if cursor >= end:
+            return None
+        if text.startswith(lead, cursor):
+            padding = _span_of(text, cursor + len(mark), " \t")
+            if padding > len(lead) - len(mark):
+                return cursor
+        cursor = _end_of_line(text, cursor)
+    return None
 
 
 # The idempotency opt-out tests the value in FULL. `startswith` let a value
