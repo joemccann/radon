@@ -160,7 +160,14 @@ def build_next_line_scalar_re(key_pattern: str) -> "re.Pattern[str]":
         # Whole comment lines may sit between the header and the value, the
         # same gap the value tokenizer walks for a quoted one. Bounded, so a
         # long comment run cannot drive a quadratic scan.
-        r"(?P<gap>(?:(?P=indent)(?:(?P=lead))?[ \t]+\#[^\r\n]*\r?\n){0,8})"
+        # A gap line that is itself a credential KEY is not prose: absorbing
+        # it put a credential nested in the gap inside this match, which is
+        # rewritten with its gap verbatim and is not matched again, so the
+        # nested value was neither redacted nor reported. Refusing the line
+        # ends the gap, and the nested key is then judged on its own.
+        r"(?P<gap>(?:(?P=indent)(?:(?P=lead))?[ \t]+\#"
+        rf"(?![ \t]*[\"']?{key_pattern}[\"']?[ \t]*[:=])"
+        r"[^\r\n]*\r?\n){0,8})"
         r"(?P<body>(?:(?P=indent)(?:(?P=lead))?[ \t]+(?![ \t])"
         # Not a sequence item, a comment or a repeated quote/bullet lead.
         r"(?![#>*+-])"
@@ -812,21 +819,40 @@ def _head_gap_end(text: str, separator_end: int, line_start: int) -> int:
                 continue
             if text.startswith(lead.group(0), first) and padding > len(lead.group(0)) - len(mark):
                 return first
-            # A comment line that carries the mark without repeating the lead
-            # deeper is a comment in the gap, not the value, and the value may
-            # repeat the lead on a LATER line. Giving up here fell through to
-            # the plain comment gap, which read that value line as one more
-            # comment: the value was neither redacted nor reported, so the
-            # publication gate approved it. Skip the line and keep walking.
-            # Each line is read once and the scan resumes past what the walk
-            # consumed, in both the value and the no-value outcome, so this
-            # stays linear.
-            first = _end_of_line(text, first)
-            if first >= len(text):
-                break
-            first += 2 if text.startswith("\r\n", first) else 1
-            first += _span_of(text, first, " \t")
-    return _HEAD_GAP_RE.match(text, separator_end).end()
+            break
+    gap_end = _HEAD_GAP_RE.match(text, separator_end).end()
+    if lead is not None and lead.group("mark").startswith("#"):
+        # A comment line that carries the mark without repeating the lead
+        # deeper is a comment in the gap, not the value, and the value may
+        # repeat the lead on a LATER line. The walk above stops at the first
+        # such line, and the plain comment gap then read the value line as
+        # one more comment: the value was neither redacted nor reported, so
+        # the publication gate approved it. Re-read only the region the gap
+        # already consumed, so the cost stays what the regex paid; walking
+        # on past it cost one pass over the REMAINDER per credential key,
+        # because the gap cannot cross a bare CR and the cursor then
+        # advanced a single line.
+        value = _lead_value_in_gap(text, separator_end, gap_end, lead.group(0), mark)
+        if value is not None:
+            return value
+    return gap_end
+
+
+def _lead_value_in_gap(text: str, start: int, end: int, lead: str, mark: str) -> "int | None":
+    """Start of the first line in ``text[start:end]`` that repeats ``lead``
+    indented deeper than the mark: the value of a commented excerpt."""
+    cursor = start
+    while cursor < end:
+        cursor += 2 if text.startswith("\r\n", cursor) else 1
+        cursor += _span_of(text, cursor, " \t")
+        if cursor >= end:
+            return None
+        if text.startswith(lead, cursor):
+            padding = _span_of(text, cursor + len(mark), " \t")
+            if padding > len(lead) - len(mark):
+                return cursor
+        cursor = _end_of_line(text, cursor)
+    return None
 
 
 # The idempotency opt-out tests the value in FULL. `startswith` let a value
@@ -1140,6 +1166,16 @@ def find_secret_assignments(text: str) -> list[str]:
     return []
 
 
+def _already_redacted(span: str) -> bool:
+    """Scrubbing the WHOLE matched span changes nothing.
+
+    The next-line pattern also consumes comment-gap lines and `finditer` is
+    non-overlapping, so excusing on the value body alone hid a credential
+    parked in that gap from the publication gate.
+    """
+    return scrub_credential_text(span) == span
+
+
 def _is_redaction_label(body: str) -> bool:
     """``body`` is nothing but this module's own redaction label.
 
@@ -1158,7 +1194,7 @@ def _is_redaction_label(body: str) -> bool:
 def _next_line_value_present(text: str) -> bool:
     """A next-line credential value that is not already redacted."""
     return any(
-        not _is_redaction_label(match.group("body"))
+        not (_is_redaction_label(match.group("body")) and _already_redacted(match.group(0)))
         for match in _SECRET_NEXT_LINE_SCALAR_RE.finditer(text)
     )
 
@@ -1170,7 +1206,7 @@ def _triple_quoted_value_present(text: str) -> bool:
         body = match.group(0)[len(match.group(1)) + len(delimiter) :]
         if body.endswith(delimiter):
             body = body[: -len(delimiter)]
-        if not _is_redaction_label(body):
+        if not (_is_redaction_label(body) and _already_redacted(match.group(0))):
             return True
     return False
 

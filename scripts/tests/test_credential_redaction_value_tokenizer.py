@@ -921,3 +921,33 @@ def test_tokenizer_stays_linear_on_carriage_return_only_text():
 
     small, large = elapsed(400), elapsed(3200)
     assert large < max(small * 40, 2.0), (small, large)
+
+
+def test_the_commented_gap_walk_stays_linear_when_lines_end_in_a_bare_cr():
+    """The gap the regex consumed is the only thing the lead check may read:
+    walking on past it cost one pass over the remainder PER credential key,
+    because the fallback gap cannot cross a bare CR and the cursor advanced
+    one line (availability)."""
+    import time
+
+    def elapsed(n):
+        payload = "# token:\n# x\r" * n
+        start = time.perf_counter()
+        scrub_credential_text(payload)
+        find_secret_assignments(payload)
+        return time.perf_counter() - start
+
+    small, large = elapsed(400), elapsed(1600)
+    assert large < max(small * 12, 1.0), (small, large)
+
+
+def test_a_credential_in_the_gap_of_an_already_redacted_next_line_shape():
+    """The redaction-label excuse is judged on the WHOLE matched span.
+
+    The next-line pattern also consumes comment-gap lines, and `finditer` is
+    non-overlapping, so excusing on the value body alone hid a credential
+    parked in that gap from the publication gate.
+    """
+    text = f"password:\n  # token:\n  #   {OPAQUE}\n  [redacted-secret]\n"
+    assert find_credential_shapes(text) == ["[redacted-secret]"], text
+    assert _clean(scrub_credential_text(text)), scrub_credential_text(text)

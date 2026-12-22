@@ -464,11 +464,16 @@ line here whenever you ship a security fix.**
   and the next non-bare line repeats it indented deeper, the line is the
   value, not a YAML comment. The gap is matched apart from the key so that
   walk reads each skipped line once. A gap line that carries the lead MARK
-  without repeating the lead deeper is a comment in the gap, not the value,
-  and the walk skips it and keeps going: giving up on it fell through to the
-  plain comment gap, which consumed the value line as one more comment, so
-  the value was neither redacted nor reported and the publication gate
-  approved it.
+  without repeating the lead deeper is a comment in the gap, not the value:
+  the value may repeat the lead on a LATER line, and falling through to the
+  plain comment gap consumed that value line as one more comment, so the
+  value was neither redacted nor reported and the publication gate approved
+  it. The lead check re-reads only the region the gap regex already
+  consumed; walking on past it cost one pass over the remainder PER
+  credential key, because the gap cannot cross a bare CR. A gap line that is
+  itself a credential key is not prose and ends the gap, so a credential
+  nested in the gap is judged on its own rather than carried through the
+  rewrite verbatim.
   (`scripts/tests/test_credential_redaction_value_tokenizer.py`)
 
 - **The scrubber's own output reads clean to the publication gate.** A report
