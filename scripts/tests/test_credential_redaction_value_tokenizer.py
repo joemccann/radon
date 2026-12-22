@@ -903,3 +903,21 @@ def test_the_gap_walk_of_a_commented_excerpt_is_bounded():
     elapsed = time.perf_counter() - start
     assert _clean(scrubbed), scrubbed[:200]
     assert elapsed < 10, elapsed
+
+
+def test_tokenizer_stays_linear_on_carriage_return_only_text():
+    """A lone CR is a line break to the value walk but was not one to the
+    line-start index, so every bracket-depth slice ran from byte zero and one
+    pasted CR-only document made the publication gate and every scrub call
+    site quadratic (availability)."""
+    import time
+
+    def elapsed(n):
+        payload = "# password:\r" * n
+        start = time.perf_counter()
+        scrub_credential_text(payload)
+        find_secret_assignments(payload)
+        return time.perf_counter() - start
+
+    small, large = elapsed(400), elapsed(3200)
+    assert large < max(small * 40, 2.0), (small, large)

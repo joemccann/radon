@@ -483,6 +483,15 @@ line here whenever you ship a security fix.**
   stay findings.
   (`scripts/tests/test_credential_redaction.py`)
 
+- **Every line-break notion in the scrubber agrees on a lone carriage
+  return.** `_end_of_line` and the value walk treat a bare `\r` as a break,
+  so the line-start index must too. Counting only `\n` put every position of
+  a CR-only document on line one, so each bracket-depth slice ran from byte
+  zero and the whole scan went quadratic: one pasted CR-only document stalled
+  the publication gate and every other `scrub_credential_text` call site. A
+  CR-only linearity battery pins it.
+  (`scripts/tests/test_credential_redaction_value_tokenizer.py`)
+
 - **A redaction regex over attacker-shaped text starts each token once.** The
   journal redaction in `scripts/api/journal_entries.py` runs over every log
   line an anonymous request can plant. A keyed pattern whose prefix class is

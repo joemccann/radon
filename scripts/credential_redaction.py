@@ -741,6 +741,12 @@ class _LineStarts:
     """Start of the line holding each position, for positions in order.
 
     Searches back only to the previous position, so the total is linear.
+
+    A LONE carriage return is a line break here too, because it is one to
+    `_end_of_line` and to the value walk. Counting only `\n` put every
+    position of a CR-only document on line one, so each bracket-depth slice
+    ran from byte zero and the whole scan went quadratic: a pasted CR-only
+    document stalled the publication gate and every other scrub call site.
     """
 
     def __init__(self, text: str) -> None:
@@ -749,7 +755,8 @@ class _LineStarts:
         self._start = 0
 
     def __call__(self, pos: int) -> int:
-        newline = self._text.rfind("\n", self._seen, pos)
+        text = self._text
+        newline = max(text.rfind("\n", self._seen, pos), text.rfind("\r", self._seen, pos))
         if newline != -1:
             self._start = newline + 1
         self._seen = max(self._seen, pos)
