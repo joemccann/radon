@@ -1120,6 +1120,41 @@ def find_secret_assignments(text: str) -> list[str]:
     return []
 
 
+def _is_redaction_label(body: str) -> bool:
+    """``body`` is nothing but this module's own redaction label.
+
+    The block and single-line rules collapse a value into a shape their own
+    rule no longer matches, so detection reads their output as clean. The
+    next-line and triple-delimited rules keep the structure they matched, so
+    detection reported the label the scrubber had just written and the
+    publication gate refused the sanitized text it exists to approve.
+    Excusing the label is sound only because scrubbing such a body is a
+    no-op, so nothing is hidden that is not also reported. The excuse is
+    EXACT: `[redacted-secret]tail` is a value with a label-shaped prefix.
+    """
+    return body.strip() == _BLOCK_SCALAR_LABEL
+
+
+def _next_line_value_present(text: str) -> bool:
+    """A next-line credential value that is not already redacted."""
+    return any(
+        not _is_redaction_label(match.group("body"))
+        for match in _SECRET_NEXT_LINE_SCALAR_RE.finditer(text)
+    )
+
+
+def _triple_quoted_value_present(text: str) -> bool:
+    """A triple-delimited credential value that is not already redacted."""
+    for match in _TRIPLE_QUOTED_ASSIGNMENT_RE.finditer(text):
+        delimiter = match.group(2)
+        body = match.group(0)[len(match.group(1)) + len(delimiter) :]
+        if body.endswith(delimiter):
+            body = body[: -len(delimiter)]
+        if not _is_redaction_label(body):
+            return True
+    return False
+
+
 def find_credential_shapes(text: str) -> list[str]:
     """Labels of specific credential shapes present in ``text``.
 
@@ -1135,7 +1170,7 @@ def find_credential_shapes(text: str) -> list[str]:
     # Detection covers every shape redaction covers; the publication gate
     # reads this list, so a shape taught only to the scrubber approves what
     # the scrubber would have hidden.
-    if _BLOCK_SCALAR_LABEL not in found and _SECRET_NEXT_LINE_SCALAR_RE.search(text):
+    if _BLOCK_SCALAR_LABEL not in found and _next_line_value_present(text):
         found.append(_BLOCK_SCALAR_LABEL)
     # Detection has to cover every shape redaction covers, or the two drift
     # and the publication gate approves what the scrubber would have hidden.
@@ -1144,7 +1179,7 @@ def find_credential_shapes(text: str) -> list[str]:
     # its value pattern permits a single opening quote only. The rule is
     # keyed on the credential-word alternation, so an ordinary
     # `HELP = """..."""` docstring does not match it.
-    if _TRIPLE_QUOTED_ASSIGNMENT_RE.search(text or ""):
+    if _triple_quoted_value_present(text or ""):
         found.append(_BLOCK_SCALAR_LABEL)
     for pattern, repl in _SPECIFIC_SCRUB_PATTERNS:
         if pattern.search(text or ""):
