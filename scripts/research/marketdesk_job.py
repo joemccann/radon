@@ -703,7 +703,7 @@ def run_cycle(*, env=os.environ, deps: Deps | None = None) -> dict:
             except Exception as exc:  # noqa: BLE001 - best effort; keeps held expiry alive after the watcher retired
                 _log(f"held expiry skipped: {type(exc).__name__}")
             if failure is not None:
-                raise _sanitized(failure) from None
+                _reraise_stored(failure)
             problem = _articles_failed(counts, notes)
             if problem is not None and problem.provider_deadline:
                 cycle.warning = str(problem)  # provider never summarised it: visible, not paging
@@ -723,15 +723,37 @@ def _is_transport_blip(exc: BaseException) -> bool:
 
     service_cycle has already written the error row. Exit 0 lets the next
     timer retry. A statement error has no transport cause and stays fatal.
+    A sanitized wrapper is a blip only when its cause is one.
     """
-    if isinstance(exc, (TimeoutError, ConnectionResetError, ConnectionAbortedError)):
-        return True
     from db.hrana_http import HranaHttpError, is_transport_error
-    if isinstance(exc, HranaHttpError):
-        return is_transport_error(exc)
-    if not isinstance(exc, DbHttpError) or exc.__cause__ is None:
-        return False
-    return is_transport_error(exc.__cause__)
+
+    seen: set[int] = set()
+
+    def walk(current: BaseException | None) -> bool:
+        if current is None or id(current) in seen:
+            return False
+        seen.add(id(current))
+        if isinstance(current, (TimeoutError, ConnectionResetError, ConnectionAbortedError)):
+            return True
+        if isinstance(current, HranaHttpError):
+            return is_transport_error(current)
+        if isinstance(current, DbHttpError):
+            return current.__cause__ is not None and is_transport_error(current.__cause__)
+        return walk(current.__cause__)
+
+    return walk(exc)
+
+
+def _reraise_stored(exc: BaseException) -> None:
+    """Re-raise a failure caught earlier in the cycle.
+
+    ``raise exc from None`` clears ``__cause__``. main() then cannot tell a
+    chained Hrana timeout from a statement error, and the oneshot exits 1.
+    """
+    sanitized = _sanitized(exc)
+    if _is_transport_blip(exc):
+        raise sanitized from exc.__cause__
+    raise sanitized from None
 
 
 def _terminate(signum, frame):  # noqa: ARG001 - signal handler signature
