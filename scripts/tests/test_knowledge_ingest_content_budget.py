@@ -203,3 +203,51 @@ def test_warm_cache_still_sees_a_title_change(tmp_path, monkeypatch):
     )
 
     assert result["skipped_docs"] == N_DOCS - 1
+
+
+def test_hourly_entry_passes_the_skip_cache_and_honors_the_disable(tmp_path, monkeypatch):
+    """The budget cases inject ``skip_cache``. Production does not.
+
+    ``main`` opens ``RADON_KNOWLEDGE_SKIP_CACHE`` and passes that object into
+    ``ingest_source``. Dropping the argument leaves this file's byte budget
+    green and the hourly oneshot ships every body. Empty, ``0``, and ``off``
+    disable the cache. A path whose parent is not a directory falls open.
+    """
+    import contextlib
+    from types import SimpleNamespace
+
+    from db import service_cycle
+    from knowledge import sources
+
+    seen: list = []
+
+    def fake_ingest(_db, module, **kwargs):
+        seen.append(kwargs.get("skip_cache", "MISSING"))
+        return {"source": module.SOURCE}
+
+    monkeypatch.setattr(ingest_mod, "ingest_source", fake_ingest)
+    monkeypatch.setattr(ingest_mod, "_fresh_db", lambda: object())
+    monkeypatch.setattr(ingest_mod, "_load_dotenv_if_present", lambda: None)
+    monkeypatch.setattr(service_cycle, "service_cycle", lambda *a, **k: contextlib.nullcontext())
+    monkeypatch.setattr(sources, "ALL_SOURCES", {
+        "newsfeed": SimpleNamespace(SOURCE="newsfeed"),
+    })
+    argv = ["--source", "newsfeed", "--no-distill", "--no-embed"]
+
+    cache = tmp_path / "skip.sqlite"
+    monkeypatch.setenv("RADON_KNOWLEDGE_SKIP_CACHE", str(cache))
+    assert ingest_mod.main(argv) == 0
+    assert seen[-1] != "MISSING"
+    assert type(seen[-1]).__name__ == "_SkipCache"
+    assert cache.is_file()
+
+    for disabled in ("", "0", "off"):
+        monkeypatch.setenv("RADON_KNOWLEDGE_SKIP_CACHE", disabled)
+        assert ingest_mod.main(argv) == 0
+        assert seen[-1] is None, disabled
+
+    blocked = tmp_path / "not-a-directory"
+    blocked.write_text("x", encoding="utf-8")
+    monkeypatch.setenv("RADON_KNOWLEDGE_SKIP_CACHE", str(blocked / "skip.sqlite"))
+    assert ingest_mod.main(argv) == 0
+    assert seen[-1] is None
