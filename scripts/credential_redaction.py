@@ -805,7 +805,20 @@ def _head_gap_end(text: str, separator_end: int, line_start: int) -> int:
                 continue
             if text.startswith(lead.group(0), first) and padding > len(lead.group(0)) - len(mark):
                 return first
-            break
+            # A comment line that carries the mark without repeating the lead
+            # deeper is a comment in the gap, not the value, and the value may
+            # repeat the lead on a LATER line. Giving up here fell through to
+            # the plain comment gap, which read that value line as one more
+            # comment: the value was neither redacted nor reported, so the
+            # publication gate approved it. Skip the line and keep walking.
+            # Each line is read once and the scan resumes past what the walk
+            # consumed, in both the value and the no-value outcome, so this
+            # stays linear.
+            first = _end_of_line(text, first)
+            if first >= len(text):
+                break
+            first += 2 if text.startswith("\r\n", first) else 1
+            first += _span_of(text, first, " \t")
     return _HEAD_GAP_RE.match(text, separator_end).end()
 
 

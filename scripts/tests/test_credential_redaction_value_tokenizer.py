@@ -865,3 +865,41 @@ def test_yaml_comment_lines_before_a_value_still_keep_no_value():
     scrubbed = scrub_credential_text(text)
     assert _clean(scrubbed), scrubbed
     assert "# rotated monthly" in scrubbed and "next: 1" in scrubbed
+
+
+# A commented excerpt repeats its `#` lead on every line, and a shallower
+# comment line may sit in the gap between the key and its value. That line
+# carries the lead mark without repeating the lead deeper, and the head-gap
+# walk gave up on it and fell back to the plain comment gap, which consumed
+# the value line as one more comment: the value was neither redacted nor
+# reported, so the publication gate approved it.
+@pytest.mark.parametrize("quote", ["'", '"', ""])
+@pytest.mark.parametrize(
+    "gap",
+    [
+        "  # note\n",
+        "  # a\n  # b\n",
+        "# note\n",
+        "   #\n  # note\n",
+    ],
+)
+def test_a_shallow_comment_in_the_gap_of_a_commented_excerpt_keeps_no_value(gap, quote):
+    text = f"# password:\n{gap}#   {quote}{OPAQUE}{quote}\n# next: ok\n"
+    scrubbed = scrub_credential_text(text)
+    assert _clean(scrubbed), scrubbed
+    assert "# next: ok" in scrubbed, scrubbed
+    assert find_secret_assignments(text), text
+
+
+def test_the_gap_walk_of_a_commented_excerpt_is_bounded():
+    """A long comment run before the value may not drive a quadratic scan,
+    and a run past the bound leaves the value to the line rules rather than
+    reading it as this key's."""
+    import time
+
+    text = f"# password:\n" + "  # note\n" * 4000 + f"#   {OPAQUE}\n"
+    start = time.perf_counter()
+    scrubbed = scrub_credential_text(text)
+    elapsed = time.perf_counter() - start
+    assert _clean(scrubbed), scrubbed[:200]
+    assert elapsed < 10, elapsed
