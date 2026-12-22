@@ -17,6 +17,11 @@
 # Verified 2026-11-01: every digest matches PyPI's JSON API (pytorch.org's
 # index for torch), and a hash-checked `pip download --only-binary=:all:`
 # for cp313 manylinux x86_64 fetched all 42 wheels.
+# CVE-2026-145808 (GHSA-p9cj-vqc4-6qf6) is fixed in transformers>=5.25.0.
+# That release requires huggingface-hub>=2.4.0. This lock is constrained to
+# the fleet pins huggingface-hub==1.24.0 and tokenizers==0.23.1 (fastembed
+# caps huggingface-hub<2.0; tokenizers 0.23.1 caps huggingface-hub<2.0).
+# transformers stays 5.17.0 until those fleet pins can move.
 accelerate==1.15.0 \
     --hash=sha256:5654f8c5eaa0d4fa68b33e287a97765da6849bf6d51dcac874e73fbbddfb6134 \
     --hash=sha256:97eacca0b73e45cb867dbf8c5d5d4dc32219544300e0c8992c7334dc2ef33cec
