@@ -463,7 +463,25 @@ line here whenever you ship a security fix.**
   lead on every line like a `> ` quote: when the key line carries that lead
   and the next non-bare line repeats it indented deeper, the line is the
   value, not a YAML comment. The gap is matched apart from the key so that
-  walk reads each skipped line once.
+  walk reads each skipped line once. A gap line that carries the lead MARK
+  without repeating the lead deeper is a comment in the gap, not the value:
+  the value may repeat the lead on a LATER line, and falling through to the
+  plain comment gap consumed that value line as one more comment, so the
+  value was neither redacted nor reported and the publication gate approved
+  it. The lead check re-reads only the region the gap regex already
+  consumed; walking on past it cost one pass over the remainder PER
+  credential key, because the gap cannot cross a bare CR, and the scan
+  resumes past the gap the regex consumed rather than at a value start
+  inside it.
+  (`scripts/tests/test_credential_redaction_value_tokenizer.py`)
+
+- **Every line-break notion in the scrubber agrees on a lone carriage
+  return.** `_end_of_line` and the value walk treat a bare `\r` as a break,
+  so the line-start index must too. Counting only `\n` put every position of
+  a CR-only document on line one, so each bracket-depth slice ran from byte
+  zero and the whole scan went quadratic: one pasted CR-only document stalled
+  the publication gate and every other `scrub_credential_text` call site. A
+  CR-only linearity battery pins it.
   (`scripts/tests/test_credential_redaction_value_tokenizer.py`)
 
 - **A redaction regex over attacker-shaped text starts each token once.** The
