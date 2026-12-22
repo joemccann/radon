@@ -455,7 +455,7 @@ research assets are served by the same authenticated route.
 
 | Row | Writer | Window | States |
 |---|---|---|---|
-| `marketdesk-research` | `service_cycle`, continuous bucket | 15m | `ok` every completed cycle (including one with no new article, and one whose only extra failure is the post-publish PDF queue write); `error` on auth, listing or Turso failure, a SIGTERM, a `listing_gap`, a cycle where articles failed or parked and none published, or any article retired to `failed`. Error text is the first line only, bounded. An item waiting for its summary is not an error. A `no_summary` deadline still writes this error row, and the oneshot exits 0. A Turso read timeout while queueing an already published article does not write this error row. |
+| `marketdesk-research` | `service_cycle`, continuous bucket | 15m | `ok` every completed cycle (including one with no new article, and one whose only extra failure is the post-publish PDF queue write); `error` on auth, listing or Turso failure, a SIGTERM, a `listing_gap`, a cycle where articles failed or parked and none published, or any article retired to `failed`. Error text is the first line only, bounded. An item waiting for its summary is not an error. A `no_summary` deadline still writes this error row, and the oneshot exits 0. A Turso read timeout while queueing an already published article does not write this error row. A chained wire timeout that the cycle stores and re-raises still writes this error row, and the oneshot exits 0. A cause-less statement error still exits 1. |
 | `marketdesk-dropbox` | `record_service_health`, continuous bucket | 15m | `ok` after a cycle with write credentials and no upload failure; `paused` when all three write credentials are absent (a warning, never the error bucket); `error` when an upload failed (retried next cycle) or when only some write credentials are set. It never reports the PDF archive backlog; that is the `marketdesk-pdf` row alone. |
 
 Both rows are registered in `scripts/watchdog/services.py` and
@@ -490,6 +490,14 @@ journalctl -u radon-marketdesk.service -n 50
 
 ## Runbook
 
+- **Symptom:** `radon-marketdesk.service` is `Result=exit-code` and the
+  `marketdesk-research` message is `TimeoutError: The read operation timed out`,
+  while `marketdesk-dropbox` is `ok` in the same cycle and sibling Turso
+  writers are `ok`. The scrape stored a chained wire error, then the cycle
+  re-raised it in a way that dropped the cause, so the oneshot treated it as
+  a statement error. The job keeps that cause. The error row stays, and the
+  oneshot exits 0. A cause-less statement error still exits 1. Do not
+  `reset-failed` as the fix. The next timer after deploy retries.
 - **Symptom:** `radon-marketdesk.service` is `Result=exit-code` and the
   `marketdesk-research` message ends in `Gateway returned an incomplete or invalid model response`,
   the oneshot span is about 9 seconds, and a text JSON canary succeeds. The

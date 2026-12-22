@@ -694,6 +694,58 @@ def test_transport_message_without_cause_still_fails_the_oneshot(monkeypatch):
     assert job.main() == 1
 
 
+@pytest.mark.parametrize("cause", [
+    TimeoutError("The read operation timed out"),
+    ConnectionResetError("Connection reset by peer"),
+    RemoteDisconnected("Remote end closed connection without response"),
+    URLError("timed out"),
+])
+def test_stored_listing_transport_keeps_its_cause_and_exits_zero(world, db, monkeypatch, capsys, cause):
+    """A scrape timeout is stored, then re-raised after the outbox health write.
+
+    2026-12-22 07:24Z: that re-raise used ``from None``, which cleared the
+    chained wire cause. main() treated the DbHttpError as a statement error
+    and exited 1. The error row is the signal. The oneshot must not latch.
+    """
+    error = _chained_db_error(f"{type(cause).__name__}: {cause}", cause)
+    world.list_error = error
+    monkeypatch.setattr(job, "default_deps", lambda: build_deps(world))
+    assert job.main() == 0
+    assert "cycle deferred: transport" in capsys.readouterr().err
+    research = [row for row in world.health if row[0] == "marketdesk-research"]
+    assert research[-1][1] == "error"
+    assert str(research[-1][2]["message"]).startswith(f"{type(cause).__name__}:")
+    assert error.__cause__ is cause
+
+
+def test_stored_multiline_transport_keeps_the_first_line_and_exits_zero(world, db, monkeypatch, capsys):
+    """A multi-line wire error is sanitized, and the wrapper still counts as a blip."""
+    cause = TimeoutError("The read operation timed out")
+    error = _chained_db_error(
+        "TimeoutError: The read operation timed out\nHost: db.example", cause)
+    world.list_error = error
+    monkeypatch.setattr(job, "default_deps", lambda: build_deps(world))
+    assert job.main() == 0
+    assert "cycle deferred: transport" in capsys.readouterr().err
+    research = [row for row in world.health if row[0] == "marketdesk-research"]
+    assert research[-1][2]["message"] == "TimeoutError: The read operation timed out"
+    assert "Host:" not in research[-1][2]["message"]
+
+
+def test_stored_listing_statement_error_still_fails_the_oneshot(world, db, monkeypatch):
+    """The same stored re-raise must not treat a cause-less statement error as a blip."""
+    world.list_error = DbHttpError("no such column: lane")
+    monkeypatch.setattr(job, "default_deps", lambda: build_deps(world))
+    assert job.main() == 1
+
+
+def test_stored_listing_chained_statement_error_still_fails_the_oneshot(world, db, monkeypatch):
+    cause = ValueError("no such column: lane")
+    world.list_error = _chained_db_error("no such column: lane", cause)
+    monkeypatch.setattr(job, "default_deps", lambda: build_deps(world))
+    assert job.main() == 1
+
+
 def test_main_exits_tempfail_when_sigterm_stops_the_cycle(monkeypatch, capsys):
     # A deploy's stop-clean SIGTERMs an in-flight oneshot (2026-10-27 14:14 UTC). Exit 1 latched the
     # unit failed and paged. 143 (128+SIGTERM) + SuccessExitStatus=143 keeps a stop out of `failed`; a
