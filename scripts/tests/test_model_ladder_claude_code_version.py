@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import logging
 import subprocess
+import threading
 
 import pytest
 
@@ -139,6 +140,47 @@ def test_unreadable_cli_skips_the_anthropic_rung(real_probe, monkeypatch, tmp_pa
     assert "anthropic:claude_cli_unavailable" in result.attempted
     assert calls and "api.x.ai" in calls[0]
     assert all("api.anthropic.com" not in url for url in calls)
+
+
+def test_unreadable_cli_is_remembered_for_the_cache_window(real_probe, monkeypatch):
+    """A failed probe must not run again until the hourly window ends (R-756)."""
+    calls: list[str] = []
+
+    def which(name):
+        calls.append(name)
+        return None
+
+    monkeypatch.setattr(engine.shutil, "which", which)
+    monkeypatch.setattr(engine, "_claude_code_version_cache", None)
+    with pytest.raises(RuntimeError, match="claude_cli_unavailable"):
+        engine._claude_code_user_agent()
+    with pytest.raises(RuntimeError, match="claude_cli_unavailable"):
+        engine._claude_code_user_agent()
+    assert calls == ["claude"]
+
+
+def test_version_probe_does_not_hold_the_header_lock(monkeypatch):
+    """A slow claude --version must not block other header builds (R-756)."""
+    started = threading.Event()
+    release = threading.Event()
+
+    def slow():
+        started.set()
+        assert release.wait(2)
+        return "2.1.311"
+
+    monkeypatch.setattr(engine, "_installed_claude_code_version", slow)
+    monkeypatch.setattr(engine, "_claude_code_version_cache", None)
+    worker = threading.Thread(target=engine._claude_code_user_agent)
+    worker.start()
+    assert started.wait(1)
+    acquired = engine._claude_code_version_lock.acquire(timeout=0.2)
+    if acquired:
+        engine._claude_code_version_lock.release()
+    release.set()
+    worker.join(3)
+    assert acquired
+    assert not worker.is_alive()
 
 
 def test_incomplete_logs_stop_reason_and_token_counts(caplog):

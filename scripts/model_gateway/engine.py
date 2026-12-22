@@ -233,17 +233,36 @@ def _installed_claude_code_version() -> str:
     return match.group(1) if match else ""
 
 
+def _read_cached_claude_code_version(now: float) -> str | None:
+    """Installed version inside the hourly window, or None when a probe is due.
+
+    An empty string is a remembered miss. It is not a reason to run
+    ``claude --version`` again (R-756 / REL-345).
+    """
+    cached = _claude_code_version_cache
+    if cached is not None and now - cached[0] < _CLAUDE_CODE_VERSION_TTL_S:
+        return cached[1]
+    return None
+
+
 def _claude_code_user_agent() -> str:
     """`claude-cli/<installed version>`, re-read hourly so a CLI update takes effect."""
     global _claude_code_version_cache
     now = time.monotonic()
     with _claude_code_version_lock:
-        cached = _claude_code_version_cache
-        if cached is not None and now - cached[0] < _CLAUDE_CODE_VERSION_TTL_S:
-            version = cached[1]
-        else:
-            version = _installed_claude_code_version()
-            _claude_code_version_cache = (now, version) if version else None
+        version = _read_cached_claude_code_version(now)
+    if version is None:
+        # The probe can take the full subprocess timeout. It stays outside
+        # the lock so one wedged `claude --version` cannot stall every other
+        # header build (R-756 / REL-345).
+        probed = _installed_claude_code_version()
+        now = time.monotonic()
+        with _claude_code_version_lock:
+            # A concurrent probe may have won. A readable version beats a miss.
+            version = _read_cached_claude_code_version(now)
+            if not version:
+                version = probed
+                _claude_code_version_cache = (now, version)
     if not version:
         # The ladder continues on RuntimeError and records str(exc) as the
         # rung code. ValueError leaves this function and aborts every later
