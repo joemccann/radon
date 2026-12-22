@@ -299,3 +299,5 @@ resetting account limits. In-flight provider writes after the final snapshot
 are not claimed as verified; the new gateway state itself persists directly.
 
 A rung that ends `incomplete` logs `detail=` with the enumerated `stop_reason` and the input/output token counts (never model output), so a truncation (`max_tokens`) is told apart from a refusal or a missing stop reason.
+
+The Anthropic user agent is `claude-cli/<installed version>`, read from `claude --version` and kept for an hour. A missing, unreadable, or timed-out probe is remembered for 60 seconds (`_CLAUDE_CODE_VERSION_MISS_TTL_S`) and raises `RuntimeError` `claude_cli_unavailable`. The ladder records that code and continues to the next provider; it does not abort the request. The probe runs outside the header lock, so one wedged CLI cannot stall every other header build. A readable version from a concurrent probe wins over a miss.
