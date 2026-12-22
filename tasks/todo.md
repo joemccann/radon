@@ -1,3 +1,10 @@
+# CVE parse5 + transformers floors (2026-12-22)
+
+- [x] T1 depends_on: [] Failing tests: parse5>=8.1.1 in bun.lock; SLM transformers>=5.25.0; gateway hub/transformers compatibility.
+- [x] T2 depends_on: [T1] Override parse5 8.1.1 and refresh bun.lock (entities 9).
+- [x] T3 depends_on: [T1] SLM lock: transformers 5.27.1, hub 2.8.0, kernels; gateway stays 5.17.0 with conflict documented.
+- [ ] T4 depends_on: [T2, T3] Focused pytest + bun frozen install. PR. Do not merge.
+
 # Gemini Decision 2 client lifetime (2026-12-16)
 
 - [x] T1 depends_on: [] Reproduce Client.__del__ closing the HTTP session before decisions.create sends.
