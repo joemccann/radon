@@ -96,11 +96,60 @@ def _trip_auth_embargo(signature: str | None = None) -> None:
         _auth_failure_signature = signature
 
 
+# One spent access token for the worker. FastAPI builds a new client per
+# exposure read, and spending the jar launches Chromium. The token is valid
+# until its own exp. The key is the jar path plus a hash of its bytes, so a
+# remint misses and a rewrite that the exchange itself just performed hits.
+# Opaque tokens and explicit overrides are not stored. A 401 drops the entry.
+_spent_token_cache: tuple[str, str, str, float] | None = None
+
+
+def _jar_fingerprint(path: Path) -> str | None:
+    try:
+        payload = path.read_bytes()
+    except OSError:
+        return None
+    return hashlib.sha256(payload).hexdigest()
+
+
+def _cached_spent_token(path: Path, rejected: str | None) -> str | None:
+    cached = _spent_token_cache
+    if cached is None:
+        return None
+    cached_path, fingerprint, token, expiry = cached
+    if cached_path != str(path.resolve()):
+        return None
+    if fingerprint != _jar_fingerprint(path):
+        return None
+    if token == rejected or expiry <= time.time():
+        return None
+    return token
+
+
+def _store_spent_token(path: Path, token: str) -> None:
+    global _spent_token_cache
+    expiry = _jwt_expiry(token)
+    if expiry is None or expiry <= time.time():
+        return
+    fingerprint = _jar_fingerprint(path)
+    if fingerprint is None:
+        return
+    _spent_token_cache = (str(path.resolve()), fingerprint, token, expiry)
+
+
+def _drop_spent_token(token: str) -> None:
+    global _spent_token_cache
+    cached = _spent_token_cache
+    if cached is not None and cached[2] == token:
+        _spent_token_cache = None
+
+
 def _reset_auth_embargo_for_tests() -> None:
-    global _auth_embargo_until, _auth_failure_signature
+    global _auth_embargo_until, _auth_failure_signature, _spent_token_cache
     with _auth_embargo_lock:
         _auth_embargo_until = 0.0
         _auth_failure_signature = None
+    _spent_token_cache = None
 
 
 _FREQUENCIES = {"eod", "intraday"}
@@ -422,6 +471,7 @@ class MenthorQDashboardClient:
                     # Never replay the rejected token, even if session says OK.
                     self._rejected_token = token
                     self._access_token = None
+                    _drop_spent_token(token)
                     token = self._resolve_access_token()
             raise AssertionError("unreachable")
         finally:
@@ -470,7 +520,17 @@ class MenthorQDashboardClient:
             expiry = _jwt_expiry(token)
             if expiry is not None and expiry <= time.time():
                 token = None
+        minted = False
         if token is None:
+            cached = _cached_spent_token(self._storage_state_path, self._rejected_token)
+            if cached is not None:
+                token = cached
+                # A hit must still force the jar private. chmod does not
+                # change the bytes the cache is keyed on.
+                if self._storage_state_path.is_file():
+                    self._ensure_private_storage_state()
+        if token is None:
+            minted = True
             if self._storage_state_path.is_file():
                 self._ensure_private_storage_state()
                 # A provably expired jar cannot mint a token, and launching
@@ -497,6 +557,10 @@ class MenthorQDashboardClient:
         expiry = _jwt_expiry(token)
         if token == self._rejected_token or (expiry is not None and expiry <= time.time()):
             raise MenthorQDashboardAuthError("dashboard authentication is unavailable")
+        if minted:
+            # Fingerprint after the exchange persist, so the next read matches
+            # the jar this mint just wrote. A later remint still misses.
+            _store_spent_token(self._storage_state_path, token)
         return token
 
     def _ensure_private_storage_state(self) -> None:
@@ -526,8 +590,9 @@ class MenthorQDashboardClient:
                 )
                 # Same WAF constraint as the bootstrap: without a real UA the
                 # challenge returns HTML and response.json() raises. This is
-                # the DURABLE path — it runs on every call — so a jar that
-                # cannot be spent here is as broken as no jar at all.
+                # the durable path when this worker has no unexpired token for
+                # the current jar bytes. A jar that cannot be spent here is
+                # as broken as no jar at all.
                 context = browser.new_context(
                     storage_state=str(self._storage_state_path),
                     user_agent=_BROWSER_USER_AGENT,
