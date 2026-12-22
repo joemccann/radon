@@ -13459,3 +13459,35 @@ Serial from the repo root, Python 3.13.18, `/bin/bash` 3.2.57, caddy on PATH (`/
 | 1 | 20,798 passed / 12 skipped / 40 subtests (214.16s) | 11,824 passed / 21 skipped / 1,244 files (55.41s) | 58 failed / 4,374 passed / 23 skipped (983.54s) | 0 added / 0 removed |
 | 2 | 20,798 passed / 12 skipped / 40 subtests (212.61s) | 11,824 passed / 21 skipped / 1,244 files (68.76s) | 58 failed / 4,374 passed / 23 skipped (996.19s) | 0 added / 0 removed |
 | 3 | 20,798 passed / 12 skipped / 40 subtests (210.94s) | 11,824 passed / 21 skipped / 1,244 files (93.89s) | 58 failed / 4,374 passed / 23 skipped (1004.43s) | 0 added / 0 removed |
+
+## Delta audit 2026-12-22
+
+Range `e6c548a622e80e930afdc95473f021fa449417b4..5c33909f2e20c9734dc76eb2fd55c05bb3f8b278`: 91 commits (23 non-merge, 68 merges), 41 paths. The issue #83 checkpoint marker is `audited-through: e6c548a622e80e930afdc95473f021fa449417b4` and carries no open `T-###`. No open `testing/` pull request. Highest id before tonight T-643. Next id T-644. T-632 stays BLOCKED: three attempts are already recorded, and this host has no Playwright jammy image.
+
+Coverage thresholds are unchanged: `vitest.config.ts:121-123` lines 75 / functions 71 / branches 65. `.github/workflows/ci.yml` is not in the range. No new `skip` / `xfail` / `it.skip` / `test.skip` in the range. Delta-touched tests re-run ×3: scripts 465 passed each run; Vitest 7 passed each run; cloud 177 passed / 3 skipped each run. Re-triaged `TEST_LOG.md`: T-632 stays BLOCKED. Older non-DONE rows have a later DONE or operator resolution in `TEST_AUDIT.md` and were not reopened.
+
+Not filed: `scripts/tests/test_model_ladder_claude_code_version.py:50-53` greps the engine source, and `test_user_agent_is_the_installed_cli_version` at line 56 executes the probe. `cloud/tests/test_env_contract_parity.py:76` names the skip-cache disable spellings and stayed green when the opener ignored them (`/tmp/t644-env-green.log`, 6 passed). The byte-budget cases at `scripts/tests/test_knowledge_ingest_content_budget.py:141`, `:180` and `:202` inject `skip_cache` and stayed green when `main` dropped the argument (`/tmp/t644-red.log`, 1 passed beside the new failure). `scripts/research/marketdesk_copy.py:120` sets `COPY_MAX_TOKENS = 8000` and the range already ships an executing test. Warning clearance on `web/lib/useOrders.ts` and `web/lib/usePortfolio.ts` failed existing `web/tests/ib-sync-cached-polling.test.tsx` cases, so that is not a gap.
+
+### T-644 — P1 — the hourly knowledge skip is proven only by injecting the cache
+
+At `5c33909f2`, `scripts/knowledge/ingest.py:901` opens `RADON_KNOWLEDGE_SKIP_CACHE` and line 919 passes that object into `ingest_source`. `_open_production_skip_cache` at lines 450-459 returns `None` for `""`, `0` and `off`, and `_SkipCache.open` at line 375 returns `None` on `OSError`. The budget tests call `ingest_source` with an injected cache. Dropping the `skip_cache=` argument left those cases green (`/tmp/t644-red.log`, 1 passed) and the new entry test failed `assert 'MISSING' != 'MISSING'`. Emptying the disable tuple left `"0"` opening a cache (`/tmp/t644-off-red.log`). Raising from `open` instead of returning `None` raised `FileExistsError` (`/tmp/t644-fallopen-red.log`). The hourly oneshot would ship every stored body and the byte budget would still pass.
+
+Acceptance: `main` passes a `_SkipCache` when `RADON_KNOWLEDGE_SKIP_CACHE` is a writable path, passes `None` for `""`, `0` and `off`, and passes `None` when the path parent is not a directory. A missing argument fails that test.
+
+Audited through: 5c33909f2e20c9734dc76eb2fd55c05bb3f8b278 on 2026-12-22 — 1 new finding
+
+## Remediation 2026-12-22
+
+| Finding | Status | Red / green evidence |
+|---|---|---|
+| T-644 | DONE | Dropped argument: 1 failed / 1 passed, `assert 'MISSING' != 'MISSING'` (`/tmp/t644-red.log`). Disable tuple emptied: `assert <_SkipCache ...> is None` on `"0"` (`/tmp/t644-off-red.log`). `open` raising: `FileExistsError` (`/tmp/t644-fallopen-red.log`). Restored `scripts/knowledge/ingest.py`. Green: 4 passed (`/tmp/t644-green.log`); focused 4 passed ×3 (`/tmp/t644-focused-1.log` through `-3`). Product source unchanged. |
+
+### Closing gates 2026-12-22
+
+Serial from the repo root, Python 3.13.18, `/bin/bash` 3.2.57, caddy on PATH (`/opt/homebrew/bin/caddy`), node v26.15.1. Pytest round 1 hit `test_real_stalled_vault_stops_at_request_deadline_or_disconnect[True]` under xdist. Serial re-run passed (`/tmp/pytest-1-serial.log`, 2 passed). Rounds 2 and 3 EXIT 0. Vitest EXIT 0 each round. Cloud EXIT 1 each round. Round 2 added `cloud/tests/test_caddy_edge_timeouts.py::TestEdgeMechanism::test_a_hung_upstream_becomes_a_5xx_within_a_bound`. That node passed alone in 30.34s (`/tmp/cloud-2-serial.log`). After that serial re-run, sorted FAILED node ids are identical across the three rounds and identical to a worktree of `5c33909f2` (0 added / 0 removed, 58 nodes). Passed count matches the base 4,377: the new test lives under `scripts/tests`, not `cloud/tests`. Linux CI is the authority for that suite. The Darwin list is the standing baseline: bash 3.2 unbound arrays (`pin[@]`, `persistent_units[@]`, `mapfile`, `exec {fd}`) plus `test_notify_proxy_outlives_the_run_handoff_and_relays_while_docker_runs` (`ConnectionRefusedError`). Counts: `test_ib_gateway_control.py` 35, `test_sync_control_plane.py` 9, `test_control_service_wiring.py` 6, `test_operator_topology_lifecycle.py` 5, and one each in `test_app_runtime.py`, `test_media_publication.py` and `test_monorepo_cutover.py`.
+
+| Round | Root pytest | Vitest | cloud/tests | FAILED vs `5c33909f2` |
+|---|---|---|---|---|
+| 1 | credentials clock flake then serial 2 passed; 20,825 passed / 1 failed / 12 skipped / 40 subtests (194.15s) | 11,831 passed / 21 skipped / 1,246 files (56.36s) | 58 failed / 4,377 passed / 23 skipped (1114.23s) | 0 added / 0 removed |
+| 2 | 20,826 passed / 12 skipped / 40 subtests (230.23s) | 11,831 passed / 21 skipped / 1,246 files (103.77s) | 59 failed / 4,376 passed / 23 skipped (1107.54s); hung-upstream node passed alone | 0 added / 0 removed after serial |
+| 3 | 20,826 passed / 12 skipped / 40 subtests (194.08s) | 11,831 passed / 21 skipped / 1,246 files (94.70s) | 58 failed / 4,377 passed / 23 skipped (1051.73s) | 0 added / 0 removed |
