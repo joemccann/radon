@@ -259,7 +259,7 @@ for bounded active sessions. On the VPS, Linux client releases and root
 exports keep only the selected release plus the newest demoted one (the
 rollback target); older ones are pruned once demoted for two hours. A payload
 byte-identical to the selected release is hardlinked (never symlinked) into the
-new SHA, so an unchanged deploy costs a receipt, not another 1.6G/0.7G copy.
+new SHA, so an unchanged deploy costs a receipt, not another Linux and Darwin client copy. The byte budget is the check-model-space figure above.
 
 This one-time root installation is separate from successful source/CI
 verification. Do not report the Mac service deployed until its launchd job,
