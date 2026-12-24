@@ -530,16 +530,39 @@ launch_agent() {
   esac
 }
 
+# macOS keeps lsof in /usr/sbin, which is on neither RUNNER_PATH nor the
+# root-owned plist PATH, so resolve it by absolute path too. A bare `lsof` here
+# silently enumerated nothing and left the detached-process sweep inert.
+lsof_bin() {
+  local candidate
+  if [[ -n "${RADON_RUNNER_LSOF:-}" ]]; then
+    [[ -x "$RADON_RUNNER_LSOF" ]] || return 1
+    printf '%s' "$RADON_RUNNER_LSOF"
+    return 0
+  fi
+  candidate="$(command -v lsof 2>/dev/null)" && [[ -n "$candidate" ]] && { printf '%s' "$candidate"; return 0; }
+  for candidate in /usr/sbin/lsof /usr/bin/lsof /bin/lsof; do
+    [[ -x "$candidate" ]] || continue
+    printf '%s' "$candidate"
+    return 0
+  done
+  return 1
+}
+
 # pid<TAB>cwd for every process this user owns.
 cwd_listing() {
-  local d path
+  local d path lsof
   if [[ -e /proc/self/cwd ]]; then
     for d in /proc/[0-9]*; do
       path="$(readlink "$d/cwd" 2>/dev/null)" && printf '%s\t%s\n' "${d#/proc/}" "$path"
     done
     return 0
   fi
-  lsof -nP -w -a -u "$(id -un)" -d cwd -Fpn 2>/dev/null \
+  if ! lsof="$(lsof_bin)"; then
+    log "cannot enumerate process working directories: no /proc and no usable lsof; detached-process sweep skipped"
+    return 1
+  fi
+  "$lsof" -nP -w -a -u "$(id -un)" -d cwd -Fpn 2>/dev/null \
     | awk '/^p/ { pid = substr($0, 2) } /^n/ { print pid "\t" substr($0, 2) }'
   return 0
 }
