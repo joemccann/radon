@@ -1,11 +1,11 @@
 {
-  "generated_at": "2026-12-22T10:00:08Z",
-  "node_count": 4509,
+  "generated_at": "2026-12-23T10:00:09Z",
+  "node_count": 4512,
   "edge_count": 9140,
   "areas": {
     "web": 2466,
     "site": 134,
-    "scripts": 1680,
+    "scripts": 1683,
     "cloud": 186,
     "lib": 25,
     "tests": 15,
@@ -240,7 +240,7 @@
     {
       "id": "scripts/tests",
       "area": "scripts",
-      "count": 921
+      "count": 924
     },
     {
       "id": "scripts/trade_blotter",
