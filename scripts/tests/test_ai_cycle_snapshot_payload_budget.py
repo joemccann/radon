@@ -80,3 +80,25 @@ def test_snapshot_filter_does_not_parse_discarded_payloads():
     }
     assert kept == {("F1", "old-f1"), ("D1", "new-d1")}
     assert _parsed_payload_bytes(store, issued) == 0
+
+
+def test_snapshot_filter_keeps_every_old_period_exception():
+    """Dropping F2, H1, or P2 from the exception tuple must fail. P1 is not an exception."""
+    store = ObservationStore(":memory:")
+    specs = (
+        ("F1", "sec", "sec"),
+        ("F2", "sec", "sec"),
+        ("H1", "sec", "sec"),
+        ("H2", "sec", "sec"),
+        ("P2", "issuer-disclosures", "issuer-disclosures"),
+        ("P1", "eia", "eia"),
+    )
+    store.append_observations([
+        _row(indicator_id, source_id, lineage, "2010-06-01", f"old-{indicator_id.lower()}", "x")
+        for indicator_id, source_id, lineage in specs
+    ])
+    kept = {
+        row["indicator_id"]
+        for row in store.read_snapshot_observations("2026-12-01T00:00:00Z")
+    }
+    assert kept == {"F1", "F2", "H1", "H2", "P2"}
