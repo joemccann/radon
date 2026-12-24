@@ -403,7 +403,9 @@ become spaces; leading and trailing dots and spaces are trimmed. A post without 
 dated chain falls back to `/<YYYY>/<Month>/<Mon> <DD>/<slug>-<article_id>.pdf` on
 the America/New_York date. Uploads use `mode=add`, `autorename=false`; a 409
 conflict whose content hash matches is success, and a same-name conflict with
-different bytes retries once as `<item name> (<article_id>).pdf`. The existing
+different bytes retries once as `<item name> (<article_id>).pdf`. The returned path
+is compared in Unicode NFC form: Dropbox composes accented letters that
+marketdesk.ai may send decomposed. The existing
 `DROPBOX_*` reader credentials are read-only by contract and are never used for
 writes.
 

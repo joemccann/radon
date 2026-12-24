@@ -87,6 +87,11 @@ def _check_segments(path, message):
         raise DropboxError(message)
 
 
+def _path_key(path):
+    """Comparison form of a path: Dropbox stores names composed (NFC), sources may send them decomposed."""
+    return unicodedata.normalize('NFC', path).lower() if isinstance(path, str) else None
+
+
 class DropboxWriter:
     def __init__(self, *, app_key, refresh_token, account_id, namespace_id=None, root=DEFAULT_ROOT):
         self.app_key = app_key
@@ -332,7 +337,7 @@ class DropboxWriter:
     def _result(meta, remote_path, expected, *, already_present):
         if meta.get('content_hash') != expected:
             raise DropboxError('Dropbox content hash mismatch')
-        if meta.get('path_lower') != remote_path.lower():
+        if _path_key(meta.get('path_lower')) != _path_key(remote_path):
             raise DropboxError('Dropbox path mismatch')
         if not isinstance(meta.get('id'), str) or not isinstance(meta.get('rev'), str):
             raise DropboxError('Invalid Dropbox file metadata')
