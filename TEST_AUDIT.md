@@ -13491,3 +13491,42 @@ Serial from the repo root, Python 3.13.18, `/bin/bash` 3.2.57, caddy on PATH (`/
 | 1 | credentials clock flake then serial 2 passed; 20,825 passed / 1 failed / 12 skipped / 40 subtests (194.15s) | 11,831 passed / 21 skipped / 1,246 files (56.36s) | 58 failed / 4,377 passed / 23 skipped (1114.23s) | 0 added / 0 removed |
 | 2 | 20,826 passed / 12 skipped / 40 subtests (230.23s) | 11,831 passed / 21 skipped / 1,246 files (103.77s) | 59 failed / 4,376 passed / 23 skipped (1107.54s); hung-upstream node passed alone | 0 added / 0 removed after serial |
 | 3 | 20,826 passed / 12 skipped / 40 subtests (194.08s) | 11,831 passed / 21 skipped / 1,246 files (94.70s) | 58 failed / 4,377 passed / 23 skipped (1051.73s) | 0 added / 0 removed |
+
+## Delta audit 2026-12-23
+
+Range `5c33909f2e20c9734dc76eb2fd55c05bb3f8b278..5c7db5a99e6a13707fed8515f0f3a63b87163919`: 89 commits (24 non-merge, 65 merges), 54 paths. The issue #83 checkpoint marker is `audited-through: 5c33909f2e20c9734dc76eb2fd55c05bb3f8b278` and carries no open `T-###`. No open `testing/` pull request. Highest id before tonight T-644. Next ids T-645, T-646. T-632 stays BLOCKED: three attempts are already recorded, and this host has no Playwright jammy image.
+
+Coverage thresholds are unchanged: `vitest.config.ts:121-123` lines 75 / functions 71 / branches 65. `.github/workflows/ci.yml` is not in the range. The range adds one environment `skipif` at `cloud/tests/test_model_clients_darwin_build.py:93` when `node` is absent; CI and this host have `node`, and the test executes the builder. Delta-touched tests re-run ×3 before remediation: scripts 570 passed each run; cloud 64 passed each run. No Vitest file is in the range. Re-triaged `TEST_LOG.md`: T-632 stays BLOCKED. Older non-DONE rows have a later DONE or operator resolution in `TEST_AUDIT.md` and were not reopened.
+
+Not filed: reverting the carriage-return line index failed `test_tokenizer_stays_linear_on_carriage_return_only_text` (`/tmp/t647-quad.log`, 5.58s > 3.85s). MenthorQ token reuse holds `_auth_resolution_lock` at `scripts/clients/menthorq_dashboard_client.py:489` across the mint. The gateway CVE pin at `scripts/tests/test_cve_dependency_floors.py:58` also requires the exact `5.17.0` pin, not only the comment.
+
+### T-645 — P1 — the native Claude header check accepts the stubbed ladder agent
+
+At `5c7db5a99`, `scripts/tests/conftest.py:45` stubs `_installed_claude_code_version` to return `9.9.9`. The header check compared that agent with inequality and required only the suffix ` (external, sdk-cli)`. Replacing `scripts/model_gateway/native.py:221` with `engine._claude_code_user_agent() + " (external, sdk-cli)"` left that check green (`/tmp/t645-mutation.log`, 1 passed) and sent `claude-cli/9.9.9 (external, sdk-cli)` instead of the captured pin. Native Messages would follow the installed CLI and the new test would still pass.
+
+Acceptance: the Messages header is exactly `claude-cli/2.1.311 (external, sdk-cli)`. Following the stubbed ladder agent fails that test.
+
+### T-646 — P2 — the Darwin signature gate is proven by a codesign substring
+
+At `5c7db5a99`, `cloud/tests/test_model_clients_darwin_build.py:71` requires `'codesign --verify --strict'` in `.github/workflows/app-images.yml`. The verify loop at line 655 names `codex-code-mode-host`. Dropping that name left the substring check green and the builder still exports the binary (`/tmp/t646-red.log`, 1 passed beside the new failure). An unsigned helper would pass the unit gate.
+
+Acceptance: the workflow `for cli in` set equals the binaries `docker/app/vendor-clis/install-darwin.cjs` exports, `cloud/scripts/mac_model_gateway.py` `COMMANDS`, and `cloud/scripts/model_clients.py` `DARWIN_COMMANDS`. Dropping `codex-code-mode-host` from the loop fails that test.
+
+Audited through: 5c7db5a99e6a13707fed8515f0f3a63b87163919 on 2026-12-23 — 2 new findings
+
+## Remediation 2026-12-23
+
+| Finding | Status | Red / green evidence |
+|---|---|---|
+| T-645 | DONE | Installed-agent suffix left the old check green (`/tmp/t645-mutation.log`, 1 passed). The pin assertion failed `claude-cli/9.9.9 (external, sdk-cli) != claude-cli/2.1.311 (external, sdk-cli)` (`/tmp/t645-red.log`). Restored `scripts/model_gateway/native.py:221`. Green: 1 passed (`/tmp/t645-green.log`); focused 19 passed (`/tmp/t645-focused.log`). Product source unchanged. |
+| T-646 | DONE | Dropping the host left the substring check green and failed the set equality (`/tmp/t646-red.log`, 1 failed / 1 passed, extra `codex-code-mode-host`). Restored `.github/workflows/app-images.yml:655`. Green: 1 passed (`/tmp/t646-green.log`); focused 6 passed (`/tmp/t646-focused.log`). Product source unchanged. |
+
+### Closing gates 2026-12-23
+
+Serial from the repo root, Python 3.13.18, `/bin/bash` 3.2.57, caddy on PATH (`/opt/homebrew/bin/caddy`), node v26.15.1. Pytest rounds 1 and 2 EXIT 0. Round 3 hit `test_real_stalled_vault_stops_at_request_deadline_or_disconnect[True]` under xdist. Serial re-run passed (`/tmp/pytest-3-serial.log`, 2 passed). Vitest EXIT 0 each round. Cloud EXIT 1 each round. Sorted FAILED node ids are identical across the three rounds and identical to a worktree of `5c7db5a99` (0 added / 0 removed, 58 nodes). Passed count is 4,379 versus the base 4,378: the new test is `test_signature_gate_checks_every_binary_the_builder_exports`. Linux CI is the authority for that suite. The Darwin list is the standing baseline: bash 3.2 unbound arrays (`pin[@]`, `persistent_units[@]`, `mapfile`, `exec {fd}`) plus `test_notify_proxy_outlives_the_run_handoff_and_relays_while_docker_runs` (`ConnectionRefusedError`). Counts: `test_ib_gateway_control.py` 35, `test_sync_control_plane.py` 9, `test_control_service_wiring.py` 6, `test_operator_topology_lifecycle.py` 5, and one each in `test_app_runtime.py`, `test_media_publication.py` and `test_monorepo_cutover.py`.
+
+| Round | Root pytest | Vitest | cloud/tests | FAILED vs `5c7db5a99` |
+|---|---|---|---|---|
+| 1 | 20,867 passed / 12 skipped / 40 subtests (218.29s) | 11,831 passed / 21 skipped / 1,246 files (56.46s) | 58 failed / 4,379 passed / 23 skipped (1053.30s) | 0 added / 0 removed |
+| 2 | 20,867 passed / 12 skipped / 40 subtests (184.63s) | 11,831 passed / 21 skipped / 1,246 files (94.47s) | 58 failed / 4,379 passed / 23 skipped (1054.67s) | 0 added / 0 removed |
+| 3 | credentials clock flake then serial 2 passed; 20,866 passed / 1 failed / 12 skipped / 40 subtests (211.98s) | 11,831 passed / 21 skipped / 1,246 files (99.42s) | 58 failed / 4,379 passed / 23 skipped (1102.56s) | 0 added / 0 removed |
