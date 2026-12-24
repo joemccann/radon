@@ -4,6 +4,7 @@ from __future__ import annotations
 import hmac
 import http.server
 import json
+import re
 import secrets
 import select
 import socket
@@ -12,11 +13,31 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
-from .client import request
+from .client import GatewayError, request
 
 MAX_REQUEST_BYTES = 16 * 1024 * 1024
 MAX_RESPONSE_BYTES = 4 * 1024 * 1024
 NATIVE_PATHS = {'/v1/messages': 'messages', '/v1/chat/completions': 'chat_completions', '/v1/responses': 'responses'}
+# A provider that refuses the request itself refuses it again on every retry.
+# 408 and 429 are the two 4xx answers that do clear on their own; every other
+# attempt code (5xx, timeout, cooldown, unparseable) may clear, so it stays
+# retryable.
+DETERMINISTIC_ATTEMPT = re.compile(r':http_4(?!08$|29$)\d\d$')
+
+
+def gateway_failure(exc):
+    """Status and safe cause for a gateway failure; never its message or a provider body.
+
+    A deterministic refusal (every attempted rung answered with a non-clearing
+    4xx) is reported as a client error so the agent CLI stops retrying it. The
+    code and attempted rungs are already shape-restricted by GatewayError.
+    """
+    status = exc.status if isinstance(exc.status, int) and 400 <= exc.status <= 599 else 503
+    if exc.attempted and all(DETERMINISTIC_ATTEMPT.search(item) for item in exc.attempted):
+        status = 400
+    return status, {'error': {'message': 'Model gateway request failed', 'code': exc.code,
+                              'attempted': list(exc.attempted)}}
+
 
 @dataclass(frozen=True)
 class BridgeHandle:
@@ -116,6 +137,8 @@ def bridge(*, gateway=request, timeout_seconds=120):
                 if not isinstance(status, int) or not 200 <= status <= 599 or not isinstance(response, (str, dict)) or content_type not in {'application/json', 'text/event-stream'}:
                     raise ValueError('Invalid native result')
                 self.reply(status, response, content_type)
+            except GatewayError as exc:
+                self.reply(*gateway_failure(exc))
             except Exception:
                 self.reply(503, {'error': {'message': 'Model gateway request failed'}})
 
