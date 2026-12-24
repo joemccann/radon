@@ -1,19 +1,15 @@
 import type { Page } from "@playwright/test";
-import { createRequire } from "node:module";
 import { buildMarginRocPayload } from "../lib/marginRoc";
 import { CalmStreakFixture, CorFixture, CreditSpreadFixture, CreditVixFixture, CurveFixture, DivyieldFixture, HhlevFixture, HyadFixture, IeiHygFixture, IvSpreadFixture, IvrankFixture, MaRatioFixture, MarginDebtFixture, RsiOversoldFixture, Skew2dFixture, SkewFixture, MsrFixture, StraddleFixture, StreaksFixture, VixcorFixture, VixPcFixture, VixtsFixture } from "./clear-indicator-fixtures";
 import { AtsFixture, BreadthFixture, CotFixture, ShortFixture } from "./clear-positioning-fixtures";
 import { CtaFixture, DiscoverFixture, GarchFixture, JournalFixture, LeapFixture, PreferencesFixture, VolConeFixture } from "./clear-workspace-fixtures";
 import { buildDemoOptionChain, buildDemoOptionExpirations, buildDemoOptionsExposure } from "../lib/demo/fixtures/options";
-// Playwright's CommonJS transform supports the application's JSON calendar
-// import, unlike native ESM's required JSON import attributes.
-const require = createRequire(import.meta.url);
-const { buildDemoPerformance } = require("../lib/demo/fixtures/performance") as typeof import("../lib/demo/fixtures/performance");
-const { buildDemoOrders } = require("../lib/demo/fixtures/orders") as typeof import("../lib/demo/fixtures/orders");
-const { buildCompleteRvRatioFixture } = require("../tests/rv-ratio-fixture") as typeof import("../tests/rv-ratio-fixture");
-const { buildDemoFlowReport } = require("../lib/demo/fixtures/flowAnalysis") as typeof import("../lib/demo/fixtures/flowAnalysis");
-const { buildDemoThetaHarvester } = require("../lib/demo/fixtures/thetaHarvester") as typeof import("../lib/demo/fixtures/thetaHarvester");
-const { buildDemoBpiFixture, buildDemoCriFixture, buildDemoDispersionFixture, buildDemoGammaRotationFixture, buildDemoGexFixture, buildDemoTrinFixture, buildDemoVcgFixture } = require("../lib/demo/fixtures/regime") as typeof import("../lib/demo/fixtures/regime");
+import { buildDemoPerformance } from "../lib/demo/fixtures/performance";
+import { buildDemoOrders } from "../lib/demo/fixtures/orders";
+import { buildCompleteRvRatioFixture } from "../tests/rv-ratio-fixture";
+import { buildDemoFlowReport } from "../lib/demo/fixtures/flowAnalysis";
+import { buildDemoThetaHarvester } from "../lib/demo/fixtures/thetaHarvester";
+import { buildDemoBpiFixture, buildDemoCriFixture, buildDemoDispersionFixture, buildDemoGammaRotationFixture, buildDemoGexFixture, buildDemoTrinFixture, buildDemoVcgFixture } from "../lib/demo/fixtures/regime";
 
 export const CLEAR_FIXTURE_TIME = "2026-09-04T18:00:00.000Z";
 const now = new Date(CLEAR_FIXTURE_TIME);
