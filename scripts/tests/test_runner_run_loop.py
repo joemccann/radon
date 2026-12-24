@@ -939,6 +939,8 @@ def test_a_detached_process_is_reaped_with_the_runners_own_path(rig, tmp_path):
     assert _gone(int(pidfile.read_text()))
 
 
+@pytest.mark.skipif(Path("/proc/self/cwd").exists(),
+                    reason="the lsof fallback only runs where /proc is absent, as on the runner host")
 def test_an_unavailable_cwd_enumerator_is_reported_not_swallowed(rig, tmp_path):
     pidfile = tmp_path / "detached.pid"
     rig.run(PATH_SUFFIX=NO_SBIN_PATH, RADON_RUNNER_LSOF=str(tmp_path / "absent"),
