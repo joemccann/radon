@@ -61,6 +61,42 @@ _LOCK_MARKERS = (
 _LOCK_RETRY_DELAYS = (12.0, 24.0)
 _CLOUD_WRITE_RETRY_DELAYS = (0.25, 1.0)
 _SNAPSHOT_PAGE_SIZE = 500
+# Pre-2018 rows stay in the snapshot only for these indicators. The id is
+# the first element of identity, so the page filter does not parse payload
+# (PERF-100). The trailing comma stops a longer id from matching a shorter one.
+_SNAPSHOT_OLD_PERIOD_INDICATORS = ("F1", "F2", "H1", "H2", "P2")
+
+
+def _identity_indicator_prefix(indicator_id: str) -> str:
+    """Start of ``canonical([indicator_id, ...])``, including the comma."""
+    encoded = json.dumps([indicator_id], separators=(",", ":"))
+    return encoded[:-1] + ","
+
+
+def _snapshot_page_sql() -> str:
+    checks = " OR ".join(
+        "substr(identity, 1, ?) = ?" for _ in _SNAPSHOT_OLD_PERIOD_INDICATORS
+    )
+    return (
+        "SELECT id,payload FROM ai_cycle_observations WHERE id > ? "
+        "AND available_at <= ? AND period_end >= ? "
+        f"AND (period_end >= ? OR {checks}) "
+        f"ORDER BY id LIMIT {_SNAPSHOT_PAGE_SIZE}"
+    )
+
+
+def _snapshot_page_args(cursor: int, at: str, cutoff: str, daily_cutoff: str) -> tuple:
+    prefixes = tuple(
+        item
+        for indicator_id in _SNAPSHOT_OLD_PERIOD_INDICATORS
+        for item in (
+            len(_identity_indicator_prefix(indicator_id)),
+            _identity_indicator_prefix(indicator_id),
+        )
+    )
+    return (cursor, at, cutoff, daily_cutoff, *prefixes)
+
+
 _SNAPSHOT_PERSIST_DEADLINE_SECONDS = 900
 _SNAPSHOT_MAX_ROWS = 500_000
 _SNAPSHOT_READ_DEADLINE_SECONDS = _SNAPSHOT_PERSIST_DEADLINE_SECONDS
@@ -365,6 +401,8 @@ class ObservationStore:
         # Refetches append a new fingerprint. The snapshot keeps one winning
         # vintage per identity; counting every revision trips the row cap
         # before later winning rows are read (2026-09-23 backfill).
+        # Exception ids are the identity prefix. Parsing payload to name them
+        # read every discarded comparative body (PERF-100).
         cutoff = utc("2006-12-31T00:00:00Z")
         daily_cutoff = utc("2018-07-01T00:00:00Z")
         latest, cursor = {}, 0
@@ -374,8 +412,8 @@ class ObservationStore:
                 raise RuntimeError("AI snapshot history exceeds bounded read budget")
             try:
                 page = self._query(
-                    f"SELECT id,payload FROM ai_cycle_observations WHERE id > ? AND available_at <= ? AND period_end >= ? AND (period_end >= ? OR json_extract(payload,'$.indicator_id') IN ('F1','F2','H1','H2','P2')) ORDER BY id LIMIT {_SNAPSHOT_PAGE_SIZE}",
-                    (cursor, at, cutoff, daily_cutoff),
+                    _snapshot_page_sql(),
+                    _snapshot_page_args(cursor, at, cutoff, daily_cutoff),
                 )
             except Exception as exc:
                 if "no such table: ai_cycle_observations" in str(exc):
