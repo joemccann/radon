@@ -115,7 +115,10 @@ def rig(tmp_path):
             (install / "loops" / "doc.env").write_text("".join(f'{k}="{v}"\n' for k, v in body.items()))
 
         def env(self, **stub_env):
-            return {"PATH": f"{bin_dir}:{os.environ['PATH']}", "HOME": str(home), "CALLS": str(calls),
+            # PATH_SUFFIX replaces the ambient PATH, so a test can pin what the
+            # runner can actually resolve.
+            suffix = stub_env.pop("PATH_SUFFIX", os.environ["PATH"])
+            return {"PATH": f"{bin_dir}:{suffix}", "HOME": str(home), "CALLS": str(calls),
                     "RADON_MODEL_CLIENTS_ROOT": str(clients),
                     "RADON_RUNNER_CURL": str(bin_dir / "curl"),
                     "RADON_RUNNER_RETRY_PAUSE": "0", "RADON_RUNNER_PYTHON": sys.executable, **stub_env}
@@ -920,6 +923,32 @@ def test_a_declared_detached_pid_outside_the_clone_is_reaped_and_an_undeclared_o
     survivor = int(stranger.read_text())
     try:
         os.kill(survivor, 0)
+    finally:
+        os.kill(survivor, signal.SIGKILL)
+
+
+# The runner's own PATH (run_loop.sh RUNNER_PATH and the root-owned plist) has
+# no /usr/sbin, where macOS keeps lsof, so the sweep must resolve it itself.
+NO_SBIN_PATH = f"/usr/bin:/bin:{Path(sys.executable).parent}"
+
+
+def test_a_detached_process_is_reaped_with_the_runners_own_path(rig, tmp_path):
+    pidfile = tmp_path / "detached.pid"
+    rig.run(PATH_SUFFIX=NO_SBIN_PATH, STUB_GROK=DETACH.format(cwd=".", out=pidfile))
+
+    assert _gone(int(pidfile.read_text()))
+
+
+@pytest.mark.skipif(Path("/proc/self/cwd").exists(),
+                    reason="the lsof fallback only runs where /proc is absent, as on the runner host")
+def test_an_unavailable_cwd_enumerator_is_reported_not_swallowed(rig, tmp_path):
+    pidfile = tmp_path / "detached.pid"
+    rig.run(PATH_SUFFIX=NO_SBIN_PATH, RADON_RUNNER_LSOF=str(tmp_path / "absent"),
+            STUB_GROK=DETACH.format(cwd=".", out=pidfile))
+
+    survivor = int(pidfile.read_text())
+    try:
+        assert "cannot enumerate process working directories" in rig.log()
     finally:
         os.kill(survivor, signal.SIGKILL)
 
