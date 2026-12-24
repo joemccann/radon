@@ -560,9 +560,12 @@ line here whenever you ship a security fix.**
   the same protocol, provider and model identity its subject uses, and reads
   the answer from the same output-text deltas a completed turn would show the
   reviewer. A token that appears only because the prompt was echoed is not
-  that answer. A test pins that correspondence so the control cannot drift
-  back to a cheaper route or a substring of the body. A green check on a
-  neighbouring route is a missing control, not a passing one.
+  that answer. The request SHAPE is part of that identity: the probe carries
+  the fields and the tool set its subject always sends, because a provider
+  that refuses one of them refuses every real turn while a barer probe still
+  answers. A test pins that correspondence so the control cannot drift
+  back to a cheaper route, a barer request or a substring of the body. A green
+  check on a neighbouring route is a missing control, not a passing one.
   (`scripts/tests/test_nightly_toolchain_update.py`)
 
 - **A model's answer is untrusted input, and a choice answer is only one of the

@@ -162,9 +162,16 @@ def require_subscription_status(status):
 SMOKE_PROMPT = 'Reply exactly RADON_TOOLCHAIN_OK.'
 
 
+# The reviewer never sends a bare prompt: the codex agent offers its local
+# shell on every turn. A provider that refuses that element refuses every
+# review turn, so a probe without it reports a reviewer that reviews nothing.
+REVIEWER_TOOLS = ({'type': 'local_shell'},)
+
+
 def reviewer_request(policy):
     """The reviewer's own wire shape: a streaming Responses turn on the pinned agent model."""
     return {'model': policy['smoke_model'], 'store': False, 'stream': True,
+            'tools': [dict(tool) for tool in REVIEWER_TOOLS], 'tool_choice': 'auto',
             'input': [{'role': 'user', 'content': [{'type': 'input_text', 'text': SMOKE_PROMPT}]}]}
 
 
