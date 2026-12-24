@@ -66,3 +66,41 @@ def test_bridge_never_exposes_private_failure_diagnostics():
             _post(handle, '/v1/responses', {})
         assert error.value.code == 503
         assert b'secret-provider-diagnostic' not in error.value.read()
+
+
+def _gateway_error(code, status, attempted):
+    from model_gateway.client import GatewayError
+    def gateway(*a, **k):
+        raise GatewayError(code, 'Available model providers were exhausted', status, attempted=attempted)
+    return gateway
+
+
+def test_bridge_reports_a_deterministic_provider_refusal_as_not_retryable():
+    """A refused request shape must not read to the CLI as a transient outage it should retry."""
+    from model_gateway.cli_bridge import bridge
+    with bridge(gateway=_gateway_error('exhausted', 503, ('codex:http_400',))) as handle:
+        with pytest.raises(urllib.error.HTTPError) as error:
+            _post(handle, '/v1/responses', {'model': 'gpt-6.1-sol', 'tools': [{'type': 'local_shell'}]})
+    assert error.value.code == 400
+    body = json.loads(error.value.read())
+    assert body['error']['code'] == 'exhausted'
+    assert body['error']['attempted'] == ['codex:http_400']
+    assert 'providers were exhausted' not in json.dumps(body)
+
+
+def test_bridge_keeps_a_transient_gateway_failure_retryable():
+    from model_gateway.cli_bridge import bridge
+    with bridge(gateway=_gateway_error('exhausted', 503, ('codex:http_503', 'codex:http_429'))) as handle:
+        with pytest.raises(urllib.error.HTTPError) as error:
+            _post(handle, '/v1/responses', {'model': 'gpt-6.1-sol'})
+    assert error.value.code == 503
+    assert json.loads(error.value.read())['error']['code'] == 'exhausted'
+
+
+def test_bridge_keeps_a_mixed_ladder_outcome_retryable():
+    """One refused rung does not prove the request itself is refused."""
+    from model_gateway.cli_bridge import bridge
+    with bridge(gateway=_gateway_error('exhausted', 503, ('codex:http_400', 'grok:http_500'))) as handle:
+        with pytest.raises(urllib.error.HTTPError) as error:
+            _post(handle, '/v1/responses', {'model': 'gpt-6.1-sol'})
+    assert error.value.code == 503
