@@ -11,6 +11,7 @@ Archived session artifacts live in [`docs/archive/`](archive/).
 | Topic | Doc |
 |-------|-----|
 | Developer runbook, gates, calculations | [`CLAUDE.md`](../CLAUDE.md) |
+| Product principles and how work is prioritized | [`docs/PRODUCT.md`](PRODUCT.md) |
 | Authoring toolchain (agents, verification) | [`DEVELOPMENT.md`](../DEVELOPMENT.md) |
 | Operator contributing rules: require owner review for CI workflow changes | [`CONTRIBUTING.md`](../CONTRIBUTING.md) |
 | Security reports | [`SECURITY.md`](../SECURITY.md) |

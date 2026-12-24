@@ -242,7 +242,7 @@
         "cloud/scripts/radon-docker-gw.sh",
         "cloud/scripts/drift_audit.py"
       ],
-      "owners": ["cloud/CLAUDE.md"],
+      "owners": ["cloud/CLAUDE.md", ".claude/rules/cloud-deploy.md", ".claude/rules/cloud-runtime.md", ".claude/rules/cloud-systemd.md"],
       "note": "Deploy/provisioning contracts (preflight fallback, shim trust gates, control-plane sync) drifted twice in one cycle (DOC-104/105); cloud/CLAUDE.md is their owner."
     },
     {

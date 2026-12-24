@@ -10,6 +10,8 @@ Brand: `docs/brand-identity.md` · Structures: `docs/options-structures.{json,md
 
 Sub-directory CLAUDE.md files auto-load when cwd is anywhere under that subtree. Only the relevant subset is in context for any given session.
 
+Detail for `web/` and `cloud/` lives in `.claude/rules/<web|cloud>-*.md`, scoped by `paths`: a rule loads when you open a file it names. If you change such a file without opening it (`sed -i`, a script), read its rule first. `.claude/rules/lessons.md` always loads; the incidents behind it are in `tasks/lessons.md`.
+
 - **`web/CLAUDE.md`** — Next.js frontend: calculations, components cheat sheet, theme system, cache contract, combo / BAG order guardrails, IB error rendering, build constraint, mobile shell.
 - **`site/CLAUDE.md`** — radon.run marketing site (Next 16 + Tailwind v4, atomic design): the "Editorial Quant Research" direction, the product-plate screenshot methodology (chrome-cdp capture + `radon-user` anonymization + theme-aware light/dark + cookie-gated newsfeed image-wait + the portfolio recreation), the ⛔ PII rule (plates still show real account FIGURES), and Vercel auto-deploy on push to main.
 - **`scripts/CLAUDE.md`** — Python conventions: client ID ranges, IB request bounding, high-throughput patterns, journal lot-matched basis, entry-date resolution.
@@ -25,6 +27,7 @@ Read `tools/codemap/architecture.json` before searching for a module or reconstr
 
 ## Reference docs — read explicitly when needed
 
+- `docs/PRODUCT.md` — what Radon is for, and how to choose what to work on
 - `docs/evaluation.md` — 7-milestone trade eval pipeline + signal interpretation + intraday dark-pool interpolation
 - `docs/reports.md` — HTML report templates + P&L card spec
 - `docs/ib-gateway-recovery.md` — 2FA push lock + backoff ladder + watchdog self-heal state machine
@@ -85,7 +88,7 @@ Any gate fails → stop. Name the gate.
 ## Testing & Verification (TDD is the default)
 
 - Write a failing test that reproduces the bug BEFORE fixing it, then make it pass.
-- After any UI change, verify live in the browser (Playwright or claude-in-chrome) and capture a screenshot as evidence — do not claim a fix works based on tests alone.
+- After any UI change, run the `verify` skill: drive the page in the browser (Playwright or claude-in-chrome) and capture a screenshot as evidence — do not claim a fix works based on tests alone.
 - If tests pass/fail inconsistently, re-run the suspect test file in isolation before concluding your change caused it; test-ordering pollution and pre-existing flake are common in this repo.
 - Always confirm `pwd` before running vitest/pytest — cwd drift has repeatedly produced bogus failures.
 - **Local suites are worker-budgeted.** `pytest -n auto` resolves to half the cores and an explicit `-n N` above that is clamped to it (root `conftest.py`); vitest runs `maxWorkers: 50%` (`vitest.workers.ts`). CI keeps every core. Never run pytest and vitest at the same time on the laptop. Overrides: `PYTEST_XDIST_AUTO_NUM_WORKERS` (lifts the pytest budget), `VITEST_MAX_WORKERS`.
