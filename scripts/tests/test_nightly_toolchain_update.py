@@ -394,3 +394,30 @@ def test_reviewed_override_must_be_an_exact_pin(tmp_path, override):
     (package / 'package.json').write_text(json.dumps({'overrides': override}))
     with pytest.raises(RuntimeError, match='unpinned'):
         toolchain.reviewed_overrides(package)
+
+
+def test_reviewer_probe_carries_the_reviewer_agents_own_tool_set():
+    """The codex reviewer offers its local shell on every turn; the probe must too."""
+    request = toolchain.reviewer_request(POLICY)
+    assert request['tools'] == [{'type': 'local_shell'}]
+    assert request['tool_choice'] == 'auto'
+
+
+def test_readiness_fails_closed_when_the_provider_refuses_the_reviewers_tool_set(tmp_path, monkeypatch):
+    """A provider that refuses local_shell refuses every review turn, so readiness must refuse too."""
+    from model_gateway import client
+    from model_gateway.client import GatewayError
+    _installed(tmp_path)
+    monkeypatch.setattr(toolchain, 'run', lambda args, **kw: 'codex-cli 0.162.1')
+
+    def answer(operation, payload, **kw):
+        if operation != 'native':
+            return {'text': 'RADON_TOOLCHAIN_OK'}
+        if payload['request'].get('tools'):
+            raise GatewayError('exhausted', 'Available model providers were exhausted', 503,
+                               attempted=('codex:http_400',))
+        return {'status': 200, 'body': REVIEWER_STREAM, 'content_type': 'text/event-stream'}
+
+    monkeypatch.setattr(client, 'request', answer)
+    with pytest.raises(RuntimeError):
+        toolchain.smoke(tmp_path, POLICY, inference=True)
