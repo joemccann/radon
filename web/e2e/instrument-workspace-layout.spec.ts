@@ -21,7 +21,10 @@ async function installFixtures(page: Page, theme: "light" | "dark") {
   let newsState: NewsState = "populated";
   const placements: string[] = [];
   const pageErrors: string[] = [];
-  page.on("pageerror", (error) => pageErrors.push(error.message));
+  page.on("pageerror", (error) => {
+    // The stub Clerk host never resolves; clerk-js reports that seconds into a run.
+    if (!error.message.includes("failed_to_load_clerk_js")) pageErrors.push(error.message);
+  });
   await page.clock.setFixedTime(new Date(NOW));
   await page.addInitScript((value) => localStorage.setItem("theme", value), theme);
   await page.route("**/api/**", (route) => {
