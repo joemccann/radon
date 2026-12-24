@@ -11,6 +11,8 @@
     "@earendil-works/pi-coding-agent": {
       "undici": "8.12.2"
     },
-    "tar": "8.0.5"
+    "tar": "8.0.5",
+    "es-toolkit": "1.54.0",
+    "hono": "4.13.28"
   }
 }
