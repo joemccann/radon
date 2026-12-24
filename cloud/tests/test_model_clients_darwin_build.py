@@ -73,6 +73,23 @@ def test_darwin_payload_and_native_smoke_are_required_image_gates():
     assert 'npm ci --ignore-scripts' in workflow
 
 
+def test_signature_gate_checks_every_binary_the_builder_exports():
+    import importlib.util
+    import re
+    exported=set(re.findall(r"^\s+\['([^']+)',\s+'@", BUILDER.read_text(), re.M))
+    assert exported
+    workflow=(ROOT/'.github/workflows/app-images.yml').read_text()
+    match=re.search(r'^ *for cli in ([^;\n]+); do', workflow, re.M)
+    assert match, 'darwin signature gate has no cli loop'
+    signed=set(match.group(1).split())
+    spec=importlib.util.spec_from_file_location('mac_gateway', ROOT/'cloud/scripts/mac_model_gateway.py')
+    mac=importlib.util.module_from_spec(spec); spec.loader.exec_module(mac)
+    spec=importlib.util.spec_from_file_location('model_clients', ROOT/'cloud/scripts/model_clients.py')
+    clients=importlib.util.module_from_spec(spec); spec.loader.exec_module(clients)
+    assert signed==exported==set(mac.COMMANDS)==set(clients.DARWIN_COMMANDS)
+    assert 'codex-code-mode-host' in signed
+
+
 @pytest.mark.skipif(not shutil.which('node'),reason='Node toolchain unavailable')
 def test_a_codex_package_without_its_code_mode_host_is_refused(tmp_path):
     root,helpers=source(tmp_path);out=tmp_path/'out'

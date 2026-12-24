@@ -1605,3 +1605,10 @@ Per-finding pre-commit focused gates passed 133 (T-538), 361 (T-540), 8 (T-541) 
 | ID | Status | Evidence |
 |---|---|---|
 | T-644 | DONE | Dropped `skip_cache=` left the budget case green and the entry test failed `assert 'MISSING' != 'MISSING'` (`/tmp/t644-red.log`). Empty disable tuple failed on `"0"` (`/tmp/t644-off-red.log`). `open` raising failed `FileExistsError` (`/tmp/t644-fallopen-red.log`). Restored product source. Green 4 passed (`/tmp/t644-green.log`); focused 4 passed ×3. Product source unchanged. Closing rounds: pytest r1 credentials clock flake then serial 2 passed; r2/r3 20,826 passed / 12 skipped. Vitest 11,831 passed / 21 skipped each round. Cloud r1/r3 58 failed / 4,377 passed / 23 skipped; r2 hung-upstream load flake then serial 1 passed. 0 added / 0 removed against `5c33909f2`. |
+
+## 2026-12-23
+
+| ID | Status | Evidence |
+|---|---|---|
+| T-645 | DONE | Installed-agent suffix left the old check green (`/tmp/t645-mutation.log`, 1 passed). Pin assertion failed `9.9.9 != 2.1.311` (`/tmp/t645-red.log`). Restored `native.py`. Green 1 passed (`/tmp/t645-green.log`); focused 19 passed. Product source unchanged. Closing rounds: pytest r1/r2 20,867 passed / 12 skipped; r3 credentials clock flake then serial 2 passed. Vitest 11,831 passed / 21 skipped each round. Cloud 58 failed / 4,379 passed / 23 skipped each round, 0 added / 0 removed against `5c7db5a99`. |
+| T-646 | DONE | Dropping `codex-code-mode-host` left the codesign substring green and failed the set equality (`/tmp/t646-red.log`, 1 failed / 1 passed). Restored the workflow loop. Green 1 passed (`/tmp/t646-green.log`); focused 6 passed. Product source unchanged. Closing rounds: same as T-645. |
