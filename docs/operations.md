@@ -666,7 +666,10 @@ and retains rollback state. That smoke drives the reviewer's own wire path, a
 streaming Responses turn on the pinned agent model, not only the model
 service's chat route: the two resolve to different providers, and readiness
 reads the reply from output-text deltas of a completed turn, so a reviewer
-that cannot answer no longer reports ready. The reviewed manifest in
+that cannot answer no longer reports ready. The probe also carries the pinned
+agent's own tool set, because a provider route can serve a bare prompt while
+refusing the local-shell element the agent sends on every turn; readiness then
+fails closed instead of handing the audit a reviewer that fails every batch. The reviewed manifest in
 `scripts/runner/toolchain/` is the pin of record: staging accepts the security
 overrides it carries beyond the policy's own pins, provided each one is an
 exact version, and a resolved newer candidate carries those overrides forward
