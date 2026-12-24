@@ -290,6 +290,26 @@ class UploadTests(unittest.TestCase):
                 self.assertRaises(DropboxError):
             self.writer.upload(self.local, REMOTE)
 
+    def test_decomposed_name_matches_the_composed_path_dropbox_returns(self):
+        # 2026-12-24: marketdesk.ai sent n + U+0303, Dropbox answered with U+00F1.
+        sent = '/Radon/MarketDesk/2026/December/Dec 20/JP Morgan/El Nin\u0303o still strong.pdf'
+        stored = sent.replace('n\u0303', '\u00f1')
+        body = json.dumps(file_metadata(self.data, stored)).encode()
+        for already_present in (False, True):
+            replies = [self.conflict()] * already_present + [FakeResponse(body)]
+            with self.subTest(already_present=already_present), \
+                    patch.object(dw.urllib.request, 'urlopen', Wire(*replies)):
+                result = self.writer.upload(self.local, sent)
+                self.assertEqual(result.path_lower, stored.lower())
+                self.assertEqual(result.already_present, already_present)
+
+    def test_a_different_letter_is_still_a_path_mismatch(self):
+        sent = REMOTE.replace('fed-cuts', 'El Nin\u0303o')
+        meta = file_metadata(self.data, REMOTE.replace('fed-cuts', 'El Nino'))
+        with patch.object(dw.urllib.request, 'urlopen', Wire(FakeResponse(json.dumps(meta).encode()))), \
+                self.assertRaisesRegex(DropboxError, 'path mismatch'):
+            self.writer.upload(self.local, sent)
+
     def test_invalid_json_response_raises(self):
         with patch.object(dw.urllib.request, 'urlopen', Wire(FakeResponse(b'<html>'))), \
                 self.assertRaises(DropboxError):
