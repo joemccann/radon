@@ -301,3 +301,55 @@ def test_previous_invalid_size_or_missing_chunk_refuses_without_cache(monkeypatc
     monkeypatch.setattr(http, "hrana_query", lambda sql, args: [(NOW.isoformat(), size)] if "length(payload)" in sql else [(part,)])
     with pytest.raises(RuntimeError, match="retention"):
         scan._read_previous()
+
+
+def _stamp(text):
+    stamp = datetime.strptime(text, "%Y-%m-%d %H:%M:%S").replace(tzinfo=scan.ET)
+    return {"time": text, "millis": int(stamp.timestamp() * 1000), "zone": "America/New_York"}
+
+
+def _labeled_history(clock, session="2026-12-24"):
+    """SQL_DAILY bars whose end clock is the only schema change."""
+    data = deepcopy(FIXTURE["highs"])
+    daily = [item for item in data["history"]["intervals"]
+             if item.get("source") == "SQL_DAILY" and item.get("close") is not None]
+    interior = daily[len(daily) // 2]
+    interior_day = interior["end"]["time"][:10]
+    interior["end"] = _stamp(f"{interior_day} {clock}")
+    last = data["history"]["intervals"][-1]
+    last["start"] = _stamp(f"{session} 09:30:00")
+    last["end"] = _stamp(f"{session} {clock}")
+    return data, interior_day, float(scan._decimal(interior["close"])), float(scan._decimal(last["close"]))
+
+
+def test_sql_daily_13_00_close_label_is_a_completed_observation():
+    # 2026-12-25 00:30 UTC is the timer that paged. 13:00 ET is the vendor early-close stamp.
+    data, interior_day, interior_value, session_value = _labeled_history("13:00:00")
+    now = datetime(2026, 12, 25, 0, 30, tzinfo=timezone.utc)
+    result = scan.parse_stockcharts_history(raw(data), "!NEWHINYC", now=now)
+    by_date = {row["date"]: row["value"] for row in result["rows"]}
+    assert by_date[interior_day] == interior_value
+    assert by_date["2026-12-24"] == session_value
+    assert result["rows"][-1]["date"] == "2026-12-24"
+
+
+def test_13_00_label_before_18_et_is_not_completed():
+    data, interior_day, interior_value, _session_value = _labeled_history("13:00:00")
+    now = datetime(2026, 12, 24, 18, tzinfo=timezone.utc)  # 13:00 ET, before the 18:00 completion gate
+    result = scan.parse_stockcharts_history(raw(data), "!NEWHINYC", now=now)
+    by_date = {row["date"]: row["value"] for row in result["rows"]}
+    assert by_date[interior_day] == interior_value
+    assert "2026-12-24" not in by_date
+
+
+def test_other_close_clock_still_fails():
+    data, _day, _interior, _session = _labeled_history("15:00:00")
+    with pytest.raises(ValueError, match="Daily breadth OHLC or close label changed"):
+        scan.parse_stockcharts_history(raw(data), "!NEWHINYC", now=datetime(2026, 12, 25, 0, 30, tzinfo=timezone.utc))
+
+
+def test_unequal_ohlc_at_13_00_still_fails():
+    data, _day, _interior, _session = _labeled_history("13:00:00")
+    data["history"]["intervals"][-1]["high"] = data["history"]["intervals"][-1]["close"] + 1
+    with pytest.raises(ValueError, match="Daily breadth OHLC or close label changed"):
+        scan.parse_stockcharts_history(raw(data), "!NEWHINYC", now=datetime(2026, 12, 25, 0, 30, tzinfo=timezone.utc))
