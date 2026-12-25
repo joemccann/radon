@@ -1,3 +1,16 @@
+# Latent crowding diagnostic (2026-12-25)
+
+- [x] T1 depends_on: [] Verify the portfolio risk interface, history and observation timing.
+- [x] T2 depends_on: [T1] Fit long-only latent memberships, quantify shared exposure and report data gaps.
+- [x] T3 depends_on: [T2] Compare incremental forward drawdown and liquidation event forecasts in walk-forward tests.
+- [x] T4 depends_on: [T3] Verify CLI, guardrail isolation, edge cases and document limitations.
+
+## Review
+
+- 51 focused tests passed, including 25 existing portfolio risk tests. Both new modules reached 100% statement and branch coverage. Ruff passed.
+- Historical example, 388 forecasts. Drawdown MAE rose 0.17 bp, interval includes zero. Observed liquidations unavailable. The diagnostic is read-only.
+- Verification used a scoped checkout with SQLite and offline fixtures. No live portfolio access or full monorepo CI.
+
 # CVE parse5 + transformers floors (2026-12-22)
 
 - [x] T1 depends_on: [] Failing tests: parse5>=8.1.1 in bun.lock; SLM transformers>=5.25.0; gateway hub/transformers compatibility.
