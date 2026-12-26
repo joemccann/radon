@@ -108,6 +108,7 @@ load_config() {
   KEEP_PATHS=""
   PHASES=""
   GH_GUARD=0
+  REQUIRE_RESULT=0
   PRE_RUN=""
   POST_RUN=""
   DEADMAN_LABEL=""
@@ -663,6 +664,14 @@ run_agent() {
   if [[ "$AGENT_RC" == 0 && "$agent" == grok ]] \
     && ! LC_ALL=C grep -aq '[^[:space:]]' < <(tail -c "+$((output_start + 1))" "$LOG"); then
     log "grok exited 0 with no output"
+    AGENT_RC=$EMPTY_OUTPUT
+  fi
+  # Every runner prompt ends with a RESULT: line. A clean exit without one
+  # from this rung did no task (2026-12-25/26: grok printed only its hooks
+  # banner, exited 0 in two seconds, and the night scored an unrun audit).
+  if [[ "$AGENT_RC" == 0 && "$REQUIRE_RESULT" == 1 ]] \
+    && ! LC_ALL=C grep -aq 'RESULT:' < <(tail -c "+$((output_start + 1))" "$LOG"); then
+    log "$agent exited 0 without a RESULT line"
     AGENT_RC=$EMPTY_OUTPUT
   fi
   reap_leftovers

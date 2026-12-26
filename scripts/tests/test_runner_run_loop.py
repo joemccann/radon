@@ -279,6 +279,53 @@ def test_a_silent_grok_rerun_cannot_pass_on_the_same_days_earlier_output(rig):
     assert "audited-through" not in _gh_argv(rig)
 
 
+def test_a_rung_without_a_result_line_falls_through_when_the_loop_requires_one(rig):
+    # 2026-12-25/26 ci-performance: grok printed only "Hooks loaded with 6
+    # errors" and exited 0 in two seconds. Non-blank output passed the
+    # empty-output check, so the night scored an audit that never ran.
+    rig.configure(AGENTS="grok codex", REQUIRE_RESULT="1",
+                  DEADMAN_LABEL="testing-nightly", DEADMAN_TITLE="Nightly testing runner")
+    proc = rig.run(
+        STUB_PR_URL="",
+        STUB_GROK="echo 'Hooks loaded with 6 errors. See /hooks or grok inspect.'; exit 0",
+        STUB_CODEX="echo 'RESULT: no PR - nothing cleared the bar'; exit 0",
+    )
+    assert proc.returncode == 0, rig.log()
+    assert rig.called() == ["grok", "codex"]
+    assert "grok exited 0 without a RESULT line" in rig.log()
+    assert rig.notification()["title"] == "radon doc: done via codex"
+
+
+def test_every_rung_without_a_result_line_fails_the_night_and_posts_no_audited_sha(rig):
+    rig.configure(AGENTS="grok codex", REQUIRE_RESULT="1",
+                  DEADMAN_LABEL="testing-nightly", DEADMAN_TITLE="Nightly testing runner")
+    proc = rig.run(STUB_PR_URL="", STUB_GROK="echo 'Hooks loaded'; exit 0", STUB_CODEX="echo done; exit 0")
+    assert proc.returncode == 1, rig.log()
+    note = rig.notification()
+    assert note["title"] == "radon doc: FAILED"
+    assert "grok=65" in note["message"] and "codex=65" in note["message"]
+    audit = _one_phase(rig, "audit")
+    assert "state=failed" in audit and "audited-through=" not in audit
+
+
+def test_a_result_line_from_an_earlier_rung_does_not_pass_a_later_one(rig):
+    rig.configure(AGENTS="grok codex", REQUIRE_RESULT="1")
+    proc = rig.run(STUB_GROK="echo 'RESULT: no PR - x'; exit 3", STUB_CODEX="echo done; exit 0")
+    assert proc.returncode == 1, rig.log()
+    assert "codex exited 0 without a RESULT line" in rig.log()
+
+
+def test_without_require_result_a_rung_needs_no_result_line(rig):
+    proc = rig.run(STUB_GROK="echo 'Hooks loaded'; exit 0")
+    assert proc.returncode == 0, rig.log()
+    assert rig.called() == ["grok"]
+
+
+def test_the_grok_ladder_loops_require_a_result_line():
+    for loop in ("ci-performance", "documentation", "performance", "reliability", "testing"):
+        assert _loop_env_assignments(loop).get("REQUIRE_RESULT") == "1", loop
+
+
 def test_only_grok_is_held_to_the_output_check(rig):
     proc = rig.run(STUB_QUIET="1", STUB_GROK="exit 3")
 
