@@ -242,8 +242,8 @@
         "cloud/scripts/radon-docker-gw.sh",
         "cloud/scripts/drift_audit.py"
       ],
-      "owners": ["cloud/CLAUDE.md"],
-      "note": "Deploy/provisioning contracts (preflight fallback, shim trust gates, control-plane sync) drifted twice in one cycle (DOC-104/105); cloud/CLAUDE.md is their owner."
+      "owners": ["cloud/CLAUDE.md", "docs/cloud-control-plane.md"],
+      "note": "Deploy/provisioning contracts (preflight fallback, shim trust gates, control-plane sync) drifted twice in one cycle (DOC-104/105); cloud/CLAUDE.md owns the rules and docs/cloud-control-plane.md owns the mechanics."
     },
     {
       "id": "mcp-hosted-auth",

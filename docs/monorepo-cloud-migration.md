@@ -78,7 +78,7 @@ The app/broker/demo boundaries are shown in the [network overview](spof-host-spl
    control-plane bundle without restarting any service or IB Gateway:
    ```bash
    # today: bootstrap refuses the radon-owned checkout; converge as root via
-   # root's own clone of the pinned remote (cloud/CLAUDE.md)
+   # root's own clone of the pinned remote (docs/cloud-control-plane.md)
    /usr/local/sbin/radon-deploy-root sync-control-plane
    ```
    Preserve the manifest preflight. The script acquires the deploy lock, refuses pending app/Gateway
@@ -128,7 +128,7 @@ copy of `cloud/` so canonical installed unit paths remain valid.
    `/var/lib/radon/control-plane-ready` exists, and do not treat
    `~/radon-cloud/.env` as a secret file. That path is retired.
 2. Recover an exact older SHA from the root provision store. The procedure
-   is in [cloud/CLAUDE.md](../cloud/CLAUDE.md#canonical-host-paths). It keeps
+   is in [the root provision store section](cloud-control-plane.md#root-provision-store). It keeps
    the exact-SHA and control-plane checks. It does not read the retired home
    env file.
 3. If the app tree was hard-reset badly, restore from the green marker and
@@ -222,7 +222,7 @@ the CI-tested release. The safe refresh sequence is therefore:
    test "$(sudo -u radon -H git -C /home/radon/radon rev-parse HEAD)" = "$TARGET_COMMIT"
    ```
 2. As root, run only the non-restarting bootstrap. It now reads root's own
-   clone of the pinned remote, never the checkout (`cloud/CLAUDE.md`,
+   clone of the pinned remote, never the checkout (`docs/cloud-control-plane.md`,
    "Root provision store"):
    ```bash
    /usr/local/sbin/radon-deploy-root sync-control-plane
