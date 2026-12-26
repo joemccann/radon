@@ -4,7 +4,18 @@ Python conventions shared across the script tree. Loaded automatically when cwd 
 
 ## Data Source Priority
 
-Yahoo Finance is **ABSOLUTE LAST RESORT**. Never make Yahoo the scheduled, primary, or only source for a series IB or UW can serve. Try IB every cycle (skip the socket only when `/health` `auth_state` is set and not `authenticated`), then Robinhood (`scripts/clients/robinhood_client.py` — official trading MCP, READ-ONLY, skipped cleanly when no credentials (access or refresh token) are configured; access tokens expire ~3 days, refreshed automatically via the 0600 token file `ROBINHOOD_MCP_TOKEN_FILE`), then UW, then Yahoo. Full order: IB > Robinhood > UW > Cboe > Yahoo. 2FA / unattended timers / "historical needs a gateway" do not skip IB or UW. Execution stays on IB — never call a place_*/cancel_* Robinhood tool.
+Full owner of the source order; the root `CLAUDE.md` keeps one line.
+
+1. Interactive Brokers (TWS / Gateway) — real-time
+2. Robinhood (official trading MCP, READ-ONLY; tokens in the 0600 file `$ROBINHOOD_MCP_TOKEN_FILE`, auto-refreshed — access tokens expire ~3 days) — primary after IB for commodity price data (daily closes, quotes, chains) so UW calls go to its unique endpoints; retail-crowding overlay. Never above IB; execution stays on IB. No dark pool, OTC, sweeps, GEX, or vol surface; options are NBBO/last + prior-close only.
+3. Unusual Whales (`$UW_TOKEN`) — dark pool, sweeps, alerts
+4. Cboe official index feeds — COR1M dashboard history, official VIX/VVIX daily closes. Other specialized official feeds (Treasury, FINRA) rank here when a script documents them as the source for that metric.
+5. Yahoo Finance — **ABSOLUTE LAST RESORT**
+6. Web scrape — after Yahoo
+
+Never make Yahoo the scheduled, primary, or only source for a series IB or UW can serve. Try IB every cycle. Skip the IB socket only when `/health` `auth_state` is set and not `authenticated`; then Robinhood (skipped cleanly when unconfigured); then UW; then Yahoo. Specialized official feeds (Cboe, Treasury, FINRA) may sit ahead of Yahoo when a script documents them as the source for that metric — the full order is IB > Robinhood > UW > Cboe > Yahoo. Clients live in `scripts/clients/`.
+
+Robinhood client: `scripts/clients/robinhood_client.py`, skipped cleanly when no credentials (access or refresh token) are configured. 2FA / unattended timers / "historical needs a gateway" do not skip IB or UW. Execution stays on IB — never call a place_*/cancel_* Robinhood tool.
 
 ---
 

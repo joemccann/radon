@@ -4,6 +4,24 @@ Live-trading operational concerns: IB Gateway connection modes, background servi
 
 ## Environment Variables
 
+### Credential files
+
+| File | Loaded by | Contains |
+|---|---|---|
+| `.env` (root) | python-dotenv | MenthorQ creds, Clerk JWKS / issuer / allowlist, optional local archive keys |
+| `web/.env` | Next.js | `UW_TOKEN`, `EXA_API_KEY`, `CEREBRAS_API_KEY`, Clerk keys. Anthropic / OpenAI / xAI: CLI subscription grants only; their prepaid keys are never read. This file does not hold `GEMINI_API_KEY`. Gemini Decision 2 reads that key on the model gateway only ([docs/external-services.md](external-services.md)) |
+| `~/.radon/secrets.db` + `secret_store.key` (host-local, never Turso) | FastAPI lifespan export — **store wins over `.env`** for registry names | Profile Credentials tab keys. Key loss = unrecoverable ciphertext. Runbook: [Encrypted credential store](#encrypted-credential-store-profile-credentials-tab) |
+
+**API keys** live in `.env` files. Never `~/.zshrc` unless fallback.
+
+### Clerk MFA (operator-scoped)
+
+Clerk's MFA policy is "available/optional"; the operator account has TOTP enrolled, so Clerk challenges it on every sign-in, while demo trial users (same instance, no enrolled factor) sign in with the first factor only. Clerk enforces this server-side before minting a session JWT, so Next.js middleware and FastAPI Bearer auth need no MFA-specific code. Do NOT flip the instance policy to "required for all users" — that would force every demo signup through second-factor enrollment.
+
+### Quoting `.env` values
+
+**`.env` values with `$` need single-quoting.** Bash `set -a; . file; set +a` shell-expands `$VAR` under `set -u` and aborts silently from systemd. Single-quote (`PASS='RX$abc!xyz'`) or use systemd `EnvironmentFile=` / `python-dotenv`. See `feedback_env_file_shell_expansion.md`.
+
 ### Web app (`web/.env`)
 
 ```bash
@@ -36,7 +54,7 @@ deploy preflight refuses without). Production values: `IB_GATEWAY_MODE=cloud`,
 `RADON_MODE=hetzner`;
 `IB_GATEWAY_HOST` is loopback on a combined or broker host and the broker's
 `10.0.0.4` on an app host. Read Flex query ids from the live env, never from a
-doc (root `CLAUDE.md` "Credentials").
+doc ([environment owner](../cloud/CLAUDE.md#environment-handling)).
 
 Seed `/etc/radon/env` through `cloud/scripts/post-setup.sh`, which stages the
 bytes in a root-only temporary directory before installing them `0640
