@@ -61,7 +61,7 @@ Applies under `web/`. Mirrors `web/CLAUDE.md`; prefer the Claude file if it is n
 - Never use `dangerouslySetInnerHTML` for broker text.
 - Preserve upstream status/detail from FastAPI through Next routes; do not collapse broker errors to 500.
 - Cancel/modify must use subprocess with original clientId; master client can see but cannot cancel/modify.
-- Confirm against refreshed open-order snapshots; disappearance after cancel = success.
+- Confirm against refreshed open-order snapshots. Disappearance is not a confirmed cancel: filled orders drop off too. Only `cancelOutcome=cancelled` means gone with no execution (`web/CLAUDE.md`, Cancel / Modify).
 - Clear VOL fields before modify by resetting `volatility` / `volatilityType` to IB sentinels.
 
 ## Calculation Invariants
