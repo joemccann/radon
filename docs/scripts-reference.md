@@ -12,7 +12,7 @@ This page is the human index of the CLI surface area. Each command maps to a scr
 | `garch-convergence [TICKERS]` | Cross-asset implied-versus-realized volatility divergence scan (scheduled default: largecaps = NDX+SPX curated pairs) |
 | `seasonal [TICKERS]` | Monthly seasonality analysis from EquityClock |
 | `analyst-ratings [TICKERS]` | Ratings, price targets, and recent changes. `fetch_analyst_ratings_rh.py` (the `/ticker/ratings` route) runs IB, then Robinhood consensus, then UW; `--changes-only` and evaluate go straight to UW for history |
-| `vcg` | VCG-R scan with VIX/VVIX/HYG regression and severity tiers |
+| `vcg` / `vcg-scan` | VCG-R scan with VIX/VVIX/HYG regression and severity tiers |
 | `gex-scan` | Gamma exposure scan with GEX flip, max magnet, put/call wall, bias |
 | `cri-scan` | Crash Risk Index with CTA exposure model |
 
@@ -20,7 +20,7 @@ This page is the human index of the CLI surface area. Each command maps to a scr
 
 | Command | Description |
 |---------|-------------|
-| `evaluate [TICKER]` | Full seven-milestone trade evaluation (see CLAUDE.md "Evaluation — 7 Milestones") |
+| `evaluate [TICKER]` | Full seven-milestone trade evaluation (see [`docs/evaluation.md`](evaluation.md)) |
 | `stress-test` | Interactive bear/base/bull scenario report for the current portfolio |
 | `risk-reversal [TICKER]` | IV-skew analysis for directional risk-reversal structures |
 
@@ -41,6 +41,7 @@ This page is the human index of the CLI surface area. Each command maps to a scr
 |---------|-------------|
 | `strategies` | Show the strategy registry |
 | `menthorq-cta` | Fetch or backfill institutional CTA positioning data manually |
+| `menthorq-{dashboard,screener,forex,summary,quin}` | MenthorQ tools |
 | `x-scan [@ACCOUNT]` | Fetch X sentiment through xAI |
 | `x-scan-browser [@ACCOUNT]` | Fetch X sentiment through browser scraping |
 | `commands` | Display the full command registry |
