@@ -32,8 +32,11 @@ valid matching sessions from 2003-01-02 through 2026-10-20, and paired all-null
 placeholders on 2012-10-29/30. Those two Sandy closures are independently documented
 by the [SEC](https://www.sec.gov/rules/sro/nysearca/2013/34-70097.pdf). Reject other
 unknown null rows, mismatched dates, duplicate dates, unknown identities, future
-sessions and nonfinite/negative values. SQL_DAILY timestamps carry a 16:00 ET label
-even on half-days; this is not a verified publication timestamp.
+sessions and nonfinite/negative values. SQL_DAILY timestamps use a 16:00 ET label
+on regular sessions and on half-days the vendor still stamps 16:00. A 13:00 ET
+end with equal open, high, low, and close is the published early-close label
+and remains one completed daily observation. Any other end clock is a schema
+change. Neither stamp is a verified publication timestamp.
 
 Keep published `0.0001` values exactly: 64 highs and 211 lows in this capture.
 Do not round them or infer they mean zero. Two low observations are literal zero.
