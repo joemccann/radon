@@ -204,3 +204,15 @@ both themes and phone/desktop, intervals, common brush/ranges, finite SVGs,
 source/sample/freshness labels, missing data, overflow and the exhaustive route
 inventory. The new browser spec is curated in CI. Final verification includes
 actual Turso rows/API content and authenticated production browser inspection.
+
+## Production installation and schedule
+
+`radon-high-low-line.service` and `.timer` are setup-listed and manifest-pinned;
+normal deploy installs both and enables daily 00:30 UTC sampling, weekends included,
+with a 300-second service deadline. Approved StockCharts `!NEWHINYC`/`!NEWLONYC`
+history is fetched with honest `radon/2.0` HTTP, no new credentials. Migration 0101
+stores daily and weekly rows; snapshot/health key `high-low-line` has a 26-hour
+window. Published fractional readings are preserved, cumulative baseline is zero
+before 2003-01-02, and errors preserve the last good snapshot. Source lag is a
+payload condition separate from writer health. API use is operator-only; no demo
+mirror.
