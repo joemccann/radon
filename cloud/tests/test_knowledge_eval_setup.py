@@ -10,7 +10,7 @@ import subprocess
 
 CLOUD = Path(__file__).resolve().parents[1]
 SETUP = CLOUD / "scripts" / "setup-vps.sh"
-OWNER = CLOUD / "CLAUDE.md"
+OWNER = CLOUD.parent / "docs" / "knowledge-embeddings.md"
 UNITS = (
     "radon-knowledge-eval.service",
     "radon-knowledge-eval.timer",

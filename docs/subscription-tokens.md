@@ -177,6 +177,21 @@ are upper case.
 
 ---
 
+### Installation and cadence
+
+Setup still derives the root-private `/etc/radon/subscription-tokens/env`
+before installing units, and each ordinary deploy refreshes it through
+`publish-subscription-env` after environment preflight and the job's pinned
+control-plane sync. Prestage precedes that sync and skips this publisher.
+The timer does not load that file. The gateway container reads the keeper
+token from its filtered copy of `/etc/radon/env`. Lifecycle and rollback:
+[service environment lifecycle](#service-environment-lifecycle).
+
+`radon-subscription-tokens.timer` runs every 30 minutes UTC (`Persistent=true`).
+Its oneshot only requests and polls a gateway-owned refresh job. Native probes,
+rotation and sealing run inside the gateway image. A dead codex or grok grant
+still pages a one-tap login link.
+
 ## States
 
 Evaluated per provider, every run.
