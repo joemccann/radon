@@ -37,6 +37,9 @@ NAMES = dict(zip(SYMBOLS, ("NYSE Common Stock Only New Highs", "NYSE Common Stoc
 SETTINGS = {"rsi_period": 14, "stoch_period": 14, "smoothing": "Wilder", "sar_start": 1,
             "sar_increment": 1, "sar_max": 1, "daily_ohlc": "close_only",
             "weekly_ohlc": "daily_cumulative_range", "default_interval": "weekly"}
+# Vendor SQL_DAILY end clocks. 16:00 remains the regular and legacy half-day stamp.
+# 13:00 is the published NYSE early-close stamp. Any other clock is still schema drift.
+_DAILY_CLOSE_LABELS = {time(13), time(16)}
 
 
 def _now(now=None):
@@ -104,7 +107,7 @@ def parse_stockcharts_history(raw, symbol, *, now=None):
         if item.get("source") != "SQL_DAILY" or day.weekday() >= 5 or key in CLOSURES:
             raise ValueError("Unexpected source interval")
         numbers = [_decimal(value) for value in values]
-        if len(set(numbers)) != 1 or end.time() != time(16):
+        if len(set(numbers)) != 1 or end.time() not in _DAILY_CLOSE_LABELS:
             raise ValueError("Daily breadth OHLC or close label changed")
         if now < datetime.combine(day, time(18), ET):
             continue
