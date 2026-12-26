@@ -14,6 +14,16 @@ The canonical developer runbook is `CLAUDE.md`. Read it before making changes. F
   - Python: pytest.
 - Docs stay a thin index. `docs/owners.json` maps path globs to one owner file. If you change a mapped path, update an owner in the same commit or write `docs-skip: <reason>` in the message. Do not add a changelog to README.
 
+## Behavioral guidelines
+
+**Think before coding.** State assumptions, surface tradeoffs, ask when unclear. Don't pick silently between interpretations.
+
+**Simplicity first.** Minimum code that solves the problem. No speculative features, abstractions for single-use code, "flexibility" not requested, or error handling for impossible scenarios. If 200 lines could be 50, rewrite.
+
+**Surgical changes.** Touch only what you must. Don't "improve" adjacent code/comments/formatting or refactor unrelated things. Match existing style. Remove orphans YOUR changes created; leave pre-existing dead code alone unless asked. Every changed line should trace to the user's request.
+
+**Goal-driven execution.** Transform tasks into verifiable goals ("add validation" → "write tests for invalid inputs, then make them pass"). State a brief plan for multi-step work. Strong success criteria let you loop independently.
+
 ## CI and deploy
 
 - The CI gate is `.github/workflows/ci.yml` (Vitest + pytest). It must be green before the deploy job runs.

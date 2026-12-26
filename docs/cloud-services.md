@@ -118,6 +118,15 @@ authentication through the [Gateway recovery owner](ib-gateway-recovery.md).
 
 `scripts/cloud.sh` runs a Step 0 preflight that scans the IPv4 routing table for a non-Tailscale tunnel interface (`utun*`, `ipsec*`, `ppp*`, `tun*`) owning a `default`, `0/1`, or `128.0/1` route — the signature of a third-party VPN (NordVPN, ProtonVPN, WireGuard, Cisco AnyConnect, Cloudflare WARP, OpenVPN, IKEv2, …) hijacking traffic. If found, the script bails before the TCP probe so the failure mode is named, not "Tailscale not running?". Tailscale's own interface is identified by its 100.64/10 IP and excluded, so `--exit-node` users don't false-positive. Interface-scoped routes (flag `I`, gateway `link#N`) are skipped too: macOS keeps one per point-to-point interface, including the idle `ipsec0-2` pairs Continuity creates with the host's own LAN address, and they never carry traffic (2026-10-23 false positive).
 
+### Startup checklist
+
+- [ ] `scripts/cloud.sh` (VPN preflight, probes radon-app:8321, exports VPS URLs, runs `next dev`)
+- [ ] `curl http://radon-app:8321/health` → `ib_gateway.auth_state: authenticated`; verify [readiness](ib-gateway-recovery.md#readiness-verification)
+- [ ] VPS timers own reconciliation and CRI (`ssh root@radon-app radon status`); exits are placed by hand
+- [ ] Market hours: `TZ=America/New_York date +"%A %H:%M"` (9:30–16:00 ET, Mon–Fri)
+
+`scripts/dev` is the `bun run dev` wrapper and accepts only the `cloud-thin` profile.
+
 ## Deployment
 
 ### Production layout on Hetzner
@@ -240,6 +249,35 @@ the `/journal` and `/orders` pages derive their view from the same rows:
 
 `blotter.json` and `trade_log.json` are retired. A post-deploy hook archived
 the production copies under `~/retired-json/`.
+
+## Data persistence and retired local stores
+
+The production database is `libsql://radon-joemccann.aws-us-west-2.turso.io`.
+Every production Linux process reads and writes that same Turso DB direct-to-cloud.
+
+- All scanner/indicator/journal writes must go through Turso, not host-local disk. Reads should be Turso-first. Host-local SQLite files are ephemeral on the VPS and will silently lose data after deploys.
+- When adding a new persisted table, include a migration and verify the row lands in Turso in production before calling the task done.
+- Schema: `scripts/db/migrations/0001_init.sql`. Writers: `scripts/db/writer.{js,py}`. Routes read Turso, then the last good read held in memory; never disk ([`web/CLAUDE.md`](../web/CLAUDE.md)).
+- JSON files in `data/` are written alongside for Python readers; Next.js routes do not read them.
+- Media posts use absolute `https://media.radon.run` URLs. `radon-newsfeed` writes the staging tree `/var/lib/radon/media/`; [publication](operations.md#public-media-publication) copies approved leaves to the tree Caddy serves.
+
+### Retired embedded replica
+
+`data/replica.db` (libsql embedded replica) decommissioned 2026-05-20. Must NOT exist on any Radon host. Safe to delete if it appears. The libsql embedded replica was retired after WAL conflicts between multi-writer-per-host and direct-cloud writers. No DB client can open a replica and no setting turns one on. Reads +30–60 ms (absorbed by SWR); WAL contention structurally impossible. See `feedback_libsql_replica_one_writer.md` and the database bullet under [Architecture](#architecture-tldr).
+
+### Retired JSON files
+
+Open positions, bankroll and exposure live in Turso `portfolio_snapshots`; trades in Turso `journal`. `portfolio.json`, `trade_log.json`, `orders.json`, `blotter.json` and `reconciliation.json` are retired: nothing may read them (`scripts/tests/test_legacy_json_source_truth.py`).
+
+### Runtime-owned and cache files in `data/`
+
+| File | Purpose |
+|---|---|
+| `data/watchlist.json` | Surveillance tickers |
+| `data/tag_taxonomy.json` | Auto-growing UPPERCASE tag list (gitignored, runtime-owned by newsfeed; canonical tags in Turso `tag_taxonomy`). Untracked 2026-07-15 — was force-tracked, but runtime mutation drifted it and tripped `deploy.sh`'s tracked-drift guard, blocking deploys. |
+| `data/{vcg,gex}.json` | Scan caches |
+| `data/leap.json` | LEAP IV-mispricing cache |
+| `data/price_history_cache/` | Auto-pruned at 500 |
 
 ## Bootstrap & disaster recovery
 
