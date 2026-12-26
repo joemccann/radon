@@ -354,7 +354,7 @@ def test_documented_admission_figures_match_the_computed_budget(monkeypatch):
     monkeypatch.setattr(api, '_model_file_present', lambda *args: False)
     absent = api.check_model_space()['filesystems'][0]
     figures = (str(present['required_bytes']), str(absent['required_bytes'] - present['required_bytes']), str(present['required_inodes']))
-    for doc in (CLOUD / 'CLAUDE.md', CLOUD.parent / 'docs/operations.md', CLOUD.parent / 'docs/model-gateway.md'):
+    for doc in (CLOUD.parent / 'docs/cloud-control-plane.md', CLOUD.parent / 'docs/operations.md', CLOUD.parent / 'docs/model-gateway.md'):
         text = doc.read_text()
         assert '8881176576' not in text and '201161' not in text, doc
         for figure in figures:
