@@ -25,29 +25,18 @@ Read `tools/codemap/architecture.json` before searching for a module or reconstr
 
 ## Reference docs — read explicitly when needed
 
-- `docs/PRODUCT.md`, `docs/DESIGN.md`, `docs/SECURITY.md` — product principles, design principles, threat model and approval policy. `REVIEW.md` — what a code review reports
-- `docs/evaluation.md` — 7-milestone trade eval pipeline + signal interpretation + intraday dark-pool interpolation
-- `docs/reports.md` — HTML report templates + P&L card spec
-- `docs/ib-gateway-recovery.md` — 2FA push lock + backoff ladder + watchdog self-heal state machine
-- `docs/options-structures.{json,md}` — structure taxonomy
-- `docs/brand-identity.md` — brand tokens, signal semantics, voice
-- `docs/cloud-services.md` — Hetzner runbook (services, schedulers, deploy)
-- `docs/grok-page-responder.md` — VPS P1 auto-fix + live-deploy Pushover
-- `docs/unusual_whales_api.md` — UW endpoint surface
-- `.agents/skills/stageshow/SKILL.md` — faux product UI stills and animations
-- `docs/quant-strategies.md` — systematic sleeve (quants.md ports): engine, registry, CLI, storage, execution bridge; runs outside the Four Gates
+Index: `docs/README.md`. Product, design, threat model: `docs/PRODUCT.md`, `docs/DESIGN.md`, `docs/SECURITY.md`. Review scope: `REVIEW.md`. Evaluation: `docs/evaluation.md`. Reports and P&L cards: `docs/reports.md`. Gateway / 2FA: `docs/ib-gateway-recovery.md`. P1 auto-fix: `docs/grok-page-responder.md`. Systematic sleeve (outside the Four Gates): `docs/quant-strategies.md`. Faux product UI: `.agents/skills/stageshow/SKILL.md`.
 
 ---
 
 ## Behavioral Guidelines
 
-**Think before coding.** State assumptions, surface tradeoffs, ask when unclear. Don't pick silently between interpretations.
+Full text: [CONTRIBUTING.md](CONTRIBUTING.md#behavioral-guidelines).
 
-**Simplicity first.** Minimum code that solves the problem. No speculative features, abstractions for single-use code, "flexibility" not requested, or error handling for impossible scenarios. If 200 lines could be 50, rewrite.
-
-**Surgical changes.** Touch only what you must. Don't "improve" adjacent code/comments/formatting or refactor unrelated things. Match existing style. Remove orphans YOUR changes created; leave pre-existing dead code alone unless asked. Every changed line should trace to the user's request.
-
-**Goal-driven execution.** Transform tasks into verifiable goals ("add validation" → "write tests for invalid inputs, then make them pass"). State a brief plan for multi-step work. Strong success criteria let you loop independently.
+- **Think first.** State assumptions and tradeoffs. Ask when unclear; never pick silently between interpretations.
+- **Simplicity first.** Minimum code that solves the problem. Nothing speculative.
+- **Surgical changes.** Every changed line traces to the request. Match existing style. Remove only orphans you created.
+- **Goal-driven.** Turn tasks into verifiable goals; give a brief plan for multi-step work.
 
 ---
 
@@ -65,12 +54,12 @@ Read `tools/codemap/architecture.json` before searching for a module or reconstr
 ## ⛔ Mandatory Rules
 
 1. **Be extremely terse.** See §Response Format — it is a hard rule, not a preference.
-2. **Red/green TDD always.** Vitest (unit), chrome-cdp / Playwright (E2E). Target 95% coverage.
+2. **Red/green TDD always.** See §Testing & Verification. Target 95% coverage.
 3. **E2E browser verification for all UI work.** Primary `chrome-cdp`, fallback Playwright (`web/playwright.config.ts`).
 4. **API keys** in `.env` files. Never `~/.zshrc` unless fallback.
 5. **No raw hex in UI.** Use brand tokens. 4px max border-radius on panels.
 6. **No em dashes in user-facing copy.**
-7. **Yahoo is last resort.** Never make Yahoo the scheduled, primary, or only source for a series IB or UW can serve. 2FA, unattended timers, and "historical needs a gateway" do not skip IB or UW. Try IB, then Robinhood (read-only MCP, when configured), then UW, then Yahoo.
+7. **Yahoo is last resort.** See §Data Source Priority.
 
 ## ⛔ Four Gates — Sequential, No Exceptions
 
@@ -85,13 +74,14 @@ Any gate fails → stop. Name the gate.
 
 ## Testing & Verification (TDD is the default)
 
-- Write a failing test that reproduces the bug BEFORE fixing it, then make it pass.
-- After any UI change, verify live in the browser (Playwright or claude-in-chrome) and capture a screenshot as evidence — do not claim a fix works based on tests alone.
-- If tests pass/fail inconsistently, re-run the suspect test file in isolation before concluding your change caused it; test-ordering pollution and pre-existing flake are common in this repo.
-- Always confirm `pwd` before running vitest/pytest — cwd drift has repeatedly produced bogus failures.
-- **Local suites are worker-budgeted.** `pytest -n auto` resolves to half the cores and an explicit `-n N` above that is clamped to it (root `conftest.py`); vitest runs `maxWorkers: 50%` (`vitest.workers.ts`). CI keeps every core. Never run pytest and vitest at the same time on the laptop. Overrides: `PYTEST_XDIST_AUTO_NUM_WORKERS` (lifts the pytest budget), `VITEST_MAX_WORKERS`.
-- **A gated action is tested at the wire, not at the button.** Any control that fires a network call from behind a guard (a `disabled` prop, an acknowledgement, a confirm step, an `okToSubmit` / `permitted` / `armed` flag) needs a test that clicks it in its ARMED state and asserts the REQUEST — full URL string, method, payload shape — plus a paired assertion that nothing fired while the gate was still closed. Stub `fetch` and render the component that OWNS the fetch, not a presentational child: a test that stops at a `vi.fn()` prop, at `button.disabled === false`, at label text, or at dialog visibility has verified the gate and nothing on the wire. Match the full path (`"/api/admin/services/radon-api.service/stop"`), never `url.includes("/api/…")`, so a wrong unit, action, or endpoint fails. Reference: `web/tests/admin-action-request-assertions.test.tsx`, `web/tests/chain-transmit-gate.test.tsx`.
-- **`react-hooks/exhaustive-deps` is a WARNING here and does not block CI.** Treat a `useCallback` handler whose dep array omits a guard or state value its body reads as a defect to fix on sight — that is exactly how an armed Transmit button shipped closed over a stale acknowledgement and silently sent no order (2026-08-27).
+Full rules and reference tests: [docs/testing.md](docs/testing.md).
+
+- Write the failing test BEFORE the fix. Vitest / pytest (unit), chrome-cdp / Playwright (E2E).
+- After any UI change, verify live in the browser and capture a screenshot; passing tests alone are not proof.
+- Inconsistent results: re-run the suspect file in isolation before blaming your change. Confirm `pwd` before vitest/pytest.
+- Never run pytest and vitest at the same time on the laptop ([worker budget](docs/testing.md#worker-budget)).
+- **A gated action is tested at the wire, not at the button.** Click the ARMED control, assert the full request (exact URL, method, payload), and assert nothing fired while the gate was closed. Render the component that owns the `fetch` ([how](docs/testing.md#gated-actions)).
+- **`react-hooks/exhaustive-deps` only warns in CI.** A `useCallback` whose deps omit a guard or state value it reads is a defect: fix on sight.
 
 ## UI Copy Rules
 
@@ -99,61 +89,35 @@ Any gate fails → stop. Name the gate.
 
 ## Data Source Priority
 
-1. Interactive Brokers (TWS / Gateway) — real-time
-2. Robinhood (official trading MCP, READ-ONLY; tokens in the 0600 file `$ROBINHOOD_MCP_TOKEN_FILE`, auto-refreshed — access tokens expire ~3 days) — primary after IB for commodity price data (daily closes, quotes, chains) so UW calls go to its unique endpoints; retail-crowding overlay. Never above IB; execution stays on IB. No dark pool, OTC, sweeps, GEX, or vol surface; options are NBBO/last + prior-close only.
-3. Unusual Whales (`$UW_TOKEN`) — dark pool, sweeps, alerts
-4. Cboe official index feeds — COR1M dashboard history, official VIX/VVIX daily closes. Other specialized official feeds (Treasury, FINRA) rank here when a script documents them as the source for that metric.
-5. Yahoo Finance — **ABSOLUTE LAST RESORT**
-6. Web scrape — after Yahoo
-
-Never make Yahoo the scheduled, primary, or only source for a series IB or UW can serve. Try IB every cycle. Skip the IB socket only when `/health` `auth_state` is set and not `authenticated`; then Robinhood (skipped cleanly when unconfigured); then UW; then Yahoo. Specialized official feeds (Cboe, Treasury, FINRA) may sit ahead of Yahoo when a script documents them as the source for that metric — the full order is IB > Robinhood > UW > Cboe > Yahoo. Clients live in `scripts/clients/`.
+**IB > Robinhood > UW > Cboe > Yahoo**, then web scrape. Try IB every cycle; skip its socket only when `/health` `auth_state` is set and not `authenticated`. 2FA, unattended timers and "historical needs a gateway" do not skip IB or UW. Never make Yahoo the scheduled, primary, or only source for a series IB or UW can serve. A documented official feed (Cboe, Treasury, FINRA) may be a metric's source. Robinhood is READ-ONLY; execution stays on IB. Per-source limits: [scripts/CLAUDE.md](scripts/CLAUDE.md#data-source-priority).
 
 ## Credentials
 
-| File | Loaded by | Contains |
-|---|---|---|
-| `.env` (root) | python-dotenv | MenthorQ creds, Clerk JWKS / issuer / allowlist, optional local archive keys |
-| `web/.env` | Next.js | `UW_TOKEN`, `EXA_API_KEY`, `CEREBRAS_API_KEY`, Clerk keys. Anthropic / OpenAI / xAI: CLI subscription grants only; their prepaid keys are never read. This file does not hold `GEMINI_API_KEY`. Gemini Decision 2 reads that key on the model gateway only ([docs/external-services.md](docs/external-services.md)) |
-| `~/.radon/secrets.db` + `secret_store.key` (host-local, never Turso) | FastAPI lifespan export — **store wins over `.env`** for registry names | Profile Credentials tab keys. Key loss = unrecoverable ciphertext. Runbook: `docs/operations.md` "Encrypted credential store" |
+Files and contents: [docs/operations.md](docs/operations.md#credential-files). Hetzner env and Flex query ids: [cloud/CLAUDE.md](cloud/CLAUDE.md#environment-handling).
 
-**Clerk MFA (operator-scoped):** Clerk's MFA policy is "available/optional"; the operator account has TOTP enrolled, so Clerk challenges it on every sign-in, while demo trial users (same instance, no enrolled factor) sign in with the first factor only. Clerk enforces this server-side before minting a session JWT, so Next.js middleware and FastAPI Bearer auth need no MFA-specific code. Do NOT flip the instance policy to "required for all users" — that would force every demo signup through second-factor enrollment.
-
-**Hetzner `.env` contract** (IB Flex query ids, Gateway mode, Backblaze B2 archive keys) and the Flex-id verification gotcha: `cloud/CLAUDE.md` § Environment Handling.
-
-**`.env` values with `$` need single-quoting.** Bash `set -a; . file; set +a` shell-expands `$VAR` under `set -u` and aborts silently from systemd. Single-quote (`PASS='RX$abc!xyz'`) or use systemd `EnvironmentFile=` / `python-dotenv`. See `feedback_env_file_shell_expansion.md`.
+- **The [encrypted store](docs/operations.md#encrypted-credential-store-profile-credentials-tab) wins over `.env`** for registry names. Losing `secret_store.key` = unrecoverable ciphertext.
+- Anthropic / OpenAI / xAI: CLI subscription grants only, never prepaid keys. Only the model gateway reads `GEMINI_API_KEY`.
+- **Never set Clerk MFA to "required for all users"**: it breaks demo signup ([why](docs/operations.md#clerk-mfa-operator-scoped)).
+- Single-quote `.env` values with `$` ([why](docs/operations.md#quoting-env-values)).
 
 ---
 
 ## Architecture
 
-Laptop dev is `scripts/cloud.sh`: Next.js only, attached to the VPS (FastAPI
-http://radon-app:8321 over Tailscale, wss://app.radon.run/ws,
-wss://app.radon.run/ws-headlines); env contract in
-[docs/cloud-services.md#mode-switch](docs/cloud-services.md#mode-switch).
-`scripts/dev` is the `bun run dev` wrapper and accepts only that profile.
-
-Next.js routes call FastAPI via `radonFetch()` (`web/lib/radonApi.ts`). **No `spawn()` from Next.js.** Detailed FastAPI rules in `scripts/api/CLAUDE.md`.
-
-### Deployment
-
-Production Linux processes read and write the **same Turso DB** (`libsql://radon-joemccann.aws-us-west-2.turso.io`) direct-to-cloud. No embedded replica anywhere as of 2026-05-20. A non-Linux process is refused: `RADON_MODE` is not a permit (the [database bullet](docs/cloud-services.md) in the cloud runbook). JSON files in `data/` are written alongside for Python readers; Next.js routes do not read them. The libsql embedded replica was retired after WAL conflicts between multi-writer-per-host and direct-cloud writers. No DB client can open a replica and no setting turns one on. Reads +30–60 ms (absorbed by SWR); WAL contention structurally impossible. See `feedback_libsql_replica_one_writer.md`.
-
-Production hosts own every process; the laptop is a thin client
-([attach contract](docs/cloud-services.md#mode-switch)). Scheduling and
-deployment are owned by the cloud runbook.
-
-**Auto-deploy on push to main.** `.github/workflows/ci.yml` runs the Vitest + pytest gate then deploys on green via the immutable `cloud/` runner's `deploy.sh`; no manual approval. Confirm: `gh run list --workflow=ci.yml --limit 1`. Runner materialization, control-plane sync, health-gated relay restart, rollback: `cloud/CLAUDE.md` § Deployment Contract.
-
-Schema: `scripts/db/migrations/0001_init.sql`. Writers: `scripts/db/writer.{js,py}`. Routes read Turso, then the last good read held in memory; never disk (`web/CLAUDE.md`).
+- The laptop is a thin client: `scripts/cloud.sh` runs Next.js only, attached to the VPS ([contract](docs/cloud-services.md#mode-switch)). Production hosts own every other process and schedule.
+- Next.js calls FastAPI via `radonFetch()` (`web/lib/radonApi.ts`). **No `spawn()` from Next.js.**
+- Production Linux processes share one Turso DB, direct-to-cloud. Non-Linux writers are refused; `RADON_MODE` is not a permit ([why](docs/cloud-services.md#architecture-tldr)).
+- **Push to main auto-deploys** after the CI gate, no manual approval. Confirm: `gh run list --workflow=ci.yml --limit 1`. Contract: [cloud/CLAUDE.md](cloud/CLAUDE.md#deployment-contract).
 
 ## Data Persistence
 
-- All scanner/indicator/journal writes must go through Turso, not host-local disk. Reads should be Turso-first. Host-local SQLite files are ephemeral on the VPS and will silently lose data after deploys.
-- When adding a new persisted table, include a migration and verify the row lands in Turso in production before calling the task done.
+Owner: [docs/cloud-services.md](docs/cloud-services.md#data-persistence-and-retired-local-stores).
 
-**Image host:** `https://media.radon.run` (Caddy on Hetzner; `radon-newsfeed` writes `/var/lib/radon/media/` directly). Posts use absolute URLs.
-
-**Trades canonical store:** Turso `journal` table. `/journal` and `/orders` both derive from it. `/orders` uses `web/lib/blotter/fromJournal.ts:journalRowsToBlotter()`. See `docs/cloud-services.md`.
+- Scanner, indicator and journal writes go through Turso, never host-local disk (lost on deploy). Routes never read disk.
+- New persisted table: add a migration and verify the row lands in production Turso before calling it done.
+- Turso `journal` is canonical for trades, `portfolio_snapshots` for positions, bankroll and exposure. Never read the [retired JSON files](docs/cloud-services.md#retired-json-files) (`portfolio`, `trade_log`, `orders`, `blotter`, `reconciliation`).
+- `data/replica.db` must [not exist](docs/cloud-services.md#retired-embedded-replica) on any host.
+- Never commit `data/tag_taxonomy.json`: [drift blocks deploys](docs/cloud-services.md#runtime-owned-and-cache-files-in-data).
 
 ## Commit Hygiene
 
@@ -165,39 +129,13 @@ Schema: `scripts/db/migrations/0001_init.sql`. Writers: `scripts/db/writer.{js,p
 
 ## Commands
 
-| Command | Action |
-|---|---|
-| `scan` / `discover` | Watchlist / market-wide flow |
-| `evaluate [TICKER]` | Full 7-milestone eval (see `docs/evaluation.md`) |
-| `portfolio` / `sync` | Positions / pull from IB |
-| `blotter` / `blotter-history` | Today / historical |
-| `leap-scan` / `garch-convergence` / `seasonal` | IV mispricing / GARCH / seasonality |
-| `analyst-ratings [TICKERS]` | Ratings + targets |
-| `vcg-scan` / `cri-scan` / `gex-scan` | Vol-credit gap / Crash Risk / Gamma |
-| `menthorq-{cta,dashboard,screener,forex,summary,quin}` | MenthorQ tools |
-
-## Critical Data Files
-
-Open positions, bankroll and exposure live in Turso `portfolio_snapshots`; trades in Turso `journal`. `portfolio.json`, `trade_log.json`, `orders.json`, `blotter.json` and `reconciliation.json` are retired: nothing may read them (`scripts/tests/test_legacy_json_source_truth.py`).
-
-| File | Purpose |
-|---|---|
-| `data/watchlist.json` | Surveillance tickers |
-| `data/tag_taxonomy.json` | Auto-growing UPPERCASE tag list (gitignored, runtime-owned by newsfeed; canonical tags in Turso `tag_taxonomy`). Untracked 2026-07-15 — was force-tracked, but runtime mutation drifted it and tripped `deploy.sh`'s tracked-drift guard, blocking deploys. |
-| `data/{vcg,gex}.json` | Scan caches |
-| `data/leap.json` | LEAP IV-mispricing cache |
-| `data/price_history_cache/` | Auto-pruned at 500 |
-
-`data/replica.db` (libsql embedded replica) decommissioned 2026-05-20. Must NOT exist on any Radon host. Safe to delete if it appears. See `feedback_libsql_replica_one_writer.md`.
+`scan`, `discover`, `evaluate [TICKER]`, `portfolio`, `sync`, `blotter`, `blotter-history`, `leap-scan`, `garch-convergence`, `seasonal`, `analyst-ratings [TICKERS]`, `vcg-scan`, `cri-scan`, `gex-scan`, `menthorq-{cta,dashboard,screener,forex,summary,quin}`. Actions: [docs/scripts-reference.md](docs/scripts-reference.md).
 
 ---
 
 ## Startup Checklist
 
-- [ ] `scripts/cloud.sh` (VPN preflight, probes radon-app:8321, exports VPS URLs, runs `next dev`)
-- [ ] `curl http://radon-app:8321/health` → `ib_gateway.auth_state: authenticated`; verify [readiness](docs/ib-gateway-recovery.md#readiness-verification)
-- [ ] VPS timers own reconciliation and CRI (`ssh root@radon-app radon status`); exits are placed by hand
-- [ ] Market hours: `TZ=America/New_York date +"%A %H:%M"` (9:30–16:00 ET, Mon–Fri)
+Run `scripts/cloud.sh`, then `curl http://radon-app:8321/health` must show `ib_gateway.auth_state: authenticated` ([full checklist](docs/cloud-services.md#startup-checklist)). VPS timers own reconciliation and CRI; exits are placed by hand. Market hours: 9:30–16:00 ET, Mon–Fri.
 
 ## Response Format
 
@@ -239,7 +177,9 @@ Open positions, bankroll and exposure live in Turso `portfolio_snapshots`; trade
 
 ## Environment Notes
 
-- macOS shell is zsh: quote variables and avoid bare `for f in $(...)` loops (word splitting has broken download loops). Prefer `while IFS= read -r`.
-- A background downloads-organizer daemon moves files out of ~/Downloads. After any download, search the organizer's destination folders before reporting a file as missing.
-- Only one Chrome instance should be running for browser automation; check which instance is attached before driving the UI.
-- PDF rendering: skip WeasyPrint and md-to-pdf (missing native libs / no Chromium). Go straight to headless Chrome.
+Causes: [DEVELOPMENT.md](DEVELOPMENT.md#laptop-environment-notes).
+
+- zsh: quote variables, no bare `for f in $(...)`; use `while IFS= read -r`.
+- A daemon moves files out of ~/Downloads: search its destination folders before reporting one missing.
+- One Chrome instance for automation; check which is attached before driving the UI.
+- PDFs: headless Chrome, not WeasyPrint or md-to-pdf.
