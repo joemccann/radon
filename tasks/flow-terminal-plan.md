@@ -90,7 +90,7 @@ FastAPI `/flow-terminal/...`, Next `/api/flow-terminal/...`, page
 | Risk free rate | FRED DFF (same source as `web/lib/useRiskFreeRate.ts`) | 0.0 | daily | |
 | Normal per minute volume | Session to date per contract (min 10 bars), else chain median | | 1m | Seeds the burst multiple |
 
-Robinhood serves NBBO/last only (root `CLAUDE.md` § Data Source Priority) and
+Robinhood serves NBBO/last only (`scripts/CLAUDE.md` § Data Source Priority) and
 has no greeks, OI or tape, so it is not on this path. Yahoo is not on this path.
 
 Public's Trading API (the source TZU used) was checked on 2026-10-17 and is not
