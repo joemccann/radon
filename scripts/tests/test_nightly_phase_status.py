@@ -407,6 +407,19 @@ class TestMissingMarker:
         assert {row["state"] for row in rows} == {"failed"}
         assert {row["source"] for row in rows} == {"missing"}
 
+    def test_the_latest_marker_wins_when_a_failed_audit_follows_a_checkpoint(self):
+        older = nps.format_phase_comment(
+            loop="security", phase="audit", exit_code=0, timestamp="2026-12-24T09:37:12Z",
+            audited_through="6cbf00a077fc77c00ced7257c75b6a2ffe148e93",
+        )
+        newer = nps.format_phase_comment(
+            loop="security", phase="audit", exit_code=1, timestamp="2026-12-26T09:10:00Z",
+        )
+        rows = {row["phase"]: row for row in nps.account_phases([older, newer], loop="security")}
+        assert rows["audit"]["exit"] == 1
+        assert rows["audit"]["state"] == "failed"
+        assert rows["audit"]["timestamp"] == "2026-12-26T09:10:00Z"
+
     def test_a_missing_phase_beside_a_posted_one_is_incomplete(self):
         audit = nps.format_phase_comment(
             loop="reliability", phase="audit", exit_code=0, timestamp=TS,

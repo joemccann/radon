@@ -247,7 +247,9 @@ def account_phases(bodies, *, loop: str, phases: tuple[str, ...] | None = None) 
             if row["loop"] != loop:
                 continue
             any_for_loop = True  # pragma: allowlist secret
-            found.setdefault(row["phase"], row)
+            previous = found.get(row["phase"])
+            if previous is None or (row.get("timestamp") or "") >= (previous.get("timestamp") or ""):
+                found[row["phase"]] = row
     missing_exit = EXIT_INCOMPLETE if any_for_loop else EXIT_FAILED
     rows = []
     for phase in wanted:
