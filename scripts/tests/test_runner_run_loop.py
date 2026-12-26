@@ -482,7 +482,7 @@ def test_installed_daemon_runs_the_root_owned_runner_as_the_bot_user():
     # only; run_loop.sh prepends them there. codex comes from Homebrew.
     assert plist["EnvironmentVariables"]["PATH"] == "/opt/homebrew/bin:/usr/bin:/bin"
     assert 'AGENT_PATH_PREFIX="$RUNNER_DIR/model-bin:$MODEL_CLIENTS_ROOT/bin:$HOME/.bun/bin"' in RUNNER.read_text()
-    assert plist["StartCalendarInterval"] == {"Hour": 3, "Minute": 0}
+    assert plist["StartCalendarInterval"] == [{"Weekday": 0, "Hour": 3, "Minute": 0}]
 
 
 def test_ci_performance_runs_on_the_runner_in_the_old_loops_slot():
@@ -509,15 +509,15 @@ def test_ci_performance_runs_on_the_runner_in_the_old_loops_slot():
 
 
 @pytest.mark.parametrize(
-    "loop,hour,minute,retired",
+    "loop,interval,retired",
     [
-        ("testing", 0, 10, ("scripts/testing_weekend.sh", "scripts/setup_testing_weekend.sh",
+        ("testing", [{"Weekday": 6, "Hour": 0, "Minute": 10}], ("scripts/testing_weekend.sh", "scripts/setup_testing_weekend.sh",
                             "config/com.radon.testing-daily.plist", ".claude/skills/testing-weekend")),
-        ("reliability", 0, 0, ("scripts/reliability_weekend.sh", "scripts/setup_reliability_weekend.sh",
+        ("reliability", {"Hour": 0, "Minute": 0}, ("scripts/reliability_weekend.sh", "scripts/setup_reliability_weekend.sh",
                                "config/com.radon.reliability-daily.plist", ".claude/skills/reliability-weekend")),
     ],
 )
-def test_testing_and_reliability_run_on_the_runner_in_their_old_slots(loop, hour, minute, retired):
+def test_testing_and_reliability_run_on_the_runner_in_their_old_slots(loop, interval, retired):
     """Cut over from the per-loop wrappers: same branch prefix (so PR history
     and the rolling issue stay continuous) and start time, a prompt read from
     main that ends on a RESULT line, and the old launcher gone."""
@@ -529,7 +529,7 @@ def test_testing_and_reliability_run_on_the_runner_in_their_old_slots(loop, hour
     assert plist["Label"] == f"com.radon.runner.{loop}"
     assert plist["UserName"] == "_radonbot"
     assert plist["ProgramArguments"] == ["/opt/homebrew/bin/python3.13", "-I", "/usr/local/radon-runner/lifecycle_gate.py", loop]
-    assert plist["StartCalendarInterval"] == {"Hour": hour, "Minute": minute}
+    assert plist["StartCalendarInterval"] == interval
 
     env = (REPO / "scripts" / "runner" / "loops" / f"{loop}.env").read_text()
     assert f"\nBRANCH_PREFIX={loop}\n" in env
