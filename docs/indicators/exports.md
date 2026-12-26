@@ -253,3 +253,15 @@ build. The existing capped dark-pool scoring regression now freezes session,
 write and prune clocks together while exercising first-write pruning; Sol and
 Luna each verified all 26 file cases. Full repair reruns retain the full-suite
 counts above and the same unrelated local baseline failures.
+
+## Production installation and schedule
+
+`radon-asia-export-lead.service` and `.timer` are included in setup's
+`SERVICE_FILES` and `config/installed-units.sha256`; a normal green deploy
+installs both and enables the daily 09:40 UTC timer. The collector uses free
+official monthly total USD export histories, with attribution, and needs no
+additional credentials or operator installation. Migration 0099 creates
+`asia_export_lead_history`; the `asia-export-lead` snapshot and heartbeat
+share a 26-hour freshness window. Source failures retain the last good
+snapshot.
+The MSCI forward-EPS comparison remains unavailable pending licensed access.
