@@ -14,6 +14,7 @@ Archived session artifacts live in [`docs/archive/`](archive/).
 | Authoring toolchain (agents, verification) | [`DEVELOPMENT.md`](../DEVELOPMENT.md) |
 | Operator contributing rules: require owner review for CI workflow changes | [`CONTRIBUTING.md`](../CONTRIBUTING.md) |
 | Test rules: red/green, worker budget, gated actions at the wire | [`docs/testing.md`](testing.md) |
+| Cross-cutting lessons, loaded in every Claude Code session | [`.claude/rules/lessons.md`](../.claude/rules/lessons.md) |
 | Security reports | [`SECURITY.md`](../SECURITY.md) |
 | Product principles | [`docs/PRODUCT.md`](PRODUCT.md) |
 | Design principles | [`docs/DESIGN.md`](DESIGN.md) |
