@@ -102,3 +102,7 @@ data_date:null, current:null, series:[]}` when nothing is stored.
   fake stored rows.
 - `docs/indicators/imbalance-tab.png` is a Playwright labeled-fixture
   still, not a production Turso read.
+
+## Production installation and schedule
+
+`setup-vps.sh` inventories `radon-imbalance.{service,timer}` and enables the timer on full-host setup. The bounded auto-sync manifest installs both files on existing app-plane hosts. The Mon..Fri 18:45 America/New_York run (after the 18:00 ET session cutoff) reads `USI:TRDS.ASK.US` and `USI:TRDS.BID.US` through the same official TradingView MCP client, writes `imbalance` service health, and retains prior data on authentication failure. Units are trade counts, not share volume. BATD is a parity check only. Missing ASK or BID stays null. Provision the production OAuth store through explicit consent and configure `TRADINGVIEW_MCP_TOKEN_FILE`; setup does not install or copy account credentials.

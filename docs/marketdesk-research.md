@@ -453,6 +453,24 @@ app image through `radon-app-runtime`:
 The radon-api container keeps its read-only research bind, so existing and new
 research assets are served by the same authenticated route.
 
+### Installation contract
+
+`setup-vps.sh` inventories `radon-marketdesk.{service,timer}` and
+`enable_services` enables the timer: every 5 minutes (`*:04/5:41`), the
+marketdesk.ai research ingest that replaced the shared-folder watcher. Its
+Type=oneshot `runtime-container.conf` drop-in (control plane, in the
+bootstrap, helper and manifest lists) runs `scripts/research/marketdesk_job.py`
+in the Python image as a research unit (rw private research bind, no data,
+media or lease binds) with the newsfeed's Chromium isolation: bridge network,
+the seccomp profile (start refused without it), 512m `/dev/shm`, an env
+allowlist and the read-only inference socket. Provider grants stay on the
+model gateway. Heartbeats `marketdesk-research` and
+`marketdesk-dropbox` (15m). `radon-research.service` is retired:
+`restart-managed` and `recover` run `retire_research_watcher` (disable --now an
+enabled watcher, stop a hand-started one, then delete the installed unit file
+and drop-in and `daemon-reload`; never fatal). The unit and its code are no
+longer in the repository.
+
 ## Health
 
 | Row | Writer | Window | States |

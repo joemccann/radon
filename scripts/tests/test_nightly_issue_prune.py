@@ -3,8 +3,9 @@ comments, and the five wrappers' wiring into report().
 
 Rule under test: an open PR for this loop means an operator still needs the
 full run history, so nothing is pruned. No open PR (merged, closed, or never
-opened) keeps the latest audit checkpoint and detailed/no-op report, plus the
-just-posted wrapper status. Only superseded comments are deleted.
+opened) keeps the latest audit checkpoint, detailed/no-op report, and latest
+marker for each phase, plus the just-posted wrapper status. Only superseded
+comments are deleted.
 """
 
 from __future__ import annotations
@@ -89,16 +90,20 @@ class TestCli:
         script.chmod(script.stat().st_mode | stat.S_IEXEC)
         return script
 
-    def _run(self, gh_bin: Path, *, issue: str = "42", branch_prefix: str = "reliability/"):
+    def _run(self, gh_bin: Path, *, issue: str = "42", branch_prefix: str = "reliability/",
+             keep: str | None = None):
+        argv = [
+            sys.executable,
+            str(SCRIPTS / "nightly_issue_prune.py"),
+            "--gh-bin", str(gh_bin),
+            "--issue", issue,
+            "--branch-prefix", branch_prefix,
+            "--timeout", "10",
+        ]
+        if keep is not None:
+            argv += ["--keep", keep]
         return subprocess.run(
-            [
-                sys.executable,
-                str(SCRIPTS / "nightly_issue_prune.py"),
-                "--gh-bin", str(gh_bin),
-                "--issue", issue,
-                "--branch-prefix", branch_prefix,
-                "--timeout", "10",
-            ],
+            argv,
             capture_output=True,
             text=True,
             timeout=30,
@@ -172,6 +177,64 @@ class TestCli:
         gh.chmod(gh.stat().st_mode | stat.S_IEXEC)
         proc = self._run(gh)
         assert proc.returncode == 0, proc.stderr
+
+    def test_failed_audit_and_remediate_markers_survive_the_deliver_prune(self, tmp_path):  # pragma: allowlist secret
+        """2026-12-26 security #204 / 2026-12-25 DeepSec #538.
+
+        A failed audit has no audited-through cursor, so the old prune kept
+        only the previous checkpoint and the just-posted deliver line. The  # pragma: allowlist secret
+        audit and remediate markers posted earlier that night were deleted.
+        """
+        gh = self._fake_gh(
+            tmp_path, open_refs=[],
+            comment_ids=["101", "104", "105", "106"],
+            bodies={
+                "101": (
+                    "<!-- radon-phase loop=security phase=audit exit=0 "
+                    "audited-through=6cbf00a077fc77c00ced7257c75b6a2ffe148e93 "
+                    "ts=2026-12-24T09:37:12Z state=ran-no-change -->\n"
+                    "audited-through: 6cbf00a077fc77c00ced7257c75b6a2ffe148e93"
+                ),
+                "104": (
+                    "<!-- radon-phase loop=security phase=audit exit=1 "
+                    "ts=2026-12-26T09:10:00Z state=failed -->\n"
+                    "radon-phase loop=security phase=audit exit=1 "
+                    "ts=2026-12-26T09:10:00Z state=failed"
+                ),
+                "105": (
+                    "<!-- radon-phase loop=security phase=remediate exit=1 "
+                    "ts=2026-12-26T09:13:00Z state=failed -->\n"
+                    "radon-phase loop=security phase=remediate exit=1 "
+                    "ts=2026-12-26T09:13:00Z state=failed"
+                ),
+                "106": (
+                    "<!-- radon-phase loop=security phase=deliver exit=1 "  # pragma: allowlist secret
+                    "ts=2026-12-26T09:16:45Z state=failed -->\n"
+                    "radon-phase loop=security phase=deliver exit=1 "  # pragma: allowlist secret
+                    "ts=2026-12-26T09:16:45Z state=failed"
+                ),
+            },
+        )
+        proc = self._run(gh, keep="106")
+        assert proc.returncode == 0, proc.stderr
+        deleted = tmp_path / "delete-log.txt"
+        assert not deleted.exists() or deleted.read_text().strip() == ""
+
+    def test_a_newer_phase_marker_supersedes_the_same_phase_from_last_night(self, tmp_path):
+        gh = self._fake_gh(
+            tmp_path, open_refs=[],
+            comment_ids=["201", "202", "203", "204"],
+            bodies={
+                "201": "<!-- radon-phase loop=security phase=audit exit=0 audited-through=aaaaaaaa ts=2026-12-24T09:37:12Z state=ran-no-change -->\naudited-through: aaaaaaaa",
+                "202": "<!-- radon-phase loop=security phase=remediate exit=0 ts=2026-12-24T10:00:00Z state=ran-no-change -->",
+                "203": "<!-- radon-phase loop=security phase=deliver exit=0 ts=2026-12-24T10:10:00Z state=skipped reason=nothing-to-publish -->",  # pragma: allowlist secret
+                "204": "<!-- radon-phase loop=security phase=remediate exit=1 ts=2026-12-26T09:13:00Z state=failed -->",
+            },
+        )
+        proc = self._run(gh, keep="204")
+        assert proc.returncode == 0, proc.stderr
+        deleted = sorted((tmp_path / "delete-log.txt").read_text().split())
+        assert deleted == ["202"]
 
 
 class TestWrapperWiring:
@@ -355,6 +418,17 @@ class TestDurableState:
             {"id": "3", "author_association": "NONE", "body": "audited-through: bbbbbbb\nNO_SAFE_CHANGE"},
             {"id": "4", "body": "audited-through: ccccccc"},
         ]) == {"1", "2"}
+
+    def test_latest_trusted_marker_is_kept_for_each_phase(self):
+        comments = [
+            {"id": "1", "author_association": "OWNER",
+             "body": "<!-- radon-phase loop=security phase=audit exit=1 ts=2026-12-26T09:10:00Z state=failed -->"},
+            {"id": "2", "author_association": "NONE",
+             "body": "<!-- radon-phase loop=security phase=audit exit=0 ts=2026-12-26T09:11:00Z state=ran-no-change -->"},
+            {"id": "3", "author_association": "COLLABORATOR",
+             "body": "<!-- radon-phase loop=security phase=remediate exit=1 ts=2026-12-26T09:13:00Z state=failed -->"},
+        ]
+        assert prune.latest_phase_comment_ids(comments) == {"1", "3"}
 
     def test_standalone_noop_report_survives_without_a_repository_log(self):
         assert prune.state_comment_ids([

@@ -23,3 +23,19 @@ The client records only allowlisted numeric cap/count headers, a receipt timesta
 ## Verification
 
 Synthetic CI fixtures cover parallel workers, token rotation, interactive headroom, invalid policy/state, quota rollover, out-of-order receipts, Retry-After variants, first activation, safe errors and refusal before HTTP. No local test suites run under the operator policy.
+
+## Advanced collectors: installation and admission
+
+The root-owned bootstrap manifest includes `radon-uw-stream.service`,
+`radon-uw-research.service`, `radon-uw-research.timer`, and their runtime
+container drop-ins. `setup-vps.sh` installs these through the existing
+control-plane path. Collection requires explicit `RADON_UW_STREAM_ENABLED=1`
+admission and a configured UW token; installation alone must not enable an
+unverified feed. Runtime credential grants and filtered environment staging
+must remain consistent with the collector commands.
+
+Deployment discovers an already active UW stream only after lock, control-plane,
+and environment admission. The optional process then participates in restart
+and rollback with the core services. Sourcing deploy.sh or refusing a prestage
+lock must not invoke systemctl. Account settings and request admission are
+documented in `docs/operations.md` and this file.

@@ -106,3 +106,16 @@ EIA's current [Form EIA-930 instructions](https://www.eia.gov/survey/form/eia_93
 The historical backfill uses `methodology_version=eia-daily-hour-ending-v3`. It assigns each hour-ending value to the preceding interval's UTC date, then records the daily average and peak plus the contributing-hour count. Version1 and version2 rows remain audit evidence and must not be mixed into version3 analyses. Reprocessing archived responses appends a new method vintage with a new first-seen timestamp; it never edits an older row or pretends the corrected method was historically available.
 
 The systemd service invokes `python -m scripts.ai_cycle.collect --record` directly so the watchdog contract can identify its bounded heartbeat writer. The public `python -m scripts.ai_cycle` entry point delegates to the same implementation.
+
+## Production installation and schedule
+
+`setup-vps.sh` includes the `radon-credit-vix`, `radon-aa-frontier-refresh`, `radon-ai-cycle-backfill`,
+`radon-ai-cycle`, `radon-liquidcompute`, `radon-subscription-tokens` and
+`radon-panic-index` service/timer pairs in the full-host installation inventory.
+Setup installs those pairs and enables only their timers; existing hosts receive
+them through the hash-pinned `install-units` path. Historical collection resumes
+at 05:30 UTC, the frontier timer updates the fixed Artificial Analysis cohort at
+07:00 UTC, current collection runs at 07:15 UTC, and the Liquid Compute public
+GPU index ticker runs at 07:30 UTC, each with up to five minutes of jitter. Provider credentials are optional source
+entitlements; missing keys leave those measurements unavailable. Collection,
+reviewed disclosures and source limits are documented in this file.

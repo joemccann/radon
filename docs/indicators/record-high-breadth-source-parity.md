@@ -114,3 +114,7 @@ unverified unless an explicit TradingView contract supplies it.
   timestamps. Never forward-fill missing breadth as zero.
 - Show historical coverage and source parity. Do not imply 1973/1999 validation,
   all-time index highs, statistical rarity, or a binary trading signal.
+
+## Production installation and schedule
+
+`setup-vps.sh` inventories `radon-record-high-breadth.{service,timer}` and enables the timer on full-host setup. The bounded auto-sync manifest installs both files on existing app-plane hosts. The daily 18:15 and 20:15 America/New_York runs reconcile TradingView MCP source history, write `record-high-breadth` service health, and retain prior data on authentication failure. A one-session gap at 18:15 is a warning. The 20:15 run fails the oneshot if that session is still incomplete. Its 26h freshness budget also covers weekend heartbeat runs. Provision the production OAuth store through explicit consent and configure `TRADINGVIEW_MCP_TOKEN_FILE`; setup does not install or copy account credentials. This provider-coherent comparison does not change generic commodity-price failover. Source-universe and history limits are documented above.

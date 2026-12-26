@@ -71,7 +71,7 @@ its managed unit. Login failures save a gitignored debug screenshot under `data/
    ssh root@radon-app "journalctl -u radon-newsfeed -f"
    ```
    For a missing or changed unit, use the reviewed root control-plane procedure
-   from [`cloud/CLAUDE.md`](../cloud/CLAUDE.md); do not copy a unit from an
+   from [the control-plane doc](cloud-control-plane.md#privileged-bootstrap); do not copy a unit from an
    obsolete containerized-services path.
 5. **`RADON_MEDIA_REMOTE` is a local fs path on Hetzner** — `/var/lib/radon/media/` (no `host:` prefix, no SSH). `/home/radon/radon-cloud/media` is a compatibility symlink.
 6. **Closing the laptop after the cutover does not break `app.radon.run`** — the newsfeed now runs entirely on Hetzner. No chrome-cdp, no Chrome Debug.app, no Tailscale dependency for new posts.
@@ -150,7 +150,7 @@ change. On green, CI extracts `cloud/` from the exact tested SHA into an
 immutable runner under `/home/radon/.radon-deploy-runners/<sha>.<run>/cloud`.
 Before builds, teardown, or transition-journal writes, the runner verifies the
 installed root control plane against its manifest. The canonical lifecycle and
-recovery procedure is [`cloud/CLAUDE.md`](../cloud/CLAUDE.md); do not invoke a
+recovery procedure is [deploy mechanics](cloud-control-plane.md#deploy-mechanics); do not invoke a
 legacy `radon-cloud/scripts/deploy.sh` path manually.
 
 #### Post-deploy gate (DUR-05, 2026-06-12)
@@ -181,7 +181,7 @@ manifest's `verify` checks (unit
 active, journal pattern present or absent, localhost HTTP) run read-only after
 every deploy and page on failure. Neither can roll back a verified release.
 Root-only work (editing `/etc/radon/env`, secrets, 2FA) stays an operator step.
-Format and limits: [`cloud/CLAUDE.md`](../cloud/CLAUDE.md#post-deploy-hooks).
+Format and limits: [post-deploy hooks](cloud-control-plane.md#post-deploy-hooks).
 
 #### Escape hatches
 
@@ -198,7 +198,7 @@ GitHub-main-tip bundle itself (R-430). When Actions is down or a deploy
 requires privileged recovery, preserve the manifest boundary: compare `/home/radon/radon` to the exact tested SHA,
 fast-forward as `radon` if it is behind, run the root bootstrap from that
 checkout, then rerun CI. The command sequence and live verification contract
-are maintained in [`cloud/CLAUDE.md`](../cloud/CLAUDE.md) and
+are maintained in [the control-plane doc](cloud-control-plane.md#safe-control-plane-refresh) and
 [`docs/monorepo-cloud-migration.md`](monorepo-cloud-migration.md). Do not use
 `RADON_DEPLOY_NO_GATE` or a legacy `radon-cloud/scripts/deploy.sh` invocation
 to bypass a control-plane mismatch.
