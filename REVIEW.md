@@ -37,5 +37,6 @@ the code path before reporting. If you could not confirm it, say so.
 
 ## Approval
 
-Changes to orders, authentication or deployment need the operator's approval. Say so
-at the top of the review. An agent's approval never counts as a person's.
+Changes to orders, authentication or deployment need the operator's approval, except
+nightly security and reliability repairs ([policy](docs/SECURITY.md#approval-policy)).
+Say so at the top of the review. An agent's approval never counts as a person's.
