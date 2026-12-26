@@ -1,6 +1,6 @@
 # Radon Web — Codex Instructions
 
-Applies under `web/`. Mirrors `web/CLAUDE.md`; prefer the Claude file if it is newer or more specific.
+Applies under `web/`. Mirrors `web/CLAUDE.md`; prefer the Claude file if it is newer or more specific. Detail and incident history: [order risk](../docs/order-risk.md), [position math](../docs/position-math.md), [web components and runtime](../docs/web-components.md).
 
 ## Build / Cache / Auth
 
@@ -123,4 +123,4 @@ claimed. Do not add another recovery action or relax the quote-age gate.
 
 ## Shared model gateway
 
-All production model inference uses `lib/llm/provider.ts`, which calls authenticated FastAPI `/model-gateway/chat`. The standalone model service owns provider ordering, capability filtering, catalog, subscription credentials and refresh. Next.js must not read provider grants, contact model vendors or spawn inference processes. Preserve images, native tool history, total deadlines, cancellation and publication checks. `/api/models` reflects the live service catalog. Local `ASSISTANT_MOCK` is the offline test seam. See `web/CLAUDE.md` for the complete contract.
+All production model inference uses `lib/llm/provider.ts`, which calls authenticated FastAPI `/model-gateway/chat`. The standalone model service owns provider ordering, capability filtering, catalog, subscription credentials and refresh. Next.js must not read provider grants, contact model vendors or spawn inference processes. Preserve images, native tool history, total deadlines, cancellation and publication checks. `/api/models` reflects the live service catalog. Local `ASSISTANT_MOCK` is the offline test seam. See [Next.js adapter](../docs/model-gateway.md#nextjs-adapter) for the complete contract.
