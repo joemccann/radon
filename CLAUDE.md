@@ -25,6 +25,7 @@ Read `tools/codemap/architecture.json` before searching for a module or reconstr
 
 ## Reference docs — read explicitly when needed
 
+- `docs/PRODUCT.md`, `docs/DESIGN.md`, `docs/SECURITY.md` — product principles, design principles, threat model and approval policy. `REVIEW.md` — what a code review reports
 - `docs/evaluation.md` — 7-milestone trade eval pipeline + signal interpretation + intraday dark-pool interpolation
 - `docs/reports.md` — HTML report templates + P&L card spec
 - `docs/ib-gateway-recovery.md` — 2FA push lock + backoff ladder + watchdog self-heal state machine
