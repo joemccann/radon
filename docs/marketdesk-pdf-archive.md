@@ -89,8 +89,11 @@ when that is higher. The batch grows by one only after 8 clean cycles, up to 6.
 0 turns it off). `MARKETDESK_PDF_HOURLY_CAP` is a rolling 1 hour admission cap
 (unset means 12, 0 turns it off). `MARKETDESK_PDF_MAX_AGE_DAYS` is how long a
 passing report stays downloadable (unset means 7, 0 turns it off). Age is
-`published_at`, the report date copied from the article ledger. `first_seen_at`
-is when the queue noticed the row and lags on backfill, so it is not the age.
+`published_at`, the report date copied from the article ledger. A report that
+enters the queue late, such as after an article outage, gets its window from
+`first_seen_at` (queue entry) instead, but retires no later than 13 days after
+`published_at` (`LATE_ENTRY_MAX_DAYS`) or the configured window if that is
+longer. That limit keeps old backfill out and stays under the 14-day page.
 An ordinary measured-research row older than the window becomes
 `disposition=exhausted` with `disposition_reason=aged_out`. A preferred-desk
 or book row does not, while an ordinary passing row inside the window is
@@ -189,7 +192,9 @@ It flags the eligible active backlog when its oldest `published_at` is older
 than 24 hours or its depth is growing past 48 rows. `oldest_h` is that
 publication age, not `first_seen_at` (a backfill can first see an old report
 within the hour). The message is
-`PDF archive backlog: pending=N oldest_h=H growing=0|1 stalled=0|1 capped=0|1`.
+`PDF archive backlog: pending=N oldest_h=H growing=0|1 stalled=0|1 capped=0|1 expired_24h=N`.
+`expired_24h` counts reports retired as `aged_out` in the last 24 hours, so a
+falling `pending` is not read as downloads.
 A backlog that is still being admitted reports `warn`, which never pages
 (2026-11-17: 588 rows admitted oldest-first every ~48 min held the row red).
 It reports `error` and pages when the depth is growing while the rolling 24h
