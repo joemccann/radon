@@ -1,3 +1,8 @@
+# 2026-12-26: high-low early-close spec edits must touch the indicator index
+
+- Changing `docs/indicators/high-low.md` without `docs/indicators/README.md` fails `TestOwnership` on `pytest (scripts-df)`. A green high-low parser suite does not cover that shard.
+- The oneshot stays `Result=exit-code` until that PR merges. Do not `reset-failed`. The next 00:30 UTC timer retries after deploy.
+
 # 2026-12-02: one OpenRouter HTTP 500 is a GET retry, not a platform outage
 
 - `radon-ai-cycle.service` records `Publisher returned HTTP 500` and exits 1 when the first rankings-daily GET is a single 5xx. Sibling publishers can still be `available`, and the snapshot write means Turso accepted the run. A keyless rankings GET of HTTP 401 plus `/health/lite` `database=up` is not Turso and not IB.
