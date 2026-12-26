@@ -637,7 +637,7 @@ Every agent gets `RADON_RUNNER_LOOP_STATE` (the loop's state directory), `RADON_
 
 ## Phase status line
 
-The harness (`scripts/runner/phase_status.sh`, called from `run_loop.sh` and the security post-run hook) posts one comment per expected phase from the real process exit. The agent does not write it. `finish_phase` posts the phase that just ran. The SIGTERM trap and the process EXIT trap post whatever is still missing, so a crash, timeout or kill still leaves a line. A phase that never started posts `skipped` with a reason. A loop whose installed env has no `DEADMAN_LABEL` logs `phase marker not posted: no DEADMAN_LABEL` instead of returning silently.
+The harness (`scripts/runner/phase_status.sh`, called from `run_loop.sh` and the security post-run hook) posts one comment per expected phase from the real process exit. The agent does not write it. `finish_phase` posts the phase that just ran. The SIGTERM trap and the process EXIT trap post whatever is still missing, so a crash, timeout or kill still leaves a line. A phase that never started posts `skipped` with a reason. A loop whose installed env has no `DEADMAN_LABEL` logs `phase marker not posted: no DEADMAN_LABEL` instead of returning silently. After a confirmed security-hook post, `nightly_issue_prune.py` keeps the latest marker for each phase, the latest `audited-through` checkpoint, and the just-posted line. A failed audit has no cursor, so dropping its marker left only the deliver line on #204 (2026-12-26) and #538 (2026-12-25).  # pragma: allowlist secret
 
 ```
 <!-- radon-phase loop=testing phase=audit exit=0 audited-through=<sha> ts=2026-10-18T15:47:00Z state=ran-no-change -->

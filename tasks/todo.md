@@ -1,3 +1,13 @@
+# Security dead-man prune kept only deliver (2026-12-26)  # pragma: allowlist secret
+
+- [x] T1 depends_on: [] Reproduce: failed audit/remediate markers post, then prune deletes them.
+- [x] T2 depends_on: [T1] Failing tests: prune keeps latest marker per phase; digest prefers latest audit.
+- [ ] T3 depends_on: [T2] Patch prune + account_phases. Focused pytest. PR. Do not merge.
+
+## Review
+
+A failed audit has no `audited-through` cursor. After deliver posted, prune kept the previous checkpoint and the just-posted line and deleted that night's audit and remediate markers.  # pragma: allowlist secret
+
 # CVE parse5 + transformers floors (2026-12-22)
 
 - [x] T1 depends_on: [] Failing tests: parse5>=8.1.1 in bun.lock; SLM transformers>=5.25.0; gateway hub/transformers compatibility.
