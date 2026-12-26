@@ -34,6 +34,9 @@ UNCHANGED = {
     "performance": (22, 0),
     "documentation": (3, 0),
 }
+# Weekly since 2026-12-23: nightly runs of these three were mostly small
+# maintenance PRs. launchd weekday, Sunday is 0.
+WEEKLY = {"performance": 5, "testing": 6, "documentation": 0}
 
 
 def _assignments(loop: str) -> dict[str, str]:
@@ -121,10 +124,10 @@ def test_security_ceilings_do_not_overlap_and_other_clocks_stay():
 
     for loop, clock in UNCHANGED.items():
         assert (int(envs[loop]["SCHEDULE_HOUR"]), int(envs[loop]["SCHEDULE_MINUTE"])) == clock
-        assert "SCHEDULE_WEEKDAYS" not in envs[loop]
+        assert envs[loop].get("SCHEDULE_WEEKDAYS", "") == str(WEEKLY.get(loop, ""))
         assert "SUBSCRIPTION_LOCK" not in envs[loop]
         assert not envs[loop].get("ALLOWED_AGENTS", "").split() or "claude" not in envs[loop]["ALLOWED_AGENTS"].split()
-        assert _plist_fires(_plist(loop)) == [(-1, clock[0], clock[1])]
+        assert _plist_fires(_plist(loop)) == [(WEEKLY.get(loop, -1), clock[0], clock[1])]
 
     security = envs["security"]
     deepsec = envs["security-deepsec"]

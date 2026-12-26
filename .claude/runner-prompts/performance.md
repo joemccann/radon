@@ -1,10 +1,15 @@
-# Radon nightly performance loop
+# Radon weekly performance loop
 
-Nobody is available to answer questions during this run. Make every decision yourself from the evidence, and finish the whole job in this session. The header above gives tonight's date, the branch to use and your `State:` directory. You are in a fresh clone pinned to the newest CI-green `main`. Nothing from an earlier night survives in this clone: GitHub (open PRs, the rolling issue), `PERFORMANCE_LOG.md` on `main` and `<State>/prod-probe.json` are your only memory and evidence. If tonight's branch already exists on `origin`, continue on it instead of starting over.
+Nobody is available to answer questions during this run. Make every decision yourself from the evidence, and finish the whole job in this session. The header above gives tonight's date, the branch to use and your `State:` directory. You are in a fresh clone pinned to the newest CI-green `main`. Nothing from an earlier run survives in this clone: GitHub (open PRs, the rolling issue), `PERFORMANCE_LOG.md` on `main` and `<State>/prod-probe.json` are your only memory and evidence. If tonight's branch already exists on `origin`, continue on it instead of starting over.
 
 ## Mandate
 
-Find the bottlenecks that cost Radon the most latency, throughput, memory or bytes across the whole stack (browser, Next.js, FastAPI, Python jobs, Turso, file system, network, host) and fix the ones you can prove, red/green, with a measurement.
+**Goal: `/portfolio` and `/orders` load with p95 under 500 ms in production, and stay there.** Everything you do this run serves that goal, until it is met. Work outside those two page loads needs a production signal in the probe (a unit saturating CPU, memory or disk).
+
+- You cannot see production page p95: the probe times only the health routes. Work from the deterministic cost of one load of each page: First Load JS, `/api` calls and how many run in sequence, FastAPI calls, Turso round trips and rows, bytes shipped, renders. Carry both pages' totals on the rolling issue every run, so the trend is visible. List "no production p95 for `/portfolio` and `/orders`" under "Needs you" until the probe or a dashboard reports it.
+- Fix the whole class. When one file has a problem, find every other instance first, fix the shared helper or all of them in one commit, and add one test that covers the class. A PR that repeats an earlier `PERF-###` in another file is a failed run: PERF-007 to PERF-067 compacted JSON fallback files one at a time, 25 rows for one change.
+- Never spend a run on the size of `data/*.json` fallbacks. No page reads them.
+- Stop when neither page has a verified finding left that would move its load. Say so on the rolling issue and open no PR.
 
 - A finding is a measured cost at a named `file:line`, not a pattern match. "This looks slow" is not a finding.
 - Every fix carries a before/after number from the same harness, and a regression budget test that would have failed before the fix and passes after.
@@ -32,7 +37,7 @@ The rolling issue is `gh issue list --label performance-nightly --state open` ("
 
 Read `<State>/prod-probe.json` first. It is a read-only snapshot of production taken minutes ago by `cloud/scripts/perf_probe.py` (host load and PSI, disk IOPS/await, NIC and TCP retransmits, every `radon-*` unit's CPU, memory, restarts and IO, warning-level journal templates per unit, loopback latency of the side-effect-free health routes, DNS/TCP/TLS handshake time to Turso, Unusual Whales and the edge). If it holds `error`, say so on the rolling issue and continue with the local surfaces. Compare against last night's numbers on the rolling issue. Production signals tell you where to look; the fix and its proof are local.
 
-Then measure each surface that the delta touches, plus one standing surface per night in rotation (by day of year modulo 6, in the order below), so the whole stack is covered weekly:
+Then trace one load of `/portfolio` and one of `/orders` end to end, through every surface below that the load crosses, and record the totals named in the Mandate. After that, measure anything the probe shows saturating. The list says what to look for on each surface; it is not a checklist to complete:
 
 1. **UI**: `cd web && bun run build`; record per-route First Load JS and the largest client chunks from the build output; find client components that import server-weight modules, unsplit heavy libraries, waterfalls of sequential `fetch`/`radonFetch` in one render path, missing memoization on hot lists (chain, blotter, portfolio), effects that refetch on every render, polling intervals tighter than the data's real cadence. A build that fails only for missing env is recorded and skipped.
 2. **API (FastAPI)**: blocking I/O or `subprocess.run` inside `async def` handlers, per-request work that could be cached for the data's real cadence, N+1 DB access, unbounded payloads, serial upstream calls that are independent. Measure with `TestClient` and fakes, counting calls.
@@ -43,7 +48,7 @@ Then measure each surface that the delta touches, plus one standing surface per 
 
 ### 5. Rank
 
-Score each verified finding by (production impact from the probe or a hot user path) x (confidence in the measurement) / (blast radius of the fix). Trading-path code (`ib_place_order.py`, `exit_orders`, `order_limits`, `trading_halt`, relay subscription admission) is ranked last and touched only for a P0 with a fault-injection test that shows behaviour unchanged.
+Score each verified finding by (share of a `/portfolio` or `/orders` load it removes, or the saturation it relieves) x (confidence in the measurement) / (blast radius of the fix). Trading-path code (`ib_place_order.py`, `exit_orders`, `order_limits`, `trading_halt`, relay subscription admission) is ranked last and touched only for a P0 with a fault-injection test that shows behaviour unchanged.
 
 ### 6. Remediate
 
@@ -95,7 +100,7 @@ Post exactly one comment on the rolling issue with `gh issue comment <n> --body-
 - `audited-through: <sha you audited>` on its own line, only when the audit finished;
 - Do not write a `radon-phase` line or an exit code. The runner posts that line from the process exit.
 - tonight's probe summary as a compact table (load and PSI, worst disk await, TCP retrans, top five units by memory and by CPU, restarts since last night, health-route p50/p95, TLS p50 per upstream) or the probe error;
-- the surfaces measured tonight and the rotation surface;
+- the `/portfolio` and `/orders` load totals (First Load JS, sequential and total calls, Turso round trips, bytes) beside the previous run's;
 - every still-open `PERF-###` with surface, metric, baseline and acceptance criterion, carried forward even on a quiet night, plus the ones fixed tonight with before/after;
 - tonight's PR URL, or why there is none.
 

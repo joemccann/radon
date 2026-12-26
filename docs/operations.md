@@ -660,12 +660,12 @@ Hetzner host systemd is the production surface. Laptop plists in `config/` are o
 | Loop | Fires (local) | Clone | Runner / daemon | Issue label |
 |---|---|---|---|---|
 | reliability | 00:00 | `/Users/_radonbot/radon-runner/work/reliability` | `scripts/runner/run_loop.sh reliability` / `com.radon.runner.reliability` LaunchDaemon | `reliability-nightly` |
-| testing | 00:10 | `/Users/_radonbot/radon-runner/work/testing` | `scripts/runner/run_loop.sh testing` / `com.radon.runner.testing` LaunchDaemon | `testing-nightly` |
+| testing | 00:10 Sat | `/Users/_radonbot/radon-runner/work/testing` | `scripts/runner/run_loop.sh testing` / `com.radon.runner.testing` LaunchDaemon | `testing-nightly` |
 | ci-performance | 00:20 | `/Users/_radonbot/radon-runner/work/ci-performance` | `scripts/runner/run_loop.sh ci-performance` / `com.radon.runner.ci-performance` LaunchDaemon | `ci-performance-nightly` |
 | security | 00:40 Sun/Tue/Thu/Sat | `/Users/_radonbot/radon-runner/work/security` | `scripts/runner/run_loop.sh security` / `com.radon.runner.security` LaunchDaemon | `security-nightly` |
 | security-deepsec | 00:50 Mon/Wed/Fri | `/Users/_radonbot/radon-runner/work/security-deepsec` | `scripts/runner/run_loop.sh security-deepsec` / `com.radon.runner.security-deepsec` LaunchDaemon | `security-deepsec` |
-| performance | 22:00 | `/Users/_radonbot/radon-runner/work/performance` | `scripts/runner/run_loop.sh performance` / `com.radon.runner.performance` LaunchDaemon | `performance-nightly` |
-| documentation | 03:00 | `/Users/_radonbot/radon-runner/work/documentation` | `scripts/runner/run_loop.sh documentation` / `com.radon.runner.documentation` LaunchDaemon | `documentation-nightly` |
+| performance | 22:00 Fri | `/Users/_radonbot/radon-runner/work/performance` | `scripts/runner/run_loop.sh performance` / `com.radon.runner.performance` LaunchDaemon | `performance-nightly` |
+| documentation | 03:00 Sun | `/Users/_radonbot/radon-runner/work/documentation` | `scripts/runner/run_loop.sh documentation` / `com.radon.runner.documentation` LaunchDaemon | `documentation-nightly` |
 
 `security` and `security-deepsec` are the only Claude-only loops, and they share one Claude login. Their three phase caps run in sequence (8h, 6h, 3h) and each phase also runs a pre-run and a post-run hook, so one fire's ceiling is longer than half a day. They take different weekdays, and `run_loop.sh` holds `subscription-claude.lock` for the whole fire. A fire whose peer still holds that lock exits 0 and does not clone. Sunday stays on `security` so the monthly full-repository refresh still runs there.
 
