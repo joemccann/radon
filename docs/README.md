@@ -59,6 +59,8 @@ Archived session artifacts live in [`docs/archive/`](archive/).
 | Systematic sleeve (quants.md ports): engine, registry, CLI, storage, execution bridge (outside the Four Gates; IB stock orders only when armed) | [`docs/quant-strategies.md`](quant-strategies.md) |
 | VCG-R research notes | [`docs/cross_asset_volatility_credit_gap_spec_(VCG).md`](cross_asset_volatility_credit_gap_spec_%28VCG%29.md) |
 | GARCH convergence | [`docs/strategy-garch-convergence.md`](strategy-garch-convergence.md) |
+| Order risk: submission gate, closes, what-if margin and incident history | [`docs/order-risk.md`](order-risk.md) |
+| Position math: signs, basis, daily change, return and price resolution | [`docs/position-math.md`](position-math.md) |
 | Options structures | [`docs/options-structures.md`](options-structures.md) |
 | Gate 4 (no naked shorts) re-enable runbook; gate disabled since 2026-04-30 | [`docs/naked-short-reenable.md`](naked-short-reenable.md) |
 | Evaluation pipeline: 7 milestones, signal interpretation, intraday dark-pool interpolation | [`docs/evaluation.md`](evaluation.md) |
@@ -77,6 +79,7 @@ Archived session artifacts live in [`docs/archive/`](archive/).
 | IB Flex transfers / TWR | [`docs/ib-flex-transfers-runbook.md`](ib-flex-transfers-runbook.md) |
 | Performance reconstruction | [`docs/performance-reconstruction.md`](performance-reconstruction.md) |
 | Position strategy groups (saved display layouts) | [`docs/position-strategy-groups.md`](position-strategy-groups.md) |
+| Web components and runtime: panels, theme, sockets, L2 book, sync | [`docs/web-components.md`](web-components.md) |
 | Chart system | [`docs/chart-system.md`](chart-system.md) |
 | Brand identity: tokens, signal semantics, voice | [`docs/brand-identity.md`](brand-identity.md) |
 | Public agent-design surface + eval scenarios | [`docs/design-evals.md`](design-evals.md) |

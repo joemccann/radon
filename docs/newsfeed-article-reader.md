@@ -26,3 +26,15 @@ Component coverage: `web/tests/newsfeed-gallery.test.tsx`, `web/tests/newsfeed-l
 ## Visual review
 
 The supplied desktop capture is the before evidence: the lower gallery and article controls leave the viewport. Read-only source retrieval reproduced the same article and portrait image in an isolated browser. Synthetic browser fixtures additionally exercise landscape images and long copy without live account or trading requests. Relevant no-slop review scores (0 absent, 3 severe): clipped controls 3 → 0; inaccessible image navigation 2 → 0; tiny reading text 2 → 0; repeated timestamps 2 → 0. Full-size source examination is provided by Enlarge/Zoom, rather than assuming a portrait chart is readable at thumbnail scale. Private 2x before/after captures use the exact JP Morgan article and its four original images at 393px and 1440px, in both themes. The responsive gallery suite also checks 375, 768, 1024 and 1440px widths, a 600px-tall desktop, focus wrapping and restoring the top of the next article. Long source captions remain keyboard-scrollable within four lines; Enlarge and Zoom preserve access to source detail.
+
+## Web implementation notes
+
+`NewsfeedLightbox.tsx`: `createPortal` to `document.body` z-index 9999 to escape the rail's stacking context.
+
+Viewport-bounded centered frame with persistent article toolbar. `NewsfeedGallery.tsx` owns all article images, captions, thumbnails, swipe and enlarge/zoom.
+
+**Keyboard:** gallery-focused ←/→ and Home/End select images without crossing articles; outside the gallery ←/→ cycle `navigablePosts` (text-only skipped), except text inputs. Escape returns from enlargement first, then dismisses; Close and scrim also dismiss. Desktop copy scrolls independently; mobile uses one scroll document beneath the toolbar. Source/Save/Explain/Share/PDF remain available.
+
+**PDF export** (`NewsfeedPdfExport.tsx`, `lib/newsfeedPdf.ts`, lazy `jspdf`): Letter, light paper, Radon masthead, every `articleFigures` image as JPEG; an unloadable chart is named in place, never fails the export. MarketDesk is never named or linked in the PDF (`toPdfText` scrubs name + marketdesk.ai links; MARKETDESK tags and marketdesk source links are dropped). `lib/savePdfFile.ts`: touch + `canShare({files})` → share sheet (Save to Files, works in the installed PWA where blob downloads are unreliable); else anchor download; `NotAllowedError` (gesture lost during build) → reuse the built file on a second tap labelled Save PDF. Tests: `newsfeed-gallery.test.tsx`, `newsfeed-research-media.spec.ts`, `newsfeed-pdf*.test.ts*`, `newsfeed-pdf-export.spec.ts`.
+
+Image-attribution gotcha: scraper must not honour JSON-LD `schema.image` when article DOM has no `<img>` (themarketear inserts `generic.png` placeholder).
