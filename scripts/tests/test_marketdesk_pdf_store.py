@@ -878,4 +878,4 @@ def test_cycle_checks_cap_at_claim_instant_before_slot_expires(db, monkeypatch):
                               backlog_breach=store.backlog_breach),
         service_cycle=cycle, now=lambda: next(clock))
     assert job.run_cycle(env={}, deps=dependency)["throttled"] == 1
-    assert handle.warning.endswith("growing=1 stalled=0 capped=1")
+    assert "growing=1 stalled=0 capped=1 " in handle.warning

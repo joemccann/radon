@@ -159,7 +159,8 @@ rolling cap of 400 PDFs per 24 hours (`MARKETDESK_PDF_DAILY_CAP`, 0 off).
 Migration 0114 adds a rolling hourly cap (`MARKETDESK_PDF_HOURLY_CAP`, default
 12, 0 off) in that same lease, a per-row cooldown after quota, and a halving
 recovery toward the floor after a quota signal. Passing rows older than
-`MARKETDESK_PDF_MAX_AGE_DAYS` (default 7, 0 off), measured from `published_at`,
+`MARKETDESK_PDF_MAX_AGE_DAYS` (default 7, 0 off), measured from `published_at`
+or from queue entry when that is later (at most 13 days after publication),
 retire as `exhausted` / `aged_out`. Preferred-desk and book rows are a higher
 claim tier and are not aged out while an ordinary row inside the window is
 still pending. Health `oldest_h` uses `published_at`.
