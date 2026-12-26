@@ -351,3 +351,19 @@ Current token window (operator-maintained): activated 2026-03-19, expires
 `scripts/monitor_daemon/handlers/flex_token_check.py`. Renew in IBKR
 Account Management → Flex Queries → Configure Flex Web Service, then
 update `IB_FLEX_TOKEN` and the local config file.
+
+## Cash Flows panel on /orders
+
+Files: `scripts/cash_flow_sync.py`, `useCashFlows.ts`
+
+IBKR `CashTransaction` rows (deposits/withdrawals/dividends/interest/fees/withholding). Reads `IB_FLEX_NAV_QUERY_ID`. Idempotent on `transactionID`.
+
+**Cadence: the sFTP-delivered Activity statement, `radon-flex-pull.timer` Tue..Sat 07:30 ET -> `flex_delivery_ingest` -> `cash_flow_sync --from-file`, the only path that writes `cash_flows`. The monitor daemon's `CashFlowSyncHandler` is NOT registered since 2026-09-02 (a weekday SendRequest is off by policy).**
+
+Throttle backoff on Flex 1018 only (90s→5m→15m→1h capped); 1001/1009 take the bounded soft lane, 1019 is not-ready.
+
+**Sync lozenge**: route surfaces `last_synced_at` + `sync_status` from `service_health.cash-flow-sync`, written by that ingest (`ok` after a successful `--from-file` run or an already-applied duplicate statement, `error` with the exit code when it fails); amber when `is_throttled`, red `--fault` for other errors, calm `--ok` when healthy.
+
+Don't manually retry — every Flex request during throttle pushes the reset further out.
+
+**1025** ("Too many failed attempts") is an undocumented token lockout, not 1018: exit 15, 7-day shared sidecar (`utils.flex_embargo`), TWR and `/performance/background` must not SendRequest. Recover with `--from-file`.
