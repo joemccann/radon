@@ -42,6 +42,13 @@ Every change, agent-authored or not, goes through the same gates. The gates them
 - **bun** for the repo root and `web/` (`bun.lock`). `site/` still uses npm (`site/package-lock.json`).
 - Python requirements are pinned to the VPS's `pip freeze`, not the laptop's, because deploys install on the VPS.
 
+## Laptop environment notes
+
+- macOS shell is zsh: quote variables and avoid bare `for f in $(...)` loops (word splitting has broken download loops). Prefer `while IFS= read -r`.
+- A background downloads-organizer daemon moves files out of ~/Downloads. After any download, search the organizer's destination folders before reporting a file as missing.
+- Only one Chrome instance should be running for browser automation; check which instance is attached before driving the UI.
+- PDF rendering: skip WeasyPrint and md-to-pdf (missing native libs / no Chromium). Go straight to headless Chrome.
+
 ## Marketing and creative tooling
 
 | Tool | Role | Where |
