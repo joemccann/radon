@@ -10,6 +10,10 @@ python3.13 -m pytest -q scripts/tests/test_latent_crowding.py scripts/tests/test
 
 The first command reads the latest IB snapshot and existing Gate 3 close history. It disables network backfills, makes no portfolio changes, submits no orders and leaves the sync timer and risk gates untouched. Its JSON describes shared **gross underlying** exposure. A put and a stock on the same ticker count toward the same gross weight. Direction, Greeks, leverage, liquidity, holder identity and broker margin are outside the model.
 
+## In the app
+
+Each IB sync computes the same report from the closes Gate 3 already loaded and stores it as `latent_crowding` in the portfolio snapshot, beside `risk_budget` (`scripts/ib_sync.py:attach_correlation_risk_report`). A failed fit stores `null` and leaves the Gate 3 report intact. The order ticket's Correlation Risk Budget module prints one sentence from it (`web/lib/correlationRiskBanner.ts:latentCrowdingLine`). The sentence appears only inside a module that Gate 3 already shows. It never raises the module, changes its level or gates an order.
+
 ## Read the report
 
 1. Check `status`, `last_sync`, `as_of`, `excluded` and `known_exposure_coverage` first. The snapshot must be timestamped, no older than the latest completed US trading date and no later than now. The history must include 64 consecutive completed session closes for each measured name. No interpolation. Price history follows Gate 3's split-adjusted close convention and legacy cache fallback. Calendar coverage matters.

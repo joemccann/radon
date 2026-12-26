@@ -96,6 +96,7 @@ def report(weights, closes, sessions):
         "scope": "gross_underlying_proxy",
         "as_of": sessions[-1],
         "returns": len(sessions) - 1,
+        "min_names": PROFILES + 1,
         "included": list(included),
         "excluded": excluded,
         "known_exposure_coverage": sum(included.values()) / total if total else None,
@@ -128,15 +129,26 @@ def report(weights, closes, sessions):
     return result
 
 
+def _sessions(now=None):
+    from utils.market_calendar import get_last_n_trading_days
+
+    now = (now or datetime.now(timezone.utc)).astimezone(ZoneInfo("America/New_York"))
+    return now, get_last_n_trading_days(WINDOW + 1, from_date=now)[::-1]
+
+
+def snapshot_report(portfolio, closes, now=None):
+    """Report for a snapshot being built now, from closes the caller already loaded."""
+    from portfolio_risk import _weights_by_underlying
+
+    return report(_weights_by_underlying(portfolio), closes, _sessions(now)[1])
+
+
 def run(now=None, db=None):
     from db.readers import read_latest_portfolio_snapshot
     from portfolio_risk import _weights_by_underlying, load_price_series_for_portfolio
 
-    from utils.market_calendar import get_last_n_trading_days
-
     et = ZoneInfo("America/New_York")
-    now = (now or datetime.now(timezone.utc)).astimezone(et)
-    sessions = get_last_n_trading_days(WINDOW + 1, from_date=now)[::-1]
+    now, sessions = _sessions(now)
     portfolio = read_latest_portfolio_snapshot(db=db) or {}
     stamp = portfolio.get("last_sync")
     try:

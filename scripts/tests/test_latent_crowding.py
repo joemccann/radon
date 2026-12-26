@@ -233,3 +233,20 @@ def test_full_iteration_budget_has_valid_simplex():
     result = crowd.fit(panel, np.ones(28))
     np.testing.assert_allclose(result["memberships"].sum(axis=1), 1)
     assert 0 <= result["overlap"] <= 1
+
+
+def test_snapshot_report_measures_a_live_book_without_reading_the_database():
+    now = datetime(2026, 12, 22, 12, tzinfo=ZoneInfo("America/New_York"))
+    days = get_last_n_trading_days(64, from_date=now)[::-1]
+    closes = {
+        k: dict(zip(days, np.cumprod(np.r_[1, 1 + r]).tolist(), strict=True))
+        for k, r in zip("ABCDEF", series().T, strict=True)
+    }
+    book = {"positions": [{"ticker": k, "market_value": 1} for k in "ABCDEF"]}
+    result = crowd.snapshot_report(book, closes, now)
+    assert result["status"] == "ok"
+    assert result["as_of"] == "2026-12-21"
+    assert 0 <= result["overlap"] <= 1
+    thin = crowd.snapshot_report({"positions": book["positions"][:3]}, closes, now)
+    assert thin["status"] == "insufficient_data"
+    assert "overlap" not in thin

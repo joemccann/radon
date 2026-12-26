@@ -2044,7 +2044,12 @@ def convert_to_portfolio_format(account: dict, collapsed_positions: list, pnl_da
 
 
 def attach_correlation_risk_report(portfolio: dict) -> dict:
-    """Attach the existing Gate-3 report to the canonical live snapshot."""
+    """Attach the existing Gate-3 report to the canonical live snapshot.
+
+    The latent crowding read rides the same closes. It is descriptive only and
+    its failure never removes the Gate-3 report.
+    """
+    portfolio["latent_crowding"] = None
     try:
         import portfolio_risk
 
@@ -2053,6 +2058,13 @@ def attach_correlation_risk_report(portfolio: dict) -> dict:
     except Exception as exc:  # noqa: BLE001 - measurement failure stays explicit in payload
         portfolio["risk_budget"] = None
         print(f"  correlation risk measurement unavailable: {type(exc).__name__}", file=sys.stderr)
+        return portfolio
+    try:
+        import latent_crowding
+
+        portfolio["latent_crowding"] = latent_crowding.snapshot_report(portfolio, series)
+    except Exception as exc:  # noqa: BLE001 - descriptive read; explicit None in payload
+        print(f"  latent crowding measurement unavailable: {type(exc).__name__}", file=sys.stderr)
     return portfolio
 
 
