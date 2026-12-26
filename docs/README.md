@@ -14,6 +14,10 @@ Archived session artifacts live in [`docs/archive/`](archive/).
 | Authoring toolchain (agents, verification) | [`DEVELOPMENT.md`](../DEVELOPMENT.md) |
 | Operator contributing rules: require owner review for CI workflow changes | [`CONTRIBUTING.md`](../CONTRIBUTING.md) |
 | Security reports | [`SECURITY.md`](../SECURITY.md) |
+| Product principles | [`docs/PRODUCT.md`](PRODUCT.md) |
+| Design principles | [`docs/DESIGN.md`](DESIGN.md) |
+| Threat model and approval policy | [`docs/SECURITY.md`](SECURITY.md) |
+| Code review guide | [`REVIEW.md`](../REVIEW.md) |
 | Support policy (unsupported clones) | [`SUPPORT.md`](../SUPPORT.md) |
 | External service prerequisites, with links to topology and credential recovery owners. Production secrets load only from `/etc/radon/env`. `/home/radon/radon-cloud/.env` is retired. Anthropic, OpenAI and xAI run on subscriptions only; their prepaid keys are never read. Gemini Decision 2 reads `GEMINI_API_KEY` on the model gateway only | [`docs/external-services.md`](external-services.md) |
 | TradingView integration (alert webhook ingress + operator runbook, read-only MCP client, ladder placement) | [`docs/tradingview-integration.md`](tradingview-integration.md) |
