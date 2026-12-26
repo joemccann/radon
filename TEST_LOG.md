@@ -1612,3 +1612,10 @@ Per-finding pre-commit focused gates passed 133 (T-538), 361 (T-540), 8 (T-541) 
 |---|---|---|
 | T-645 | DONE | Installed-agent suffix left the old check green (`/tmp/t645-mutation.log`, 1 passed). Pin assertion failed `9.9.9 != 2.1.311` (`/tmp/t645-red.log`). Restored `native.py`. Green 1 passed (`/tmp/t645-green.log`); focused 19 passed. Product source unchanged. Closing rounds: pytest r1/r2 20,867 passed / 12 skipped; r3 credentials clock flake then serial 2 passed. Vitest 11,831 passed / 21 skipped each round. Cloud 58 failed / 4,379 passed / 23 skipped each round, 0 added / 0 removed against `5c7db5a99`. |
 | T-646 | DONE | Dropping `codex-code-mode-host` left the codesign substring green and failed the set equality (`/tmp/t646-red.log`, 1 failed / 1 passed). Restored the workflow loop. Green 1 passed (`/tmp/t646-green.log`); focused 6 passed. Product source unchanged. Closing rounds: same as T-645. |
+
+## 2026-12-24
+
+| ID | Status | Evidence |
+|---|---|---|
+| T-647 | DONE | Dropping the 408/429 exclusion left the existing bridge tests green (`/tmp/t647-mutation-existing.log`, 8 passed). New cases failed `400 == 503` (`/tmp/t647-red.log`, 3 failed / 9 passed). Restored `cli_bridge.py`. Green 12 passed (`/tmp/t647-green.log`). Product source unchanged. Closing rounds: pytest r1/r3 20,879 passed / 12 skipped; r2 credentials clock flake then serial 11 passed. Vitest 11,831 passed / 21 skipped each round. Cloud 58 failed / 4,379 passed / 23 skipped each round, 0 added / 0 removed against `6cbf00a07`. |
+| T-648 | DONE | Shrinking the exception tuple left the budget test and the F1/H2 retention tests green (`/tmp/t648-mutation-existing.log`, 3 passed). New case failed `{'F1', 'H2'} == {'F1', 'F2', 'H1', 'H2', 'P2'}` (`/tmp/t648-red.log`, 1 failed / 3 passed). Restored `store.py`. Green 2 passed (`/tmp/t648-green.log`). Product source unchanged. Closing rounds: same as T-647. |
