@@ -304,6 +304,99 @@ class HumanMergeRequired(ValueError):
     pass
 
 
+# docs/SECURITY.md "Approval policy": these change orders, authentication or
+# deployment, so a person merges them. A directory entry ends in a slash.
+OPERATOR_APPROVAL_PATHS = (
+    # Orders
+    "scripts/api/order_audit.py",
+    "scripts/api/server.py",
+    "scripts/app_preferences.py",
+    "scripts/bankroll_guard.py",
+    "scripts/clients/ib_client.py",
+    "scripts/ib_execute.py",
+    "scripts/ib_order_manage.py",
+    "scripts/ib_orders.py",
+    "scripts/ib_place_order.py",
+    "scripts/kelly_guard.py",
+    "scripts/naked_short_audit.py",
+    "scripts/order_limits.py",
+    "scripts/quant_execute.py",
+    "scripts/trading_halt.py",
+    "scripts/utils/ib_order_status.py",
+    "scripts/utils/overnight_orders.py",
+    "scripts/utils/working_orders.py",
+    "web/app/api/admin/trading/",
+    "web/app/api/orders/",
+    "web/components/ModifyOrderModal.tsx",
+    "web/components/SingleLegOrderTicket.tsx",
+    "web/components/mobile/MobileOrderTicket.tsx",
+    "web/components/ticker-detail/BookTab.tsx",
+    "web/components/ticker-detail/FuturesOrderForm.tsx",
+    "web/components/ticker-detail/IndexOptionOrderForm.tsx",
+    "web/components/ticker-detail/ListedContractOrderForm.tsx",
+    "web/components/ticker-detail/OptionsChainTab.tsx",
+    "web/components/ticker-detail/OrderTab.tsx",
+    "web/components/ticker-detail/PositionTradeTicket.tsx",
+    "web/lib/OrderActionsContext.tsx",
+    "web/lib/chat.ts",
+    "web/lib/order/",
+    "web/lib/orderModify.ts",
+    "web/lib/orders/",
+    "web/lib/placeOrderBodySchema.ts",
+    # Authentication
+    "scripts/api/auth.py",
+    "scripts/api/routes/credentials.py",
+    "scripts/api/routes/preferences.py",
+    "scripts/api/ws_ticket.py",
+    "scripts/credentials_registry.py",
+    "scripts/lib/wsTrust.js",
+    "scripts/mcp_hosted/auth.py",
+    "scripts/mcp_hosted/server.py",
+    "scripts/secret_store.py",
+    "web/app/api/credentials/",
+    "web/app/api/ib/ws-ticket/",
+    "web/app/api/webhooks/clerk/",
+    "web/lib/apiContracts.ts",
+    "web/lib/demo/adminAuth.ts",
+    "web/lib/demo/demoRole.ts",
+    "web/lib/demo/orderBlockade.ts",
+    "web/lib/demo/routePolicy.ts",
+    "web/lib/probeAuth.ts",
+    "web/lib/realtimeSocketAuth.ts",
+    "web/lib/routeAccess.ts",
+    "web/lib/sameOrigin.ts",
+    "web/middleware.ts",
+    # Deployment, including this controller
+    "cloud/",
+    "docker/",
+    "scripts/db/migrate.py",
+    "scripts/install_unattended_release.py",
+    "scripts/private_security_release.py",
+    "scripts/release_checks.py",
+    "scripts/unattended_release.py",
+)
+NIGHTLY_AUTHOR = "radon-runner-bot"
+NIGHTLY_REPAIR_PREFIXES = ("security/", "security-deepsec/", "reliability/")
+PRIVATE_RELEASE_BRANCH = re.compile(r"security-private-release/[0-9a-f]{40}")
+
+
+def needs_operator_approval(path):
+    if path.endswith(".md") or path.startswith("cloud/tests/"):
+        return False
+    return any(path.startswith(entry) if entry.endswith("/") else path == entry
+               for entry in OPERATOR_APPROVAL_PATHS)
+
+
+def _is_nightly_repair(pr):
+    """Operator decision 2026-12-25: nightly security and reliability repairs
+    keep merging unattended. The branch name alone does not prove the origin."""
+    if pr.repository != REPO:
+        return True  # private validation carries security repairs only
+    if PRIVATE_RELEASE_BRANCH.fullmatch(pr.head_branch):
+        return True
+    return pr.author == NIGHTLY_AUTHOR and pr.head_branch.startswith(NIGHTLY_REPAIR_PREFIXES)
+
+
 def _eligible(pr, policy):
     return (pr.repository == policy.repository and not pr.draft and pr.base_branch == "main"
             and pr.author in policy.authors and ".." not in pr.head_branch and "//" not in pr.head_branch
@@ -620,7 +713,9 @@ class CodexReviews:
         # Pull-request CI runs the candidate's own workflow files, so a
         # candidate that edits them would define the checks that judge it.
         if any(path.startswith(".github/") for path in paths):
-            raise HumanMergeRequired("candidate changes its own CI definition")
+            raise HumanMergeRequired("Changes under .github/ define their own CI and need a human merge; no approval was issued.")
+        if not _is_nightly_repair(pr) and any(needs_operator_approval(path) for path in paths):
+            raise HumanMergeRequired("Changes to orders, authentication or deployment need the operator to merge; no approval was issued.")
         def prose(path):
             parts = path.split("/")
             allowed = path in ("tasks/todo.md", "tasks/lessons.md") or (path.startswith("docs/") and path.endswith(".md"))
@@ -751,8 +846,8 @@ class CodexReviews:
         except (RuntimeError, OSError, subprocess.TimeoutExpired):
             self.failure_reason = "Immutable source fetch temporarily failed; preserve the exact candidate and retry. No review or approval was issued."
             raise RuntimeError(self.failure_reason) from None
-        except HumanMergeRequired:
-            self.failure_reason = "Changes under .github/ define their own CI and need a human merge; no approval was issued."
+        except HumanMergeRequired as held:
+            self.failure_reason = str(held)
             return []
         except (ValueError, KeyError, TypeError, binascii.Error):
             self.failure_reason = ("Source review context is incomplete, invalid or oversized. "
