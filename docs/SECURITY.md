@@ -42,11 +42,14 @@ Decided by the operator on 2026-12-25: a pull request that changes **orders,
 authentication or deployment** needs the operator's approval. An agent's approval
 never counts as a person's. When it is unclear whether a change qualifies, it does.
 
-**Not enforced yet.** The release controller holds only `.github/` changes for a
-person. It can still merge an order, authentication or deployment change on an
-eligible branch after green CI and two model reviews
-([unattended releases](unattended-releases.md)). Until that changes, open these pull
-requests as drafts, which the controller skips.
+The release controller enforces this: it does not review or merge a pull request that
+changes a path in `OPERATOR_APPROVAL_PATHS` (`scripts/unattended_release.py`). The
+operator merges it. Documentation and `cloud/tests/` do not count.
+
+**Exception, same decision:** nightly security and reliability repairs still merge
+unattended after green CI and two model reviews, including when they touch these
+paths. Changes under `.github/` have no exception
+([unattended releases](unattended-releases.md)).
 
 ## Accepted risks
 
