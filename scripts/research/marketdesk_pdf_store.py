@@ -39,6 +39,9 @@ OLDEST_SLA_SECONDS = 24 * 60 * 60
 GROWTH_FLOOR = 48
 STALL_SECONDS = 6 * 60 * 60
 PAGING_AGE_SECONDS = 14 * 24 * 60 * 60
+# A report queued late keeps the age window from queue entry, but never past
+# this published age. One day under PAGING_AGE_SECONDS, so it retires unpaged.
+LATE_ENTRY_MAX_DAYS = 13
 
 
 @dataclass(frozen=True)
@@ -234,10 +237,21 @@ def _disposition_statements(context_hash, now):
     ] + _retire_aged_statements(context_hash, now)
 
 
+def _expired_sql(alias):
+    """Past the window since publication and since queue entry, or past the late-entry limit.
+
+    Binds three stamps: cutoff, cutoff, limit.
+    """
+    return (f"(julianday({alias}.published_at)<julianday(?) AND (julianday({alias}.first_seen_at)<julianday(?) "
+            f"OR julianday({alias}.published_at)<julianday(?)))")
+
+
 def _retire_aged_statements(context_hash, now):
     """Ordinary passing rows past the window leave the backlog.
 
-    Age is published_at. Preferred-desk and book/watchlist rows are a higher
+    Age is published_at, unless the row entered the queue later than that: an
+    article held back by an outage gets its window from first_seen_at, up to
+    LATE_ENTRY_MAX_DAYS after publication. Preferred-desk and book/watchlist rows are a higher
     claim tier. They are not retired while an ordinary passing row inside the
     window is still pending, because that slot would otherwise go to ordinary
     work. They do retire once no such ordinary row remains. The 0112 check
@@ -249,18 +263,20 @@ def _retire_aged_statements(context_hash, now):
     current = _time(now)
     stamp = _stamp(current)
     cutoff = _stamp(current - timedelta(days=days))
+    limit = _stamp(current - timedelta(days=max(days, LATE_ENTRY_MAX_DAYS)))
+    age = (cutoff, cutoff, limit)
     return [
         (
             "UPDATE marketdesk_pdf_queue SET disposition='exhausted',disposition_reason='aged_out',disposition_at=? "
-            "WHERE disposition='active' AND status='pending' AND julianday(published_at) < julianday(?) "
+            f"WHERE disposition='active' AND status='pending' AND {_expired_sql('marketdesk_pdf_queue')} "
             f"AND article_id IN ({_selected()}) AND article_id NOT IN ("
             "SELECT x.article_id FROM marketdesk_pdf_selection x JOIN marketdesk_articles a ON a.article_id=x.article_id "
             "JOIN posts p ON p.id=a.post_id WHERE x.eligible=1 AND x.context_hash=? AND x.post_updated_at IS p.updated_at "
             f"AND x.reason_code IN ({_PROTECTED_SQL}))",
-            (stamp, cutoff, context_hash, context_hash)),
+            (stamp, *age, context_hash, context_hash)),
         (
             "UPDATE marketdesk_pdf_queue SET disposition='exhausted',disposition_reason='aged_out',disposition_at=? "
-            "WHERE disposition='active' AND status='pending' AND julianday(published_at) < julianday(?) "
+            f"WHERE disposition='active' AND status='pending' AND {_expired_sql('marketdesk_pdf_queue')} "
             "AND article_id IN (SELECT x.article_id FROM marketdesk_pdf_selection x "
             "JOIN marketdesk_articles a ON a.article_id=x.article_id JOIN posts p ON p.id=a.post_id "
             "WHERE x.eligible=1 AND x.context_hash=? AND x.post_updated_at IS p.updated_at "
@@ -268,10 +284,10 @@ def _retire_aged_statements(context_hash, now):
             "AND NOT EXISTS (SELECT 1 FROM marketdesk_pdf_queue o "
             "JOIN marketdesk_pdf_selection xo ON xo.article_id=o.article_id "
             "JOIN marketdesk_articles ao ON ao.article_id=o.article_id JOIN posts po ON po.id=ao.post_id "
-            "WHERE o.disposition='active' AND o.status='pending' AND julianday(o.published_at)>=julianday(?) "
+            f"WHERE o.disposition='active' AND o.status='pending' AND NOT {_expired_sql('o')} "
             "AND xo.eligible=1 AND xo.context_hash=? AND xo.post_updated_at IS po.updated_at "
             f"AND xo.reason_code NOT IN ({_PROTECTED_SQL}))",
-            (stamp, cutoff, context_hash, cutoff, context_hash)),
+            (stamp, *age, context_hash, *age, context_hash)),
     ]
 
 
@@ -541,11 +557,20 @@ def backlog_breach(*, now=None):
     stalled = _admission_stalled(current)
     capped = _daily_cap_full(current)
     message = (f"PDF archive backlog: pending={depth} oldest_h={age // 3600} "
-               f"growing={int(bool(growing))} stalled={int(stalled)} capped={int(capped)}")
+               f"growing={int(bool(growing))} stalled={int(stalled)} capped={int(capped)} "
+               f"expired_24h={_expired_last_day(current)}")
     # Intake above the provider allowance grows the queue by design and the age
     # window retires the excess. Growth while capped or awaiting the account
     # clock warns; a stall or the 14-day ceiling still pages.
     return BacklogBreach(message, paging=(bool(growing) and not capped and clock_due) or stalled or age > PAGING_AGE_SECONDS)
+
+
+def _expired_last_day(current):
+    """Reports lost to the age window in 24h. A falling pending count can be this, not downloads."""
+    rows = hrana_execute(
+        "SELECT COUNT(*) FROM marketdesk_pdf_queue WHERE disposition='exhausted' AND disposition_reason='aged_out' "
+        "AND julianday(disposition_at)>julianday(?)-1", (_stamp(current),))
+    return int(rows[0][0] or 0) if rows else 0
 
 
 def _daily_cap_full(current):
