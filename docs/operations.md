@@ -448,7 +448,7 @@ every push. Contracts:
 `cloud/tests/test_setup_vps_privileged_paths.py`,
 `scripts/tests/test_runner_security_hooks.py`.
 
-**Provisioning provenance.** Follow the [privileged bootstrap owner](../cloud/CLAUDE.md#privileged-bootstrap)
+**Provisioning provenance.** Follow the [setup provenance owner](cloud-control-plane.md#setup-provenance)
 for the trusted-release prerequisite, provenance refusal conditions, and the
 boundary between provisioning and live control-plane refresh. Setup and the
 root helper read installed bytes from root's own clone of the pinned remote,
@@ -1358,7 +1358,7 @@ main. When the baseline is missing or disconnected after a history rewrite,
 `--ci-version` fails, which stops the image build and the tag. Repin `BASE_SHA`
 to the rewritten commit. Only local builds fall back to the web `package.json`.
 The exact SHA remains the deployment identity. For the exact privileged bootstrap,
-recovery, and rollback sequence, follow [`cloud/CLAUDE.md`](../cloud/CLAUDE.md)
+recovery, and rollback sequence, follow [the control-plane doc](cloud-control-plane.md#privileged-bootstrap)
 and [`docs/monorepo-cloud-migration.md`](monorepo-cloud-migration.md) rather
 than duplicating commands in this runbook.
 
