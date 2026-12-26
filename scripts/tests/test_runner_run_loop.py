@@ -30,7 +30,7 @@ pwd > "$CALLS/$name.cwd"
 env > "$CALLS/$name.env"
 case "$name" in codex|fx) cat > "$CALLS/$name.stdin" ;; esac
 var="STUB_$(echo "$name" | tr a-z A-Z)"
-[[ -n "${STUB_QUIET:-}" ]] || echo "stub session output"
+[[ -n "${STUB_QUIET:-}" ]] || echo "RESULT: no PR - stub session output"
 eval "${!var:-exit 0}"
 """
 GH_STUB = f"""#!/bin/bash
@@ -251,6 +251,28 @@ def test_a_grok_exit_0_with_no_output_falls_through_to_the_next(rig):
     assert rig.called() == ["grok", "codex"]
     assert rig.notification()["title"] == "radon doc: done via codex"
     assert "grok exited 0 with no output" in rig.log()
+
+
+HOOKS_NOISE = "echo 'Hooks loaded with 6 errors. See /hooks or grok inspect.'"
+
+
+def test_a_grok_exit_0_with_only_startup_noise_falls_through_to_the_next(rig):
+    # 2026-12-25 and 12-26: grok printed one hooks warning, exited 0 two seconds
+    # later, and five loops were scored "done via grok" with nothing audited.
+    proc = rig.run(STUB_QUIET="1", STUB_GROK=f"{HOOKS_NOISE}; exit 0")
+
+    assert proc.returncode == 0, rig.log()
+    assert rig.called() == ["grok", "codex"]
+    assert rig.notification()["title"] == "radon doc: done via codex"
+    assert "grok exited 0 with no RESULT line and no change" in rig.log()
+
+
+def test_a_grok_that_changed_the_tree_passes_without_a_result_line(rig):
+    proc = rig.run(STUB_QUIET="1", STUB_GROK=f"{HOOKS_NOISE}; echo edit > grok-edit.txt; exit 0")
+
+    assert proc.returncode == 0, rig.log()
+    assert rig.called() == ["grok"]
+    assert rig.notification()["title"] == "radon doc: done via grok"
 
 
 def test_a_silent_grok_with_no_other_rung_fails_and_posts_no_audited_sha(rig):

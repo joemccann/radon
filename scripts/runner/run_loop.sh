@@ -664,6 +664,12 @@ run_agent() {
     && ! LC_ALL=C grep -aq '[^[:space:]]' < <(tail -c "+$((output_start + 1))" "$LOG"); then
     log "grok exited 0 with no output"
     AGENT_RC=$EMPTY_OUTPUT
+  # A startup warning is output, and still not a session: no RESULT line and an
+  # untouched clone means nothing was audited (2026-12-25, hooks failed to load).
+  elif [[ "$AGENT_RC" == 0 && "$agent" == grok ]] && ! tree_changed \
+    && ! LC_ALL=C grep -aq 'RESULT:' < <(tail -c "+$((output_start + 1))" "$LOG"); then
+    log "grok exited 0 with no RESULT line and no change"
+    AGENT_RC=$EMPTY_OUTPUT
   fi
   reap_leftovers
   return "$AGENT_RC"
