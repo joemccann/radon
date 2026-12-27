@@ -6043,7 +6043,7 @@ The article path must not request a PDF. It persists every discovered reference 
 
 - **Observed:** exit 1 at 2026-12-27T01:15:34Z (expected 2026-12-24, latest 2026-12-23). The same failure hit sessions 2026-11-27, 12-10, 12-16 and 12-22, and repeated nightly until a later session was complete.
 - **Mechanism:** TradingView closes `INDEX:MAHP` or `INDEX:MALP` at 0.01 on some sessions. `_number` rejects a fractional count, so the session never joins and every retry fails the same way.
-- **Discriminating check:** in the latest `scan_snapshots` payload, `source.latest_observed_date` equals `source.expected_session_date`, and `source.invalid_observations` has `raw_value` 0.01 for the missing field. If the bar itself is absent, use `record-high-breadth-publication-lag`.
-- **Remediation (code):** a gap made only of these sessions is a warning and exits 0. The count stays missing; it is not read as zero. Any other gap still fails.
-- **Regression:** `scripts/tests/test_record_high_breadth.py::test_20_15_et_published_placeholder_count_warns`, `test_consecutive_placeholder_sessions_warn`, `test_placeholder_does_not_hide_a_real_gap`.
-- **Code:** `scripts/record_high_breadth_scan.py` (`placeholder_count_gap`, `run`).
+- **Discriminating check:** the latest `scan_snapshots` payload has `source.invalid_observations` with `raw_value` 0.01 for the missing field. Since the fix this cannot occur for a count. If the bar itself is absent, use `record-high-breadth-publication-lag`.
+- **Remediation (code):** a 0.01 `MAHP`/`MALP` close is read as zero (operator decision 2026-12-26), so the session completes and history fills on the next run. PR #1879 first made the gap a warning; that rule was removed. Any other fractional count is still missing.
+- **Regression:** `scripts/tests/test_record_high_breadth.py::test_20_15_et_zero_count_session_completes`, `test_provider_zero_count_reads_as_zero`, `test_other_fractional_count_is_a_gap_never_rounded`.
+- **Code:** `scripts/record_high_breadth_scan.py` (`ZERO_PLACEHOLDER`, `normalize_source`).

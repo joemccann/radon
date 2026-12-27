@@ -88,16 +88,15 @@ These windows cannot establish January 1973 or November 1999 comparables.
 
 Unit inspection of the same raw history found **94 MAHP** and **566 MALP**
 observations with close **0.01**, which is not an integer issue count. No
-primary methodology establishes that 0.01 is a representation of zero.
-These points must therefore remain quarantined missing counts with original
-timestamps and explicit invalid-observation metadata. Do not round them,
-invent zero counts, or abort otherwise usable current history because of an
-older invalid point. If the latest required session has an invalid count,
-its net measure is missing and collection health is degraded.
-A gap made only of published sessions whose counts closed at 0.01 is a
-warning, not a failed run: a retry cannot complete it. Any other gap still
-fails at 20:15 ET. In the 2026-12-27 snapshot, 669 counts were 0.01 and none
-of the 4,566 accepted counts was 0.
+primary methodology documents its meaning. In the 2026-12-27 snapshot, 669
+counts were 0.01 and none of the 4,566 other counts was 0, so by operator
+decision (2026-12-26) a 0.01 `MAHP` or `MALP` close is read as zero.
+`source.coverage.<field>.zero_placeholder_count` records how many were read
+that way. Any other fractional count remains a quarantined missing count with
+its original timestamp and explicit invalid-observation metadata. Do not round
+it or abort otherwise usable current history because of an older invalid point.
+If the latest required session has such a count, its net measure is missing
+and collection health is degraded.
 
 The September 18 source bars have timestamp `1789738200`, or 13:30 UTC / 09:30
 New York. This is a session anchor, not publication time or proof of a finalized
@@ -121,4 +120,4 @@ unverified unless an explicit TradingView contract supplies it.
 
 ## Production installation and schedule
 
-`setup-vps.sh` inventories `radon-record-high-breadth.{service,timer}` and enables the timer on full-host setup. The bounded auto-sync manifest installs both files on existing app-plane hosts. The daily 18:15 and 20:15 America/New_York runs reconcile TradingView MCP source history, write `record-high-breadth` service health, and retain prior data on authentication failure. A one-session gap at 18:15 is a warning. The 20:15 run fails the oneshot if that session is still incomplete, unless only a 0.01 count is missing. Its 26h freshness budget also covers weekend heartbeat runs. Provision the production OAuth store through explicit consent and configure `TRADINGVIEW_MCP_TOKEN_FILE`; setup does not install or copy account credentials. This provider-coherent comparison does not change generic commodity-price failover. Source-universe and history limits are documented above.
+`setup-vps.sh` inventories `radon-record-high-breadth.{service,timer}` and enables the timer on full-host setup. The bounded auto-sync manifest installs both files on existing app-plane hosts. The daily 18:15 and 20:15 America/New_York runs reconcile TradingView MCP source history, write `record-high-breadth` service health, and retain prior data on authentication failure. A one-session gap at 18:15 is a warning. The 20:15 run fails the oneshot if that session is still incomplete. Its 26h freshness budget also covers weekend heartbeat runs. Provision the production OAuth store through explicit consent and configure `TRADINGVIEW_MCP_TOKEN_FILE`; setup does not install or copy account credentials. This provider-coherent comparison does not change generic commodity-price failover. Source-universe and history limits are documented above.

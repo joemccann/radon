@@ -8,7 +8,7 @@ TradingView SPX is the comparison panel of this explicitly requested provider-co
 
 ## Calculation and storage
 
-Join SP:SPX, INDEX:S5TH, INDEX:MAHP and INDEX:MALP by New York exchange session date. Preserve source timestamps and fetch times. Percentage participation is the direct S5TH close; net breadth per 500 is 100 * (MAHP - MALP) / 500. Missing source observations are excluded, never filled with zero. Exclude the current session before 18:00 New York; provider finalization remains unverified even after that conservative cutoff.
+Join SP:SPX, INDEX:S5TH, INDEX:MAHP and INDEX:MALP by New York exchange session date. Preserve source timestamps and fetch times. Percentage participation is the direct S5TH close; net breadth per 500 is 100 * (MAHP - MALP) / 500. Missing source observations are excluded, never filled with zero. A 0.01 count is the provider's zero ([source parity](record-high-breadth-source-parity.md)). Exclude the current session before 18:00 New York; provider finalization remains unverified even after that conservative cutoff.
 
 The bounded 5,000-bar response is incomplete. Shared breadth observations begin in 2016 and do not validate January 1973, November 1999, century rarity, or all-time record highs. Persist date-keyed history, the canonical scan snapshot, and an atomic JSON cache through the existing scheduled-writer pattern. Reconcile the bounded source window on each collection to capture revisions.
 
