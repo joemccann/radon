@@ -133,4 +133,42 @@ describe("CorrelationRiskBanner", () => {
     const banner = screen.getByTestId("correlation-risk-banner");
     expect(banner.textContent).toMatch(/Gate 3: correlation measurement unavailable/);
   });
+
+  it("shows the latent crowding line inside a rendered banner", () => {
+    render(
+      <CorrelationRiskBanner
+        report={report({ clusters: [BREACH], breaches: [BREACH] })}
+        crowding={{
+          status: "insufficient_data",
+          returns: 63,
+          min_names: 4,
+          included: ["AAA"],
+          excluded: { BBB: "missing_or_invalid_close" },
+          known_exposure_coverage: 0.5,
+        }}
+      />,
+    );
+    expect(screen.getByTestId("crb-crowding").textContent).toBe(
+      "Latent overlap unmeasured: 1 of 2 names has 63 complete sessions; at least 4 are required.",
+    );
+  });
+
+  it("does not raise a Gate-3 module for a crowding read alone", () => {
+    const { container } = render(
+      <CorrelationRiskBanner
+        report={report()}
+        crowding={{
+          status: "ok",
+          returns: 63,
+          min_names: 4,
+          included: ["A", "B", "C", "D"],
+          excluded: {},
+          known_exposure_coverage: 1,
+          overlap: 0.9,
+          correlation: 0.9,
+        }}
+      />,
+    );
+    expect(container.firstChild).toBeNull();
+  });
 });

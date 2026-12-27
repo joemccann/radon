@@ -51,7 +51,7 @@ import {
   estimateInitialMargin,
   type MarginEstimate,
 } from "./internal/marginEstimate";
-import type { RiskBudgetReport } from "@/lib/correlationRiskBanner";
+import type { LatentCrowdingReport, RiskBudgetReport } from "@/lib/correlationRiskBanner";
 
 export type { ChainOrderLeg, CoveringPortfolioLeg };
 
@@ -224,6 +224,8 @@ export interface OrderRiskState {
   coveringLegs: CoveringPortfolioLeg[];
   /** Canonical Gate-3 correlation report carried by the portfolio snapshot. */
   correlationReport: RiskBudgetReport | null;
+  /** Descriptive latent crowding read from the same snapshot; never a gate. */
+  latentCrowding: LatentCrowdingReport | null;
   /** Distinguishes a pending snapshot from an unavailable correlation measurement. */
   correlationStatus: "pending" | "unavailable" | "resolved";
   /** Stable identity of the portfolio inputs material to broker margin. */
@@ -777,6 +779,7 @@ export function useOrderRisk(
 
     const traceId = makeTraceId();
     const correlationReport = portfolio?.risk_budget ?? null;
+    const latentCrowding = portfolio?.latent_crowding ?? null;
     const correlationStatus =
       portfolio === undefined
         ? "pending" as const
@@ -785,8 +788,8 @@ export function useOrderRisk(
           : "resolved" as const;
     const portfolioRevision = buildPortfolioRevision(portfolio);
     const withCorrelation = (
-      state: Omit<OrderRiskState, "correlationReport" | "correlationStatus" | "portfolioRevision">,
-    ): OrderRiskState => ({ ...state, correlationReport, correlationStatus, portfolioRevision });
+      state: Omit<OrderRiskState, "correlationReport" | "latentCrowding" | "correlationStatus" | "portfolioRevision">,
+    ): OrderRiskState => ({ ...state, correlationReport, latentCrowding, correlationStatus, portfolioRevision });
 
     // ---- Linear branch (futures + stock). Linear instruments have no
     // strike/expiry-as-option and don't flow through the augmentation
