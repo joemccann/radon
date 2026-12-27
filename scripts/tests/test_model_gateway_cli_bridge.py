@@ -104,3 +104,26 @@ def test_bridge_keeps_a_mixed_ladder_outcome_retryable():
         with pytest.raises(urllib.error.HTTPError) as error:
             _post(handle, '/v1/responses', {'model': 'gpt-6.1-sol'})
     assert error.value.code == 503
+
+
+@pytest.mark.parametrize('attempted', [
+    ('codex:http_408',),
+    ('codex:http_429',),
+    ('codex:http_408', 'grok:http_429'),
+])
+def test_bridge_keeps_a_clearing_4xx_retryable(attempted):
+    """408 and 429 clear on their own. A ladder of only those must stay retryable."""
+    from model_gateway.cli_bridge import bridge
+    with bridge(gateway=_gateway_error('exhausted', 503, attempted)) as handle:
+        with pytest.raises(urllib.error.HTTPError) as error:
+            _post(handle, '/v1/responses', {'model': 'gpt-6.1-sol'})
+    assert error.value.code == 503
+
+
+def test_bridge_reports_a_non_clearing_4xx_other_than_400_as_not_retryable():
+    """The carve-out is 408 and 429, not every 4xx."""
+    from model_gateway.cli_bridge import bridge
+    with bridge(gateway=_gateway_error('exhausted', 503, ('codex:http_422',))) as handle:
+        with pytest.raises(urllib.error.HTTPError) as error:
+            _post(handle, '/v1/responses', {'model': 'gpt-6.1-sol'})
+    assert error.value.code == 400

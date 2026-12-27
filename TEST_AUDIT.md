@@ -13530,3 +13530,42 @@ Serial from the repo root, Python 3.13.18, `/bin/bash` 3.2.57, caddy on PATH (`/
 | 1 | 20,867 passed / 12 skipped / 40 subtests (218.29s) | 11,831 passed / 21 skipped / 1,246 files (56.46s) | 58 failed / 4,379 passed / 23 skipped (1053.30s) | 0 added / 0 removed |
 | 2 | 20,867 passed / 12 skipped / 40 subtests (184.63s) | 11,831 passed / 21 skipped / 1,246 files (94.47s) | 58 failed / 4,379 passed / 23 skipped (1054.67s) | 0 added / 0 removed |
 | 3 | credentials clock flake then serial 2 passed; 20,866 passed / 1 failed / 12 skipped / 40 subtests (211.98s) | 11,831 passed / 21 skipped / 1,246 files (99.42s) | 58 failed / 4,379 passed / 23 skipped (1102.56s) | 0 added / 0 removed |
+
+## Delta audit 2026-12-24
+
+Range `5c7db5a99e6a13707fed8515f0f3a63b87163919..6cbf00a077fc77c00ced7257c75b6a2ffe148e93`: 36 commits (13 non-merge), 28 paths. The issue #83 checkpoint marker is `audited-through: 5c7db5a99e6a13707fed8515f0f3a63b87163919` and carries no open `T-###`. No open `testing/` pull request. Highest id before tonight T-646. Next ids T-647, T-648. T-632 stays BLOCKED: three attempts are already recorded, and this host has no Playwright jammy image.
+
+Coverage thresholds are unchanged: `vitest.config.ts:121-123` lines 75 / functions 71 / branches 65. `.github/workflows/ci.yml` is not in the range. No new `skip` / `xfail` / `it.skip` / `test.skip` in the range. Codemap `generated_at` 2026-12-23T10:00:09Z. Edges: `scripts/ai_cycle/store.py` is imported by `scripts/tests/test_ai_cycle_core.py` and `scripts/api/tests/test_ai_cycle_route.py`; `scripts/model_gateway/cli_bridge.py` by `scripts/tests/test_model_gateway_cli_bridge.py`. `scripts/nightly_toolchain_update.py` has no test edge because the tests load it with `importlib`; `rg` finds `scripts/tests/test_nightly_toolchain_update.py`. The new budget file is after the graph; `rg` finds it at `scripts/tests/test_ai_cycle_snapshot_payload_budget.py:13`. New tests match existing shards: `test_[a-c]` (`ci.yml:392`) and `test_[j-m]` (`ci.yml:404`). Delta-touched tests re-run ×3: scripts 83 passed each run; cloud `test_model_clients_darwin_build.py` 6 passed each run. No Vitest file is in the range. Re-triaged `TEST_LOG.md`: T-632 stays BLOCKED. Older non-DONE rows have a later DONE or operator resolution in `TEST_AUDIT.md` and were not reopened.
+
+Not filed: the identity-prefix comma has no registered longer id to collide with. `credit_balance` and `quota_or_billing` stay retryable, which matches the bridge comment that only a non-clearing `http_4xx` is a client error. The captured user-agent pin `2.1.311` is unchanged by the vendor CLI bump.
+
+### T-647 — P2 — the bridge retry tests miss the 408 and 429 carve-out
+
+At `6cbf00a07`, `scripts/model_gateway/cli_bridge.py:25` excludes `:http_408` and `:http_429` from a deterministic refusal. The new cases at `scripts/tests/test_model_gateway_cli_bridge.py:79-107` cover `http_400`, a 503/429 mix, and a 400/500 mix. Replacing the regex with `:http_4\d\d$` left those eight tests green (`/tmp/t647-mutation-existing.log`, 8 passed) and reported a 429-only ladder as HTTP 400. The agent CLI would stop retrying a rate limit.
+
+Acceptance: a ladder whose every rung is `http_408` or `http_429` stays 503. A ladder of only `http_422` stays 400. Dropping the 408/429 exclusion fails the clearing cases.
+
+### T-648 — P2 — the snapshot budget test does not pin the old-period exception set
+
+At `6cbf00a07`, `scripts/ai_cycle/store.py:68` keeps pre-2018 rows for F1, F2, H1, H2, and P2. `scripts/tests/test_ai_cycle_snapshot_payload_budget.py:79` asserts only F1 kept and D1 discarded. `test_snapshot_keeps_fixed_historical_floor_and_reports_source_coverage` pins H2, and `test_sec_comparative_periods_before_xbrl_mandate_are_retained` pins F1. Shrinking the tuple to `("F1", "H2")` left those three tests green (`/tmp/t648-mutation-existing.log`, 3 passed). Pre-2018 F2, H1, and P2 rows would leave the snapshot.
+
+Acceptance: a 2010 row for each of F1, F2, H1, H2, and P2 is kept, and a 2010 P1 row is not. Dropping F2, H1, or P2 from the tuple fails that test.
+
+Audited through: 6cbf00a077fc77c00ced7257c75b6a2ffe148e93 on 2026-12-24 — 2 new findings
+
+## Remediation 2026-12-24
+
+| Finding | Status | Red / green evidence |
+|---|---|---|
+| T-647 | DONE | Dropping the 408/429 exclusion left the existing bridge tests green (`/tmp/t647-mutation-existing.log`, 8 passed). The new cases failed `400 == 503` (`/tmp/t647-red.log`, 3 failed / 9 passed). Restored `scripts/model_gateway/cli_bridge.py:25`. Green: 12 passed (`/tmp/t647-green.log`). Product source unchanged. |
+| T-648 | DONE | Shrinking the exception tuple left the budget test and the F1/H2 retention tests green (`/tmp/t648-mutation-existing.log`, 3 passed). The new case failed `{'F1', 'H2'} == {'F1', 'F2', 'H1', 'H2', 'P2'}` (`/tmp/t648-red.log`, 1 failed / 3 passed). Restored `scripts/ai_cycle/store.py:68`. Green: 2 passed (`/tmp/t648-green.log`). Product source unchanged. |
+
+### Closing gates 2026-12-24
+
+Serial from the repo root, Python 3.13.18, `/bin/bash` 3.2.57, caddy on PATH (`/opt/homebrew/bin/caddy`), node v26.15.1. Pytest rounds 1 and 3 EXIT 0. Round 2 hit `test_real_stalled_vault_stops_at_request_deadline_or_disconnect[True]` under xdist. Serial re-run passed (`/tmp/pytest-2-serial.log`, 11 passed). Vitest EXIT 0 each round. Cloud EXIT 1 each round. Sorted FAILED node ids are identical across the three rounds and identical to a worktree of `6cbf00a07` (0 added / 0 removed, 58 nodes). Passed count is 4,379, the same as the base: tonight's tests are in the root pytest gate, not `cloud/tests`. Linux CI is the authority for that suite. The Darwin list is the standing baseline: bash 3.2 unbound arrays (`pin[@]`, `persistent_units[@]`, `mapfile`, `exec {fd}`) plus `test_notify_proxy_outlives_the_run_handoff_and_relays_while_docker_runs` (`ConnectionRefusedError`). Counts: `test_ib_gateway_control.py` 35, `test_sync_control_plane.py` 9, `test_control_service_wiring.py` 6, `test_operator_topology_lifecycle.py` 5, and one each in `test_app_runtime.py`, `test_media_publication.py` and `test_monorepo_cutover.py`.
+
+| Round | Root pytest | Vitest | cloud/tests | FAILED vs `6cbf00a07` |
+|---|---|---|---|---|
+| 1 | 20,879 passed / 12 skipped / 40 subtests (222.51s) | 11,831 passed / 21 skipped / 1,246 files (58.42s) | 58 failed / 4,379 passed / 23 skipped (1158.32s) | 0 added / 0 removed |
+| 2 | credentials clock flake then serial 11 passed; 20,878 passed / 1 failed / 12 skipped / 40 subtests (263.68s) | 11,831 passed / 21 skipped / 1,246 files (135.27s) | 58 failed / 4,379 passed / 23 skipped (1203.00s) | 0 added / 0 removed |
+| 3 | 20,879 passed / 12 skipped / 40 subtests (201.80s) | 11,831 passed / 21 skipped / 1,246 files (112.12s) | 58 failed / 4,379 passed / 23 skipped (1130.20s) | 0 added / 0 removed |
