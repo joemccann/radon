@@ -94,6 +94,9 @@
 #   with the actual CRI route: OPEN-clock 60s GET refresh and CLOSED-clock
 #   paused timer, no POST. 2/2 Chromium on isolated next start :3343.
 #   Existing financial-smoke curation remains unchanged.
+# REVIEWED 2026-12-24 regime-closed-refresh.spec.ts - Import change only: the demo
+#   fixture is a static import, not require(). 2/2 Chromium on isolated next start
+#   :3417. Existing hold-out remains unchanged.
 # REVIEWED 2026-10-06 mobile-ticket-session-refresh.spec.ts - iPhone resume race:
 #   first /api/orders/place answers 401 x-clerk-auth-status: signed-out, the
 #   SessionRefreshFetch interceptor refreshes via a stubbed signed-in window.Clerk

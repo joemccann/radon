@@ -227,6 +227,7 @@ web/verify-regime-internals.mjs
 !/.claude/skills/incident-response/
 !/.claude/skills/long-horizon-jobs/
 !/.claude/skills/no-slop-app/
+!/.claude/skills/verify/
 /.pi/skills/
 /skills-lock.json
 /radon-dark-full.png

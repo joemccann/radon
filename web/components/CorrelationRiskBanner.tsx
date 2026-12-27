@@ -3,7 +3,9 @@
 import { ShieldAlert } from "lucide-react";
 import {
   correlationRiskBanner,
+  latentCrowdingLine,
   type CorrelationOrderContext,
+  type LatentCrowdingReport,
   type RiskBudgetReport,
 } from "@/lib/correlationRiskBanner";
 
@@ -20,12 +22,16 @@ export default function CorrelationRiskBanner({
   report,
   showUnavailable = false,
   order = null,
+  crowding = null,
 }: {
   report: RiskBudgetReport | null | undefined;
   showUnavailable?: boolean;
   /** Working-order context: a close/reduce of a breached-cluster ticker
    *  suppresses that cluster's breach banner (the order IS the trim). */
   order?: CorrelationOrderContext | null;
+  /** Descriptive latent crowding read from the same snapshot. It adds a line
+   *  to a banner that already renders; it never raises one. */
+  crowding?: LatentCrowdingReport | null;
 }) {
   const banner = correlationRiskBanner(report, order);
   // A reduce of the breached stack renders no Gate-3 module at all: the
@@ -42,6 +48,7 @@ export default function CorrelationRiskBanner({
     : banner!.detail;
   const breachedClusters = measurementUnavailable ? [] : banner!.breachedClusters;
   const insufficientData = banner?.insufficientData ?? [];
+  const crowdingLine = latentCrowdingLine(crowding);
 
   return (
     <div
@@ -82,6 +89,10 @@ export default function CorrelationRiskBanner({
               ))}
             </div>
           </div>
+        )}
+
+        {crowdingLine && (
+          <div className="crb-detail" data-testid="crb-crowding">{crowdingLine}</div>
         )}
       </div>
     </div>

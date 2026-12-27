@@ -150,6 +150,19 @@ Nightly VPS unit (not enabled): `cloud/services/radon-knowledge-eval.{service,ti
 
 Past about 50k rows, revisit a compact index (`compress_neighbors=float8`, `max_neighbors=32`, `insert_l=40`) built in pieces.
 
+### Nightly unit inventory (never enabled)
+
+`setup-vps.sh` also inventories `radon-knowledge-eval.{service,timer}` so a
+fresh host has the unit files. `enable_services` skips both on every setup.
+It does not inspect the baseline file. Leave that skip until a human reviews
+the draft golden set. The repo ships an initial live baseline in
+`scripts/knowledge/golden_eval_baseline.json`; enabling the timer before
+that review would page on a draft gate. The unit
+writes no `service_health` row (`EXEMPT_UNITS` `gap:`); a failed run pages
+via the unit watchdog. Drift ack: `not-installed:radon-knowledge-eval.*`.
+Auto-sync stays off. `cloud/tests/test_knowledge_eval_setup.py` pins
+the inventory-and-skip.
+
 ## Environment variables
 
 | Variable | Default | Effect |

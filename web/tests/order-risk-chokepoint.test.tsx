@@ -259,6 +259,29 @@ describe("OrderRiskGate — gate is a thin pairing", () => {
     expect(container.textContent).toMatch(/AAA \+ BBB/);
   });
 
+  it("the order gate carries the snapshot's latent crowding read into the banner", () => {
+    const portfolio = {
+      ...emptyPortfolio,
+      risk_budget: correlationBreach,
+      latent_crowding: {
+        status: "ok",
+        returns: 63,
+        min_names: 4,
+        included: ["AAA", "BBB", "CCC", "DDD"],
+        excluded: {},
+        known_exposure_coverage: 1,
+        overlap: 0.61,
+        correlation: 0.44,
+      },
+    } as PortfolioData;
+    const { container } = render(
+      <OrderRiskGate input={sampleInput} portfolio={portfolio} surface="test" />,
+    );
+    expect(container.querySelector("[data-testid='crb-crowding']")?.textContent).toBe(
+      "Latent overlap 0.61 vs correlation 0.44 across 4 names, 63 sessions, 100% of gross exposure measured.",
+    );
+  });
+
   it("a chain sell of the exact held contract reduces a breached cluster (R-736)", () => {
     // CRWD 2026-10-14 classified this SELL as a close inside useOrderRisk
     // without setting input.closeOut. Gate 3 still read only that flag, so

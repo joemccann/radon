@@ -22,6 +22,15 @@ A candidate that changes anything under `.github/` is never reviewed or
 merged unattended: pull-request CI runs the candidate's own workflow files, so
 those checks cannot judge it. It waits for a human merge.
 
+Since 2026-12-25 a candidate that changes orders, authentication or deployment
+also waits for a human merge ([policy](SECURITY.md#approval-policy)). The paths
+are `OPERATOR_APPROVAL_PATHS` in `scripts/unattended_release.py`; a test fails
+when a file that sends or gates orders is missing from the list. Exempt, by
+operator decision: `security/`, `security-deepsec/` and `reliability/` branches
+authored by `radon-runner-bot`, private security validation, and the
+`security-private-release/<sha>` branches the controller publishes. The
+controller sends no notification for a held pull request.
+
 Since 2026-11-01 the operator policy also covers the general branch families,
 not only the nightly loops. Authors are `radon-runner-bot` and `joemccann`. Branch prefixes
 are the loop families (`security/`, `security-deepsec/`, `reliability/`,

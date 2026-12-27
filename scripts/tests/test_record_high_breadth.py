@@ -253,27 +253,37 @@ def test_cli_json_and_failure_stderr(monkeypatch, capsys):
 
 
 @pytest.mark.parametrize("field", ["new_highs", "new_lows"])
-def test_fractional_historical_count_is_gap_never_rounded_to_zero(field):
+def test_provider_zero_count_reads_as_zero(field):
+    """TradingView closes a zero MAHP/MALP count at 0.01 and never at 0."""
     data = sources()
-    data[field]["bars"][0]["close"] = 0.01
+    data[field]["bars"][-1]["close"] = 0.01
     payload = scan.build_output(data, now=NOW)
-    assert payload["current"]["date"] == "2026-09-18"
-    assert not payload["degraded"]
-    assert payload["series"][0][field] is None
-    assert payload["series"][0]["net_high_low_per_500"] is None
-    assert payload["series"][0]["source_timestamps"][field] == timestamp("2026-09-17")
-    assert payload["source"]["invalid_observations"][0]["raw_value"] == 0.01
-    assert payload["source"]["coverage"][field]["accepted_count"] == 1
+    other = {"new_highs": 5, "new_lows": 29, field: 0}
+    assert payload["current"]["date"] == "2026-09-18" and not payload["degraded"]
+    assert payload["current"][field] == 0
+    assert payload["current"]["net_high_low_per_500"] == pytest.approx(
+        100 * (other["new_highs"] - other["new_lows"]) / 500)
+    assert payload["source"]["invalid_observations"] == []
+    assert payload["source"]["missing_sessions"] == []
+    assert payload["source"]["coverage"][field]["zero_placeholder_count"] == 1
 
 
-def test_fractional_latest_count_lags_instead_of_zero_breadth():
+@pytest.mark.parametrize("close", [0.02, 0.5, 1.5])
+def test_other_fractional_count_is_a_gap_never_rounded(close):
     data = sources()
-    data["new_highs"]["bars"][-1]["close"] = 0.01
+    data["new_highs"]["bars"][-1]["close"] = close
     payload = scan.build_output(data, now=NOW)
-    assert payload["degraded"] and payload["source"]["lagging"]
-    assert payload["current"]["date"] == "2026-09-17"
+    assert payload["degraded"] and payload["current"]["date"] == "2026-09-17"
     assert payload["series"][-1]["new_highs"] is None
     assert payload["series"][-1]["net_high_low_per_500"] is None
+    assert payload["source"]["invalid_observations"][0]["raw_value"] == close
+
+
+@pytest.mark.parametrize("field", ["spx_close", "above_200_pct"])
+def test_zero_placeholder_applies_to_counts_only(field):
+    data = sources()
+    data[field]["bars"][-1]["close"] = 0.01
+    assert scan.build_output(data, now=NOW)["current"][field] == 0.01
 
 
 def test_18_15_et_single_session_lag_does_not_fail_the_oneshot(monkeypatch):
@@ -356,3 +366,31 @@ def test_multi_session_hole_fails_at_18_15_et(monkeypatch):
     monkeypatch.setattr(scan, "persist_result", Mock())
     with pytest.raises(RuntimeError, match="latest expected"):
         scan.run(client=object())
+
+
+def test_20_15_et_zero_count_session_completes(monkeypatch, tmp_path):
+    """2026-12-24: MALP closed at 0.01 and the oneshot paged P1 every evening."""
+    from contextlib import contextmanager
+
+    data = sources(("2026-12-23", "2026-12-24"))
+    data["new_lows"]["bars"][-1]["close"] = 0.01
+    payload = scan.build_output(data, now=datetime(2026, 12, 27, 1, 15, tzinfo=timezone.utc))
+    handle = Mock(finished_at=None, warning=None)
+
+    @contextmanager
+    def cycle(service, *, market_hours_class):
+        yield handle
+
+    async def collect(client):
+        return payload
+
+    upsert = Mock()
+    monkeypatch.setattr(scan, "service_cycle", cycle)
+    monkeypatch.setattr(scan, "collect", collect)
+    monkeypatch.setattr(scan, "CACHE_PATH", tmp_path / "breadth.json")
+    monkeypatch.setattr(scan.writer, "upsert_record_high_breadth_rows", upsert)
+    monkeypatch.setattr(scan.writer, "upsert_scan_snapshot", Mock())
+    assert scan.run(client=object())["data_date"] == "2026-12-24"
+    assert handle.warning is None
+    stored = upsert.call_args.args[0]
+    assert [(row["date"], row["new_lows"]) for row in stored] == [("2026-12-23", 29), ("2026-12-24", 0)]

@@ -30,7 +30,7 @@ pwd > "$CALLS/$name.cwd"
 env > "$CALLS/$name.env"
 case "$name" in codex|fx) cat > "$CALLS/$name.stdin" ;; esac
 var="STUB_$(echo "$name" | tr a-z A-Z)"
-[[ -n "${STUB_QUIET:-}" ]] || echo "stub session output"
+[[ -n "${STUB_QUIET:-}" ]] || echo "RESULT: no PR - stub session output"
 eval "${!var:-exit 0}"
 """
 GH_STUB = f"""#!/bin/bash
@@ -115,7 +115,10 @@ def rig(tmp_path):
             (install / "loops" / "doc.env").write_text("".join(f'{k}="{v}"\n' for k, v in body.items()))
 
         def env(self, **stub_env):
-            return {"PATH": f"{bin_dir}:{os.environ['PATH']}", "HOME": str(home), "CALLS": str(calls),
+            # PATH_SUFFIX replaces the ambient PATH, so a test can pin what the
+            # runner can actually resolve.
+            suffix = stub_env.pop("PATH_SUFFIX", os.environ["PATH"])
+            return {"PATH": f"{bin_dir}:{suffix}", "HOME": str(home), "CALLS": str(calls),
                     "RADON_MODEL_CLIENTS_ROOT": str(clients),
                     "RADON_RUNNER_CURL": str(bin_dir / "curl"),
                     "RADON_RUNNER_RETRY_PAUSE": "0", "RADON_RUNNER_PYTHON": sys.executable, **stub_env}
@@ -248,6 +251,28 @@ def test_a_grok_exit_0_with_no_output_falls_through_to_the_next(rig):
     assert rig.called() == ["grok", "codex"]
     assert rig.notification()["title"] == "radon doc: done via codex"
     assert "grok exited 0 with no output" in rig.log()
+
+
+HOOKS_NOISE = "echo 'Hooks loaded with 6 errors. See /hooks or grok inspect.'"
+
+
+def test_a_grok_exit_0_with_only_startup_noise_falls_through_to_the_next(rig):
+    # 2026-12-25 and 12-26: grok printed one hooks warning, exited 0 two seconds
+    # later, and five loops were scored "done via grok" with nothing audited.
+    proc = rig.run(STUB_QUIET="1", STUB_GROK=f"{HOOKS_NOISE}; exit 0")
+
+    assert proc.returncode == 0, rig.log()
+    assert rig.called() == ["grok", "codex"]
+    assert rig.notification()["title"] == "radon doc: done via codex"
+    assert "grok exited 0 with no RESULT line and no change" in rig.log()
+
+
+def test_a_grok_that_changed_the_tree_passes_without_a_result_line(rig):
+    proc = rig.run(STUB_QUIET="1", STUB_GROK=f"{HOOKS_NOISE}; echo edit > grok-edit.txt; exit 0")
+
+    assert proc.returncode == 0, rig.log()
+    assert rig.called() == ["grok"]
+    assert rig.notification()["title"] == "radon doc: done via grok"
 
 
 def test_a_silent_grok_with_no_other_rung_fails_and_posts_no_audited_sha(rig):
@@ -479,7 +504,7 @@ def test_installed_daemon_runs_the_root_owned_runner_as_the_bot_user():
     # only; run_loop.sh prepends them there. codex comes from Homebrew.
     assert plist["EnvironmentVariables"]["PATH"] == "/opt/homebrew/bin:/usr/bin:/bin"
     assert 'AGENT_PATH_PREFIX="$RUNNER_DIR/model-bin:$MODEL_CLIENTS_ROOT/bin:$HOME/.bun/bin"' in RUNNER.read_text()
-    assert plist["StartCalendarInterval"] == {"Hour": 3, "Minute": 0}
+    assert plist["StartCalendarInterval"] == [{"Weekday": 0, "Hour": 3, "Minute": 0}]
 
 
 def test_ci_performance_runs_on_the_runner_in_the_old_loops_slot():
@@ -506,15 +531,15 @@ def test_ci_performance_runs_on_the_runner_in_the_old_loops_slot():
 
 
 @pytest.mark.parametrize(
-    "loop,hour,minute,retired",
+    "loop,interval,retired",
     [
-        ("testing", 0, 10, ("scripts/testing_weekend.sh", "scripts/setup_testing_weekend.sh",
+        ("testing", [{"Weekday": 6, "Hour": 0, "Minute": 10}], ("scripts/testing_weekend.sh", "scripts/setup_testing_weekend.sh",
                             "config/com.radon.testing-daily.plist", ".claude/skills/testing-weekend")),
-        ("reliability", 0, 0, ("scripts/reliability_weekend.sh", "scripts/setup_reliability_weekend.sh",
+        ("reliability", {"Hour": 0, "Minute": 0}, ("scripts/reliability_weekend.sh", "scripts/setup_reliability_weekend.sh",
                                "config/com.radon.reliability-daily.plist", ".claude/skills/reliability-weekend")),
     ],
 )
-def test_testing_and_reliability_run_on_the_runner_in_their_old_slots(loop, hour, minute, retired):
+def test_testing_and_reliability_run_on_the_runner_in_their_old_slots(loop, interval, retired):
     """Cut over from the per-loop wrappers: same branch prefix (so PR history
     and the rolling issue stay continuous) and start time, a prompt read from
     main that ends on a RESULT line, and the old launcher gone."""
@@ -526,7 +551,7 @@ def test_testing_and_reliability_run_on_the_runner_in_their_old_slots(loop, hour
     assert plist["Label"] == f"com.radon.runner.{loop}"
     assert plist["UserName"] == "_radonbot"
     assert plist["ProgramArguments"] == ["/opt/homebrew/bin/python3.13", "-I", "/usr/local/radon-runner/lifecycle_gate.py", loop]
-    assert plist["StartCalendarInterval"] == {"Hour": hour, "Minute": minute}
+    assert plist["StartCalendarInterval"] == interval
 
     env = (REPO / "scripts" / "runner" / "loops" / f"{loop}.env").read_text()
     assert f"\nBRANCH_PREFIX={loop}\n" in env
@@ -920,6 +945,32 @@ def test_a_declared_detached_pid_outside_the_clone_is_reaped_and_an_undeclared_o
     survivor = int(stranger.read_text())
     try:
         os.kill(survivor, 0)
+    finally:
+        os.kill(survivor, signal.SIGKILL)
+
+
+# The runner's own PATH (run_loop.sh RUNNER_PATH and the root-owned plist) has
+# no /usr/sbin, where macOS keeps lsof, so the sweep must resolve it itself.
+NO_SBIN_PATH = f"/usr/bin:/bin:{Path(sys.executable).parent}"
+
+
+def test_a_detached_process_is_reaped_with_the_runners_own_path(rig, tmp_path):
+    pidfile = tmp_path / "detached.pid"
+    rig.run(PATH_SUFFIX=NO_SBIN_PATH, STUB_GROK=DETACH.format(cwd=".", out=pidfile))
+
+    assert _gone(int(pidfile.read_text()))
+
+
+@pytest.mark.skipif(Path("/proc/self/cwd").exists(),
+                    reason="the lsof fallback only runs where /proc is absent, as on the runner host")
+def test_an_unavailable_cwd_enumerator_is_reported_not_swallowed(rig, tmp_path):
+    pidfile = tmp_path / "detached.pid"
+    rig.run(PATH_SUFFIX=NO_SBIN_PATH, RADON_RUNNER_LSOF=str(tmp_path / "absent"),
+            STUB_GROK=DETACH.format(cwd=".", out=pidfile))
+
+    survivor = int(pidfile.read_text())
+    try:
+        assert "cannot enumerate process working directories" in rig.log()
     finally:
         os.kill(survivor, signal.SIGKILL)
 

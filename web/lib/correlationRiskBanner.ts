@@ -28,6 +28,56 @@ export type RiskBudgetReport = {
   book_budget: number;
 };
 
+/** Shape of `scripts/latent_crowding.py:report`. Descriptive, never a gate. */
+export type LatentCrowdingReport = {
+  status: "ok" | "partial" | "insufficient_data" | "snapshot_unavailable";
+  returns?: number;
+  min_names?: number;
+  included?: string[];
+  excluded?: Record<string, string>;
+  known_exposure_coverage?: number | null;
+  overlap?: number;
+  correlation?: number;
+};
+
+/**
+ * One read-only sentence for the Gate-3 module. Null when there is nothing
+ * honest to print: no report, or a score that is not a finite number.
+ */
+export function latentCrowdingLine(
+  report: LatentCrowdingReport | null | undefined,
+): string | null {
+  if (!report) return null;
+  const measured = report.included?.length ?? 0;
+  const sessions = report.returns;
+  if (!Number.isFinite(sessions)) return null;
+
+  if (report.status === "insufficient_data") {
+    if (!Number.isFinite(report.min_names)) return null;
+    const held = measured + Object.keys(report.excluded ?? {}).length;
+    return (
+      `Latent overlap unmeasured: ${measured} of ${held} names ` +
+      `${measured === 1 ? "has" : "have"} ${sessions} complete sessions; ` +
+      `at least ${report.min_names} are required.`
+    );
+  }
+
+  if (report.status !== "ok" && report.status !== "partial") return null;
+  const { overlap, correlation, known_exposure_coverage: coverage } = report;
+  if (
+    typeof overlap !== "number" || !Number.isFinite(overlap) ||
+    typeof correlation !== "number" || !Number.isFinite(correlation) ||
+    typeof coverage !== "number" || !Number.isFinite(coverage)
+  ) {
+    return null;
+  }
+  return (
+    `Latent overlap ${overlap.toFixed(2)} vs correlation ${correlation.toFixed(2)} ` +
+    `across ${measured} names, ${sessions} sessions, ` +
+    `${fmtFractionPct(coverage, 0)} of gross exposure measured.`
+  );
+}
+
 export type CorrelationBannerLevel =
   | "none"
   | "info"

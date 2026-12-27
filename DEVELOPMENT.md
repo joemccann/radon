@@ -23,7 +23,7 @@ The `AGENTS.md` files intentionally mirror the `CLAUDE.md` hierarchy rather than
 |---|---|---|
 | Serena | Semantic code navigation MCP server (language-server-backed symbol search, references, precise edits) | `.serena/` (config + its project memories) |
 | RTK (Rust Token Killer) | CLI proxy that rewrites shell commands to token-optimized equivalents, transparently via a user-level hook | User-level Claude config (`~/.claude/RTK.md`); not in this repo |
-| Secret-scan hook | Blocks any `git commit` whose staged diff matches key/password/token patterns | `.claude/settings.json` (PreToolUse) |
+| Secret-scan hook | Blocks a `git commit` when gitleaks finds a credential in what it would record. Needs `gitleaks` on `PATH`; without it the hook warns and CI is the only scan | `scripts/ci/check_staged_secrets.py`, registered in `.claude/settings.json` (PreToolUse) |
 | Skills | Reusable agent capabilities (design skills, Remotion best practices, etc.) shared by both agents | `.agents/skills/` (source), symlinked into `.claude/skills/` |
 | Workflows | Deterministic multi-agent orchestration scripts; the 66–71-agent security audits were run this way | `.claude/workflows/security-audit.mjs` |
 | Figma MCP | Design file access from agent sessions | `.mcp.json` |
@@ -41,6 +41,13 @@ Every change, agent-authored or not, goes through the same gates. The gates them
 
 - **bun** for the repo root and `web/` (`bun.lock`). `site/` still uses npm (`site/package-lock.json`).
 - Python requirements are pinned to the VPS's `pip freeze`, not the laptop's, because deploys install on the VPS.
+
+## Laptop environment notes
+
+- macOS shell is zsh: quote variables and avoid bare `for f in $(...)` loops (word splitting has broken download loops). Prefer `while IFS= read -r`.
+- A background downloads-organizer daemon moves files out of ~/Downloads. After any download, search the organizer's destination folders before reporting a file as missing.
+- Only one Chrome instance should be running for browser automation; check which instance is attached before driving the UI.
+- PDF rendering: skip WeasyPrint and md-to-pdf (missing native libs / no Chromium). Go straight to headless Chrome.
 
 ## Marketing and creative tooling
 

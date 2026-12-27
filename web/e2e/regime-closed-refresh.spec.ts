@@ -1,8 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { installClearFixtures } from "./clear-fixtures";
-import { createRequire } from "node:module";
-const require = createRequire(import.meta.url);
-const { buildDemoCriFixture } = require("../lib/demo/fixtures/regime") as typeof import("../lib/demo/fixtures/regime");
+import { buildDemoCriFixture } from "../lib/demo/fixtures/regime";
 
 test.use({ timezoneId: "America/New_York" });
 

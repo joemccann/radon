@@ -203,3 +203,10 @@ chunked multi-row `INSERT ... ON CONFLICT(date) DO UPDATE`.
 Per `.claude/skills/new-indicator/SKILL.md` §0 with `<name>=rsi_oversold`,
 `<slug>=rsi-oversold`, `<Name>=RsiOversold`, service `rsi-oversold`.
 Primary reference: MA RATIO.
+
+## Production installation and schedule
+
+`setup-vps.sh` inventories `radon-rsi-oversold.{service,timer}` and
+`enable_services` enables the timer. Daily 16:40 ET, twenty minutes
+after `radon-ma-ratio`. Oneshot `scripts/rsi_oversold_scan.py`,
+`TimeoutStartSec=2100`. Heartbeat `rsi-oversold` (26h).

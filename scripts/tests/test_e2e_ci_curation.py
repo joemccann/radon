@@ -236,3 +236,23 @@ def test_a_changed_heldout_spec_carries_a_dated_ledger_annotation() -> None:
         "`# REVIEWED <YYYY-MM-DD> <spec> - <how it was verified>` line to "
         "web/e2e/ci-curation-ledger.txt dated on or after the change."
     )
+
+
+# ── A module loaded by both require() and import breaks the whole smoke run ──
+#
+# Playwright 1.65 (13737a7cc, 2026-12-09) gives the later `import` an empty
+# export list, so collection dies with "does not provide an export named ..."
+# and zero specs run. Each spec still loads alone, so only the full curated
+# list shows it. Node packages and compiled output are fine to require.
+
+_RELATIVE_REQUIRE = re.compile(r"""\brequire\(\s*["']\.{1,2}/""")
+
+
+def test_e2e_never_requires_a_source_module() -> None:
+    offenders = sorted(
+        f"{path.name}:{number}"
+        for path in _E2E.glob("*.ts")
+        for number, line in enumerate(path.read_text().splitlines(), 1)
+        if _RELATIVE_REQUIRE.search(line)
+    )
+    assert not offenders, f"use a static import instead of require(): {offenders}"

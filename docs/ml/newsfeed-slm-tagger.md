@@ -755,3 +755,10 @@ The archived 2,420-example evaluation has aggregate scores only; its exact examp
 The pinned gate is fail-closed: pooled rare-label recall for arm C must reach `max(A - 0.05, 0.50)`; each rare label with support at least 10 must reach recall 0.30; arm C human acceptance must be at least arm A, with a paired 95% bootstrap lower bound no worse than -0.05 on a blinded 200-post sample. Per-example predictions, validity, latency, and per-label TP/FP/FN/recall are required; absent evidence is a failed gate.
 
 The operator-only review application uses random reviewer IDs, per-post randomized candidate aliases, and blind human labels before candidate display. It stores only decisions and corrections in the browser and exports them for a separate private join. Images are not fetched until a reviewer explicitly approves each source host. The saved checkpoint rerun and manual review are still pending; `RADON_SLM_TAGGER_MODE` remains `off` unless every gate passes.
+
+## Unit inventory (never enabled)
+
+`setup-vps.sh` also inventories `radon-slm-tagger.service` plus
+`radon-slm-tagger-monitor.{service,timer}` so a fresh host has the unit files.
+`enable_services` skips all three. The rung is unwired and
+`RADON_SLM_TAGGER_MODE` is ignored; do not enable the units.

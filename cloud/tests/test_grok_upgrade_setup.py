@@ -6,7 +6,7 @@ import subprocess
 
 CLOUD = Path(__file__).resolve().parents[1]
 SETUP = CLOUD / "scripts" / "setup-vps.sh"
-OWNER = CLOUD / "CLAUDE.md"
+OWNER = CLOUD.parent / "docs" / "grok-page-responder.md"
 UNITS = (
     "radon-grok-upgrade.service",
     "radon-grok-upgrade.timer",

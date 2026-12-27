@@ -164,6 +164,12 @@ every 5 minutes:
 - Pinned in `cloud/tests/test_caddyfile.py`. A TradingView IP change shows up as a spike
   in refused requests, which the drain job reports.
 
+### Timer and edge summary
+
+`radon-tv-alerts.timer` runs every 5 minutes, 24/7 (`Persistent=false`), and
+drains TradingView webhook rows into one digest Pushover per cycle. Caddy bounds
+`/api/webhooks/tradingview/*` to TradingView's four sender IPs and a 16KB body.
+
 ### Alert message template
 
 ```json

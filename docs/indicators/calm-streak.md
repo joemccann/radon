@@ -66,7 +66,7 @@ Descriptive only. No forward-return claim anywhere in copy.
   signal's comparison window needs; UW has no SPX index history surface
   (`scripts/fetch_credit_spread.py`, `docs/indicators/straddle.md`). Cboe is the
   official feed for this index and is the documented source for this metric
-  (root CLAUDE.md: official feeds rank ahead of Robinhood and Yahoo). No Yahoo rung:
+  (scripts/CLAUDE.md: official feeds rank ahead of Robinhood and Yahoo). No Yahoo rung:
   a failed fetch keeps the last-good snapshot and records an error heartbeat.
 - **Licensing**: Cboe terms reserve redistribution. Repo position
   (`vixts.md`, `straddle.md`, `cor.md`): storage and display inside the private

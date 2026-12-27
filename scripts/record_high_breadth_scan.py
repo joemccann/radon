@@ -39,6 +39,10 @@ NORMALIZATION_BASE = 500
 # warning so the oneshot does not page. The 20:15 ET calendar is the retry
 # that still fails if the expected session is missing.
 PUBLICATION_LAG_DEADLINE_HOUR_ET = 20
+# TradingView closes MAHP/MALP at 0.01 where the count is zero and never sends
+# 0. Undocumented by the provider; read as zero by operator decision 2026-12-26.
+ZERO_PLACEHOLDER = 0.01
+COUNT_FIELDS = frozenset({"new_highs", "new_lows"})
 
 
 def _number(value, *, count=False, percentage=False):
@@ -56,6 +60,10 @@ def session_date(timestamp):
     return datetime.fromtimestamp(timestamp, timezone.utc).astimezone(NY).date().isoformat()
 
 
+def _is_zero_placeholder(bar, field):
+    return field in COUNT_FIELDS and bar["close"] == ZERO_PLACEHOLDER
+
+
 def normalize_source(payload, field, now, invalid_observations=None):
     if payload.get("symbol") != SYMBOLS[field] or payload.get("interval") != "1D":
         raise ValueError("unexpected breadth source identity or interval")
@@ -68,7 +76,7 @@ def normalize_source(payload, field, now, invalid_observations=None):
         day = session_date(bar["timestamp"])
         value = None
         try:
-            value = _number(bar["close"], count=field in {"new_highs", "new_lows"},
+            value = _number(0 if _is_zero_placeholder(bar, field) else bar["close"], count=field in COUNT_FIELDS,
                             percentage=field == "above_200_pct")
         except ValueError as exc:
             if invalid_observations is not None:
@@ -124,6 +132,7 @@ def build_output(sources, *, now):
                            "last_date": days[-1] if days else None,
                            "returned_count": len(sources[field]["bars"]),
                            "accepted_count": sum(row["value"] is not None for row in rows.values()),
+                           "zero_placeholder_count": sum(_is_zero_placeholder(bar, field) for bar in sources[field]["bars"]),
                            "fetched_at": sources[field].get("fetched_at")}
     reference = {"spx_close": 7650.50, "above_200_pct": 52.0, "net_high_low_pct": -4.4}
     reference_point = next((point for point in joined if point["date"] == "2026-09-18"), None)

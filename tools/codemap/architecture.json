@@ -1,11 +1,11 @@
 {
-  "generated_at": "2026-12-23T10:00:09Z",
-  "node_count": 4512,
-  "edge_count": 9140,
+  "generated_at": "2026-12-27T10:00:06Z",
+  "node_count": 4522,
+  "edge_count": 9152,
   "areas": {
-    "web": 2466,
+    "web": 2467,
     "site": 134,
-    "scripts": 1683,
+    "scripts": 1692,
     "cloud": 186,
     "lib": 25,
     "tests": 15,
@@ -60,7 +60,7 @@
     {
       "id": "web/tests",
       "area": "web",
-      "count": 1206
+      "count": 1207
     },
     {
       "id": "site/app",
@@ -100,7 +100,7 @@
     {
       "id": "scripts",
       "area": "scripts",
-      "count": 194
+      "count": 196
     },
     {
       "id": "scripts/ai_cycle",
@@ -125,7 +125,7 @@
     {
       "id": "scripts/ci",
       "area": "scripts",
-      "count": 14
+      "count": 15
     },
     {
       "id": "scripts/clients",
@@ -240,7 +240,7 @@
     {
       "id": "scripts/tests",
       "area": "scripts",
-      "count": 924
+      "count": 930
     },
     {
       "id": "scripts/trade_blotter",
@@ -338,7 +338,7 @@
     {
       "id": "web/components/WorkspaceSections.tsx",
       "area": "web",
-      "in": 28,
+      "in": 29,
       "out": 88,
       "test": false
     },
@@ -352,7 +352,7 @@
     {
       "id": "scripts/db/__init__.py",
       "area": "scripts",
-      "in": 111,
+      "in": 112,
       "out": 1,
       "test": false
     },
@@ -546,15 +546,15 @@
       "test": false
     },
     {
-      "id": "web/lib/chartSystem.ts",
-      "area": "web",
-      "in": 44,
+      "id": "scripts/utils/market_calendar.py",
+      "area": "scripts",
+      "in": 45,
       "out": 0,
       "test": false
     },
     {
-      "id": "scripts/utils/market_calendar.py",
-      "area": "scripts",
+      "id": "web/lib/chartSystem.ts",
+      "area": "web",
       "in": 44,
       "out": 0,
       "test": false

@@ -68,7 +68,7 @@ Tone (strict inequalities, pinned): `msr > p99` → `var(--negative)`
   internal single-operator storage and display OK; never publicly re-serve
   raw series.
 - Priority chain: VIX/VXN/RVX are Cboe-calculated indexes; Cboe official
-  feeds are the documented source (CLAUDE.md "official VIX/VVIX daily
+  feeds are the documented source (scripts/CLAUDE.md "official VIX/VVIX daily
   closes"). SPX close follows the straddle precedent (Cboe official, deep, no
   gateway). NDX/RUT closes follow `scripts/rv_ratio_scan.py`: IB first every
   cycle (skip only when FastAPI `/health` `auth_state` is set and not

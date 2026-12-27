@@ -516,3 +516,57 @@ class TestResolveMarketPrice:
         price, is_calc = _resolve_market_price(None, None, None, 741.24, sec_type="STK")
         assert price == 741.24
         assert is_calc is True
+
+
+def test_portfolio_snapshot_receives_latent_crowding_beside_the_gate3_report(monkeypatch):
+    import latent_crowding
+    import portfolio_risk
+
+    series = {"AAA": {"2026-01-02": 1.0}}
+    seen = {}
+
+    def _report(portfolio, closes):
+        seen["closes"] = closes
+        return {"status": "insufficient_data", "included": []}
+
+    monkeypatch.setattr(portfolio_risk, "load_price_series_for_portfolio", lambda _: series)
+    monkeypatch.setattr(latent_crowding, "snapshot_report", _report)
+    portfolio = {"bankroll": 100_000, "positions": [{"ticker": "AAA", "risk_profile": "defined", "max_risk": 2_000}]}
+
+    attach_correlation_risk_report(portfolio)
+
+    assert portfolio["latent_crowding"] == {"status": "insufficient_data", "included": []}
+    assert seen["closes"] is series
+    assert portfolio["risk_budget"] is not None
+
+
+def test_latent_crowding_failure_keeps_the_gate3_report(monkeypatch):
+    import latent_crowding
+    import portfolio_risk
+
+    def _boom(*_):
+        raise ValueError("fit failed")
+
+    monkeypatch.setattr(portfolio_risk, "load_price_series_for_portfolio", lambda _: {})
+    monkeypatch.setattr(latent_crowding, "snapshot_report", _boom)
+    portfolio = {"bankroll": 100_000, "positions": [{"ticker": "AAA", "risk_profile": "defined", "max_risk": 2_000}]}
+
+    attach_correlation_risk_report(portfolio)
+
+    assert portfolio["latent_crowding"] is None
+    assert portfolio["risk_budget"] is not None
+
+
+def test_gate3_failure_leaves_latent_crowding_explicitly_unmeasured(monkeypatch):
+    import portfolio_risk
+
+    def _boom(_portfolio):
+        raise RuntimeError("price history unavailable")
+
+    monkeypatch.setattr(portfolio_risk, "load_price_series_for_portfolio", _boom)
+    portfolio = {"bankroll": 100_000, "positions": []}
+
+    attach_correlation_risk_report(portfolio)
+
+    assert portfolio["risk_budget"] is None
+    assert portfolio["latent_crowding"] is None

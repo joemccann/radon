@@ -104,7 +104,7 @@ Do not recreate the container or bypass a hold to obtain diagnostic output.
 **Verification:** match the host and incident time to the recovered entries;
 use [readiness verification](#readiness-verification) to establish authentication.
 **Rollback:** read-only diagnosis needs no rollback. Installed compose changes
-belong to the [cloud control-plane owner](../cloud/CLAUDE.md#runtime-planes).
+belong to the [cloud control-plane owner](cloud-control-plane.md#installed-compose-body).
 **Escalation:** retain sanitized timestamps and missing-log evidence for the
 operator when the installed configuration or journal retention cannot be confirmed.
 

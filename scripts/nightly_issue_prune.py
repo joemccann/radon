@@ -9,10 +9,13 @@ The rule: while this loop still has an OPEN pull request (branch name
 starting with ``--branch-prefix``), every existing comment belongs to that
 pending run and stays untouched — the operator still needs the full history
 until they merge it. Once no PR is open for this loop (merged, closed, or
-none was ever needed — a zero-finding night), retain the latest audit checkpoint
-and latest detailed/no-op report alongside the wrapper's just-posted status.
-Prune only superseded comments: the issue now owns the audit cursor and findings
-handoff even when no branch or PR is needed.
+none was ever needed — a zero-finding night), retain the latest audit checkpoint,
+the latest detailed/no-op report, the latest machine-readable marker for each
+phase, and the wrapper's just-posted status. A failed audit has no
+``audited-through`` cursor, so keeping only the checkpoint and the last post
+deleted that night's audit and remediate lines (security #204, 2026-12-26).
+Prune only superseded comments: the issue now owns the audit cursor, the
+phase roster, and findings handoff even when no branch or PR is needed.
 
 Stdlib only, 3.9-clean (the security loops' root-owned post-run hook runs the
 installed copy with ``python3.13 -I``). ``gh`` does all network I/O; this module only decides
@@ -117,6 +120,10 @@ def issue_comments(gh_bin: str, issue: str, *, timeout: int) -> list[dict[str, s
 
 
 CHECKPOINT = re.compile(r"\baudited-through:\s*`?[0-9a-f]{7,40}\b", re.IGNORECASE)
+PHASE_MARKER = re.compile(
+    r"(?:<!--\s*)?radon-phase\b[^\n]*\bphase=([a-z0-9][a-z0-9-]*)\b",
+    re.IGNORECASE,
+)
 #: The dead-man issues are public; only insiders' comments can hold loop state.
 TRUSTED_ASSOCIATIONS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
 NOOP_REPORT = re.compile(r"\b(?:NO_ACTIONABLE_DRIFT\b|NO_SAFE_CHANGE\b|NIGHTLY PHASE NO-OP:)")
@@ -140,6 +147,22 @@ def state_comment_ids(comments: list[dict[str, str]]) -> set[str]:
         if detailed or NOOP_REPORT.search(body):
             report = comment["id"]
     return {cid for cid in (checkpoint, report) if cid is not None}
+
+
+def latest_phase_comment_ids(comments: list[dict[str, str]]) -> set[str]:
+    """Keep the newest trusted marker for each phase so a night's roster stays.
+
+    Comment IDs increase with creation. A later deliver post must not erase  # pragma: allowlist secret
+    the audit and remediate lines from the same run.
+    """
+    latest: dict[str, str] = {}
+    for comment in sorted(comments, key=lambda row: int(row["id"])):
+        if comment.get("author_association") not in TRUSTED_ASSOCIATIONS:
+            continue
+        match = PHASE_MARKER.search(comment["body"])
+        if match:
+            latest[match.group(1).lower()] = comment["id"]
+    return set(latest.values())
 
 
 def delete_comment(gh_bin: str, comment_id: str, *, timeout: int) -> bool:
@@ -192,7 +215,11 @@ def main(argv: list[str] | None = None) -> int:
     if comments is None:
         print("skip: comment listing unknown — pruning nothing", file=sys.stderr)
         return 0
-    keep = {str(k).strip() for k in args.keep if str(k).strip()} | state_comment_ids(comments)
+    keep = (
+        {str(k).strip() for k in args.keep if str(k).strip()}
+        | state_comment_ids(comments)
+        | latest_phase_comment_ids(comments)
+    )
     ids = [comment["id"] for comment in comments if comment["id"] not in keep]
     deleted = sum(1 for cid in ids if delete_comment(args.gh_bin, cid, timeout=args.timeout))
     print(f"pruned {deleted}/{len(ids)} comments", file=sys.stderr)

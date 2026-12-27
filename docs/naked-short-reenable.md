@@ -107,7 +107,8 @@ whether `/api/orders/modify` needs the same check.
 ### 2d. Order-risk gate (owner decision)
 
 `web/lib/order/risk/useOrderRisk.ts` `okToSubmit` gates on coverage resolution
-only (`web/CLAUDE.md`, change dated 2026-07-21): an UNBOUNDED verdict stays
+only ([order risk](order-risk.md#pending-coverage-and-acknowledgement), change dated
+2026-07-21): an UNBOUNDED verdict stays
 submittable with the Gate 1 warning. This is separate from the guard above.
 **Verify before enabling** whether Gate 4 should also make an unbounded verdict
 block `okToSubmit`. If yes, the tests in section 3b flip too.
@@ -123,7 +124,8 @@ fully covered. Violation = immediate cancel."):
 - `docs/evaluation.md` (gates table)
 - `docs/mobile/iphone-app-direction.md` (gate list)
 - `docs/prompt.md` (Hard Constraints 5 and 6)
-- `web/CLAUDE.md` (Pending UX rule, if 2d changes)
+- `web/CLAUDE.md` (Pending UX rule, if 2d changes) and `docs/order-risk.md`
+  (Pending coverage and acknowledgement)
 - `docs/quant-strategies.md`, `docs/risk/kelly-fortunes-formula.md`
   (both say Gate 4 is disabled)
 - `site/lib/pages/defined-risk-options-structures.ts` FAQ "Why is Gate 4 marked

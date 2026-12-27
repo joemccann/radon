@@ -12,7 +12,7 @@ Every discovered article is persisted before slow processing. Pending rows repla
 
 PDF archiving uses the authenticated JSON operation `GET /files/<id>/blob` on
 https://marketdesk.ai; only the separate archive follows its authorized file redirect.
-The independent [PDF archive service](marketdesk-pdf-archive.md) applies stricter PDF-only book/relevance selection and an adaptive account pace (starts at 900 seconds and batch 1, floor 300 seconds or `MARKETDESK_PDF_MIN_INTERVAL_SECONDS` when that is higher, batch grows after 8 clean cycles up to 6, rolling caps `MARKETDESK_PDF_DAILY_CAP` default 400 per day and `MARKETDESK_PDF_HOURLY_CAP` default 12 per hour; after a quota signal the interval still doubles, the batch resets to 1, every 4 clean cycles halve it toward the floor, and that file waits one extra interval; an interval already above 900 seconds arms that halving even when `last_error` is clear, and the next admission moves forward to the shorter interval. An expired download lease is reclaimed on the next claim, ahead of newest-published admission, up to a 24h ceiling on quota. Passing rows older than `MARKETDESK_PDF_MAX_AGE_DAYS` (default 7) retire as exhausted/aged_out) before retrying provider-authorized PDF access. The provider currently reports previews unavailable and downloads available, but no separate working download route has been verified. Its normal authenticated PDF operation can remain quota-blocked while newsfeed publication continues. No provider allowance is bypassed. A persisted `preview_quota` or `download_quota` deferral keeps the `marketdesk-pdf` error row and the archive oneshot exits 0. A Turso wire failure while seeding, selecting, or acknowledging a PDF does the same: the error row stays and the oneshot exits 0 so the next timer can retry. The classifier uses the chained exception type, including a timeout, a connection reset, and HTTP 502, 503, or 504. A statement error, including a missing table, still exits 1. A persisted provider `http_5xx` deferral keeps the error row, prints the public code, and the oneshot exits 0. `not_pdf`, `http_transport`, `unauthenticated`, `http_404`, and other non-5xx download failures still exit 1. A report that fails on its own (such as a provider `http_500` for one file) backs off per item and loses priority after three such failures, so it cannot starve the backlog. The one exception is the provider's 500 `Cannot read properties of null (reading 'path')` on `/files/<id>/blob`, which means marketdesk.ai has no bytes for that file: the session maps it to `file_missing`, the row is retired at once (`disposition_reason=file_missing`), and the cycle stays ok. An aged eligible backlog that is still being admitted reports `warn` (never pages); it reports `error` when the depth grows while, at the claim instant, the rolling daily cap has room and the account clock is due, nothing was admitted for 6 hours, or the oldest row passes 14 days ([backlog health](marketdesk-pdf-archive.md)).
+The independent [PDF archive service](marketdesk-pdf-archive.md) applies stricter PDF-only book/relevance selection and an adaptive account pace (starts at 900 seconds and batch 1, floor 300 seconds or `MARKETDESK_PDF_MIN_INTERVAL_SECONDS` when that is higher, batch grows after 8 clean cycles up to 6, rolling caps `MARKETDESK_PDF_DAILY_CAP` default 400 per day and `MARKETDESK_PDF_HOURLY_CAP` default 12 per hour; after a quota signal the interval still doubles, the batch resets to 1, every 4 clean cycles halve it toward the floor, and that file waits one extra interval; an interval already above 900 seconds arms that halving even when `last_error` is clear, and the next admission moves forward to the shorter interval. An expired download lease is reclaimed on the next claim, ahead of newest-published admission, up to a 24h ceiling on quota. Passing rows older than `MARKETDESK_PDF_MAX_AGE_DAYS` (default 7, counted from queue entry when a report queues late, at most 13 days after publication) retire as exhausted/aged_out) before retrying provider-authorized PDF access. The provider currently reports previews unavailable and downloads available, but no separate working download route has been verified. Its normal authenticated PDF operation can remain quota-blocked while newsfeed publication continues. No provider allowance is bypassed. A persisted `preview_quota` or `download_quota` deferral keeps the `marketdesk-pdf` error row and the archive oneshot exits 0. A Turso wire failure while seeding, selecting, or acknowledging a PDF does the same: the error row stays and the oneshot exits 0 so the next timer can retry. The classifier uses the chained exception type, including a timeout, a connection reset, and HTTP 502, 503, or 504. A statement error, including a missing table, still exits 1. A persisted provider `http_5xx` deferral keeps the error row, prints the public code, and the oneshot exits 0. `not_pdf`, `http_transport`, `unauthenticated`, `http_404`, and other non-5xx download failures still exit 1. A report that fails on its own (such as a provider `http_500` for one file) backs off per item and loses priority after three such failures, so it cannot starve the backlog. The one exception is the provider's 500 `Cannot read properties of null (reading 'path')` on `/files/<id>/blob`, which means marketdesk.ai has no bytes for that file: the session maps it to `file_missing`, the row is retired at once (`disposition_reason=file_missing`), and the cycle stays ok. An aged eligible backlog that is still being admitted reports `warn` (never pages); it reports `error` when the depth grows while, at the claim instant, the rolling daily cap has room and the account clock is due, nothing was admitted for 6 hours, or the oldest row passes 14 days ([backlog health](marketdesk-pdf-archive.md)).
 
 
 `radon-marketdesk.timer` replaced the shared-folder Dropbox watcher
@@ -403,7 +403,9 @@ become spaces; leading and trailing dots and spaces are trimmed. A post without 
 dated chain falls back to `/<YYYY>/<Month>/<Mon> <DD>/<slug>-<article_id>.pdf` on
 the America/New_York date. Uploads use `mode=add`, `autorename=false`; a 409
 conflict whose content hash matches is success, and a same-name conflict with
-different bytes retries once as `<item name> (<article_id>).pdf`. The existing
+different bytes retries once as `<item name> (<article_id>).pdf`. The returned path
+is compared in Unicode NFC form: Dropbox composes accented letters that
+marketdesk.ai may send decomposed. The existing
 `DROPBOX_*` reader credentials are read-only by contract and are never used for
 writes.
 
@@ -450,6 +452,24 @@ app image through `radon-app-runtime`:
 
 The radon-api container keeps its read-only research bind, so existing and new
 research assets are served by the same authenticated route.
+
+### Installation contract
+
+`setup-vps.sh` inventories `radon-marketdesk.{service,timer}` and
+`enable_services` enables the timer: every 5 minutes (`*:04/5:41`), the
+marketdesk.ai research ingest that replaced the shared-folder watcher. Its
+Type=oneshot `runtime-container.conf` drop-in (control plane, in the
+bootstrap, helper and manifest lists) runs `scripts/research/marketdesk_job.py`
+in the Python image as a research unit (rw private research bind, no data,
+media or lease binds) with the newsfeed's Chromium isolation: bridge network,
+the seccomp profile (start refused without it), 512m `/dev/shm`, an env
+allowlist and the read-only inference socket. Provider grants stay on the
+model gateway. Heartbeats `marketdesk-research` and
+`marketdesk-dropbox` (15m). `radon-research.service` is retired:
+`restart-managed` and `recover` run `retire_research_watcher` (disable --now an
+enabled watcher, stop a hand-started one, then delete the installed unit file
+and drop-in and `daemon-reload`; never fatal). The unit and its code are no
+longer in the repository.
 
 ## Health
 

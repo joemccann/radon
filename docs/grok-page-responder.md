@@ -608,6 +608,37 @@ tool schemas. Provider credentials and renewal stay in the gateway. A model
 missing from supported metadata or an untrusted client release fails closed;
 a queue state or a status check is not proof of a completed model response.
 
+### Setup inventory contract
+
+`setup-vps.sh` inventories `radon-grok-upgrade.{service,timer}` for exact
+rollback and never enables the mutable updater. Successful gateway/client
+promotion retires loaded legacy upgrade timers. Model CLI versions come from
+the CI-verified immutable gateway image, with version/hash receipts under
+`/opt/radon-model-clients`; provider authentication remains in the gateway.
+The retired scheduled health rows are removed rather than reporting fake
+upgrade success. `cloud/tests/test_grok_upgrade_setup.py` pins retirement.
+
+The optional isolated responder is prepared through
+`cloud/scripts/setup-grok-responder-account.sh` from a root-only provision
+stage. Nested `services/responder-domain/` units remain outside automatic fleet
+installation. Its code bundle is installed root-owned by setup and deploy;
+model requests use the inference-only gateway group and fixed managed client
+paths. Gateway readiness and pickup checks precede transactional timer
+handover. Neither default nor optional setup invokes a vendor installer,
+native login, or independent grant probe. The existing keeper timer requests
+gateway-owned refresh. Legacy updater bodies remain rollback artifacts,
+guarded off once the managed manifest exists. The responder domain no longer
+installs the upgrade controller or the `radon-grok-responder-upgrade` pair;
+its refresh retires a leftover pair.
+
+DS-2026-10-29-01: the legacy radon-UID `radon-grok-page-responder.{service,timer}`
+is not in `installed-units.sha256`, `auto-sync-units.txt` or the `setup-vps.sh`
+inventory. No installer removes an installed copy, so the deploy is safe while
+it still pages; finalization moves timer ownership. Its committed bodies are
+frozen rollback sources (`ROLLBACK_RETAINED` in
+`tests/test_unit_install_acknowledgment.py`, `ROLLBACK_RETAINED_UNITS` in
+`scripts/drift_audit.py`: present copies are compared, absence is not drift).
+
 ### CI-managed upgrades
 
 Native versions are pinned in `docker/app/vendor-clis/package.json` and its

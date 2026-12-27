@@ -147,6 +147,9 @@ vi.mock("@/components/FuturesStrip", async (importOriginal) => {
 vi.mock("@/components/ui/InstrumentSkeleton", () => ({ default: () => null }));
 
 import WorkspaceShell from "@/components/WorkspaceShell";
+// The shell loads this chunk dynamically. Load it here, or its import time counts
+// against the one-second findBy wait and the test times out on a busy runner.
+import "@/components/WorkspaceSections";
 
 afterEach(() => {
   cleanup();

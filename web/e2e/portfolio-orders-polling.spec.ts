@@ -78,9 +78,18 @@ for (const { name, now, interval } of [
 
 test("mounted orders workspace switches to 2s reads at the regular session boundary", async ({ page }) => {
   const reads = await mockAccount(page, new Date("2026-10-13T13:29:00Z"));
+  // Playwright's clock also drives AbortSignal.timeout, so one 60s jump can time
+  // out the 30s read before its mocked response lands and start a 30s backoff.
+  // Let that read finish while the clock is paused, then cross the boundary.
+  const finished = ["/api/portfolio", "/api/orders"].map((path) =>
+    page.waitForEvent("requestfinished", (request) => new URL(request.url()).pathname === path));
+  await page.clock.runFor(30_000);
+  await Promise.all(finished);
+  // Real time for the hooks to read the body and re-arm their timers.
+  await page.waitForTimeout(500);
   // The existing market-hours owner checks the session once per minute.
-  await page.clock.runFor(60_000);
-  await page.waitForLoadState("networkidle");
+  await page.clock.runFor(30_000);
+  await page.waitForTimeout(500);
   const before = { ...reads };
   await page.clock.runFor(1_999);
   expect(reads.portfolio).toBe(before.portfolio);

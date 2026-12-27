@@ -1,5 +1,5 @@
 import type { ComponentType } from "react";
-import type { RiskBudgetReport } from "@/lib/correlationRiskBanner";
+import type { LatentCrowdingReport, RiskBudgetReport } from "@/lib/correlationRiskBanner";
 
 export type MessageRole = "assistant" | "user";
 
@@ -385,6 +385,8 @@ export type PortfolioData = {
   avg_kelly_optimal: number | null;
   /** Gate-3 correlated-exposure report computed with each canonical snapshot. */
   risk_budget?: RiskBudgetReport | null;
+  /** Descriptive latent crowding read attached beside the Gate-3 report. */
+  latent_crowding?: LatentCrowdingReport | null;
   account_summary?: AccountSummary;
   /** Ticker -> LATEST journal trade date. Coarse entry-time fallback for share
    *  cards; only usable when it predates the exit. */

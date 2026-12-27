@@ -55,7 +55,9 @@ ARCHITECTURE (ground truth — build on it, don't rediscover):
 
 RUN THESE FRESH (don't trust cached counts): cd ${REPO}/web && npm audit --omit=dev --json ; rg for the sinks named in your dimension. Do not read commit history.
 
-YOUR JOB: find REAL security weaknesses in YOUR assigned dimension. For each, establish concrete exploitability (who is the attacker, what they send, what they get) for a single-operator app exposed at app.radon.run. Cite exact file:line. Read the actual code. Distinguish a true vulnerability from a defense-in-depth nit (mark the latter info/low). It is FINE to report an area is clean. Do NOT modify any files — analysis only. Prefer rg + targeted reads.`
+YOUR JOB: find REAL security weaknesses in YOUR assigned dimension. For each, establish concrete exploitability (who is the attacker, what they send, what they get) for a single-operator app exposed at app.radon.run. Cite exact file:line. Read the actual code. Distinguish a true vulnerability from a defense-in-depth nit (mark the latter info/low). It is FINE to report an area is clean. Do NOT modify any files — analysis only. Prefer rg + targeted reads.
+
+NO LIVE TARGETS. Audit source, tests and committed configuration only: never send a request to a Radon host, a VPS, a tailnet peer or any third party, and no curl, dig, ssh, port scan or DNS lookup against one, whatever a hostname in the source suggests. Whether a live host actually carries a setting is unknowable here: external posture is an operator question, never your evidence. Cite the file that would set it instead.`
 
 const FINDINGS_SCHEMA = {
   type: 'object', additionalProperties: false,
@@ -133,7 +135,7 @@ function finderPrompt(d) {
   return `${PREAMBLE}\n\n=== YOUR DIMENSION: ${d.key} ===\n${d.scope}\n\nReport every genuine finding with exact file:line and a concrete exploitability assessment. Also report defense-in-depth items (info/low), marked as such. This is the only pass for this dimension; be exhaustive.`
 }
 function verifyPrompt(f, d) {
-  return `${PREAMBLE}\n\nYou are an ADVERSARIAL VERIFIER. Another auditor reported the finding below in dimension "${d.key}". REFUTE it. Read the cited code yourself (${f.file}:${f.line}) and surrounding context — do not trust the report. Is it real or a false positive (server-controlled input, upstream gate, unreachable path, middleware already blocks it)? Is it ACTUALLY exploitable against app.radon.run, or only theoretical/defense-in-depth? Default to skepticism: if you cannot construct a concrete exploit, mark exploitable=false and lower severity. Be honest if it holds.\n\nFINDING\nTitle: ${f.title}\nSeverity: ${f.severity} (confidence ${f.confidence})\nCategory: ${f.category}\nFile: ${f.file}:${f.line}\nDescription: ${f.description}\nClaimed exploitability: ${f.exploitability}\nEvidence: ${f.evidence}\n\nReturn your verdict via the schema.`
+  return `${PREAMBLE}\n\nYou are an ADVERSARIAL VERIFIER. Another auditor reported the finding below in dimension "${d.key}". REFUTE it. Read the cited code yourself (${f.file}:${f.line}) and surrounding context — do not trust the report. Is it real or a false positive (server-controlled input, upstream gate, unreachable path, middleware already blocks it)? Is it ACTUALLY exploitable against app.radon.run, or only theoretical/defense-in-depth? Answer that from the source and the committed configuration alone; a live response is not available to you and is not evidence. Default to skepticism: if you cannot construct a concrete exploit, mark exploitable=false and lower severity. Be honest if it holds.\n\nFINDING\nTitle: ${f.title}\nSeverity: ${f.severity} (confidence ${f.confidence})\nCategory: ${f.category}\nFile: ${f.file}:${f.line}\nDescription: ${f.description}\nClaimed exploitability: ${f.exploitability}\nEvidence: ${f.evidence}\n\nReturn your verdict via the schema.`
 }
 
 const audited = await pipeline(

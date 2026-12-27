@@ -163,6 +163,7 @@ export function OrderRiskGate({
       />
       <CorrelationRiskBanner
         report={state.correlationReport}
+        crowding={state.latentCrowding}
         showUnavailable={state.coverageStatus === "resolved"}
         order={resolveCorrelationOrderContext(input, state)}
       />
