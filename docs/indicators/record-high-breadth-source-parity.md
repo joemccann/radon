@@ -94,6 +94,10 @@ timestamps and explicit invalid-observation metadata. Do not round them,
 invent zero counts, or abort otherwise usable current history because of an
 older invalid point. If the latest required session has an invalid count,
 its net measure is missing and collection health is degraded.
+A gap made only of published sessions whose counts closed at 0.01 is a
+warning, not a failed run: a retry cannot complete it. Any other gap still
+fails at 20:15 ET. In the 2026-12-27 snapshot, 669 counts were 0.01 and none
+of the 4,566 accepted counts was 0.
 
 The September 18 source bars have timestamp `1789738200`, or 13:30 UTC / 09:30
 New York. This is a session anchor, not publication time or proof of a finalized
@@ -117,4 +121,4 @@ unverified unless an explicit TradingView contract supplies it.
 
 ## Production installation and schedule
 
-`setup-vps.sh` inventories `radon-record-high-breadth.{service,timer}` and enables the timer on full-host setup. The bounded auto-sync manifest installs both files on existing app-plane hosts. The daily 18:15 and 20:15 America/New_York runs reconcile TradingView MCP source history, write `record-high-breadth` service health, and retain prior data on authentication failure. A one-session gap at 18:15 is a warning. The 20:15 run fails the oneshot if that session is still incomplete. Its 26h freshness budget also covers weekend heartbeat runs. Provision the production OAuth store through explicit consent and configure `TRADINGVIEW_MCP_TOKEN_FILE`; setup does not install or copy account credentials. This provider-coherent comparison does not change generic commodity-price failover. Source-universe and history limits are documented above.
+`setup-vps.sh` inventories `radon-record-high-breadth.{service,timer}` and enables the timer on full-host setup. The bounded auto-sync manifest installs both files on existing app-plane hosts. The daily 18:15 and 20:15 America/New_York runs reconcile TradingView MCP source history, write `record-high-breadth` service health, and retain prior data on authentication failure. A one-session gap at 18:15 is a warning. The 20:15 run fails the oneshot if that session is still incomplete, unless only a 0.01 count is missing. Its 26h freshness budget also covers weekend heartbeat runs. Provision the production OAuth store through explicit consent and configure `TRADINGVIEW_MCP_TOKEN_FILE`; setup does not install or copy account credentials. This provider-coherent comparison does not change generic commodity-price failover. Source-universe and history limits are documented above.

@@ -39,6 +39,10 @@ NORMALIZATION_BASE = 500
 # warning so the oneshot does not page. The 20:15 ET calendar is the retry
 # that still fails if the expected session is missing.
 PUBLICATION_LAG_DEADLINE_HOUR_ET = 20
+# TradingView closes MAHP/MALP at 0.01 on some sessions and never at 0. Its
+# meaning is undocumented, so the count stays missing, but the session is
+# published and no retry can complete it.
+PLACEHOLDER_COUNT = 0.01
 
 
 def _number(value, *, count=False, percentage=False):
@@ -206,6 +210,24 @@ def single_session_publication_lag(payload):
     return collected.astimezone(NY).hour < PUBLICATION_LAG_DEADLINE_HOUR_ET
 
 
+def placeholder_count_gap(payload):
+    """True when every session after the latest complete one was published and
+    lacks only counts the provider closed at ``PLACEHOLDER_COUNT``."""
+    source = payload.get("source") or {}
+    day, latest = source.get("expected_session_date"), payload.get("data_date")
+    if not payload.get("degraded") or not isinstance(day, str) or not isinstance(latest, str) or day <= latest:
+        return False
+    missing = {row["date"]: set(row["fields"]) for row in source.get("missing_sessions") or []}
+    placeholders = {(row["date"], row["field"]) for row in source.get("invalid_observations") or []
+                    if row["raw_value"] == PLACEHOLDER_COUNT}
+    while day > latest:
+        fields = missing.get(day)
+        if not fields or any((day, field) not in placeholders for field in fields):
+            return False
+        day = _previous_trading_session(day)
+    return True
+
+
 def run(*, client=None):
     with service_cycle(SERVICE, market_hours_class="daily") as cycle:
         payload = asyncio.run(collect(client))
@@ -213,7 +235,10 @@ def run(*, client=None):
         cycle.finished_at = payload["scan_time"]
         if payload["degraded"]:
             message = incomplete_session_message(payload)
-            if single_session_publication_lag(payload):
+            placeholder = placeholder_count_gap(payload)
+            if placeholder:
+                message += "; provider published a 0.01 placeholder count"
+            if placeholder or single_session_publication_lag(payload):
                 cycle.warning = message
                 print(f"[{SERVICE}] {message}", file=sys.stderr)
                 return payload
