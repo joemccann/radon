@@ -6036,3 +6036,14 @@ The article path must not request a PDF. It persists every discovered reference 
 - **Remediation (code):** equal-OHLC `SQL_DAILY` bars may end at 16:00 or 13:00 ET. The 18:00 ET completion gate is unchanged, so a same-day 13:00 stamp before 18:00 ET is still omitted. Other clocks and unequal OHLC still exit 1. Do not `reset-failed`. After deploy, the next 00:30 UTC timer retries.
 - **Regression:** `scripts/tests/test_high_low_line_edges.py::test_sql_daily_13_00_close_label_is_a_completed_observation`, `test_13_00_label_before_18_et_is_not_completed`, `test_other_close_clock_still_fails`, `test_unequal_ohlc_at_13_00_still_fails`.
 - **Code:** `scripts/fetch_high_low_line.py` (`_DAILY_CLOSE_LABELS`, `parse_stockcharts_history`). Owner doc: `docs/indicators/high-low.md`.
+
+## record-high-breadth-placeholder-count
+
+**`radon-record-high-breadth.service` fails at 20:15 ET with `latest expected session is incomplete` although TradingView published the session.**
+
+- **Observed:** exit 1 at 2026-12-27T01:15:34Z (expected 2026-12-24, latest 2026-12-23). The same failure hit sessions 2026-11-27, 12-10, 12-16 and 12-22, and repeated nightly until a later session was complete.
+- **Mechanism:** TradingView closes `INDEX:MAHP` or `INDEX:MALP` at 0.01 on some sessions. `_number` rejects a fractional count, so the session never joins and every retry fails the same way.
+- **Discriminating check:** in the latest `scan_snapshots` payload, `source.latest_observed_date` equals `source.expected_session_date`, and `source.invalid_observations` has `raw_value` 0.01 for the missing field. If the bar itself is absent, use `record-high-breadth-publication-lag`.
+- **Remediation (code):** a gap made only of these sessions is a warning and exits 0. The count stays missing; it is not read as zero. Any other gap still fails.
+- **Regression:** `scripts/tests/test_record_high_breadth.py::test_20_15_et_published_placeholder_count_warns`, `test_consecutive_placeholder_sessions_warn`, `test_placeholder_does_not_hide_a_real_gap`.
+- **Code:** `scripts/record_high_breadth_scan.py` (`placeholder_count_gap`, `run`).
