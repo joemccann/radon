@@ -89,11 +89,9 @@ when that is higher. The batch grows by one only after 8 clean cycles, up to 6.
 0 turns it off). `MARKETDESK_PDF_HOURLY_CAP` is a rolling 1 hour admission cap
 (unset means 12, 0 turns it off). `MARKETDESK_PDF_MAX_AGE_DAYS` is how long a
 passing report stays downloadable (unset means 7, 0 turns it off). Age is
-`published_at`, the report date copied from the article ledger. A report that
-enters the queue late, such as after an article outage, gets its window from
-`first_seen_at` (queue entry) instead, but retires no later than 13 days after
-`published_at` (`LATE_ENTRY_MAX_DAYS`) or the configured window if that is
-longer. That limit keeps old backfill out and stays under the 14-day page.
+`published_at`, the report date copied from the article ledger. Late queue
+entry, such as after an article outage, does not extend it: by operator
+decision (2026-12-27) an old report is discarded, not downloaded.
 An ordinary measured-research row older than the window becomes
 `disposition=exhausted` with `disposition_reason=aged_out`. A preferred-desk
 or book row does not, while an ordinary passing row inside the window is
@@ -263,8 +261,7 @@ rolling cap of 400 PDFs per 24 hours (`MARKETDESK_PDF_DAILY_CAP`, 0 off).
 Migration 0114 adds a rolling hourly cap (`MARKETDESK_PDF_HOURLY_CAP`, default
 12, 0 off) in that same lease, a per-row cooldown after quota, and a halving
 recovery toward the floor after a quota signal. Passing rows older than
-`MARKETDESK_PDF_MAX_AGE_DAYS` (default 7, 0 off), measured from `published_at`
-or from queue entry when that is later (at most 13 days after publication),
+`MARKETDESK_PDF_MAX_AGE_DAYS` (default 7, 0 off), measured from `published_at`,
 retire as `exhausted` / `aged_out`. Preferred-desk and book rows are a higher
 claim tier and are not aged out while an ordinary row inside the window is
 still pending. Health `oldest_h` uses `published_at`.

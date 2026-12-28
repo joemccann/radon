@@ -550,42 +550,27 @@ def test_priority_still_precedes_a_newer_ordinary_row(db):
     assert store.claim_next(now=NOW).article_id == "Pref00006"
 
 
-def test_a_late_entry_gets_its_window_from_queue_entry(db):
-    """An article outage holds reports for days. Their window starts when they can be claimed."""
-    _add(db, "Late00008", NOW - timedelta(days=8), first_seen=NOW - timedelta(days=4))
-    _add(db, "Aged00008", NOW - timedelta(days=8))
-    assert store.claim_next(now=NOW).article_id == "Late00008"
-    assert _disposition(db, "Aged00008") == ("pending", "exhausted", "aged_out")
+def test_queue_entry_never_extends_the_age_window(db):
+    """An old report is discarded even when it reached the queue an hour ago."""
+    _add(db, "Late00008", NOW - timedelta(days=8), first_seen=NOW - timedelta(hours=1))
+    _add(db, "Late00012", NOW - timedelta(days=12), first_seen=NOW - timedelta(days=1))
+    _add(db, "Keep00006", NOW - timedelta(days=6), first_seen=NOW - timedelta(hours=1))
+    assert store.claim_next(now=NOW).article_id == "Keep00006"
+    assert _disposition(db, "Late00008") == ("pending", "exhausted", "aged_out")
+    assert _disposition(db, "Late00012") == ("pending", "exhausted", "aged_out")
 
 
-def test_a_late_entry_still_retires_after_its_own_window(db):
-    _add(db, "Late00011", NOW - timedelta(days=11), first_seen=NOW - timedelta(days=8))
+def test_a_late_expired_ordinary_row_does_not_shield_a_desk_row(db):
+    _add(db, "Late00008", NOW - timedelta(days=8), first_seen=NOW - timedelta(days=1))
+    _add(db, "Desk00009", NOW - timedelta(days=9), reason="PDF_PREFERRED_DESK")
     assert store.claim_next(now=NOW) is None
-    assert _disposition(db, "Late00011") == ("pending", "exhausted", "aged_out")
+    assert _disposition(db, "Desk00009") == ("pending", "exhausted", "aged_out")
 
 
-def test_late_entry_never_keeps_a_report_up_to_the_paging_age(db):
-    """Old backfill stays out, and an extended row retires before the 14-day page."""
-    assert timedelta(days=store.LATE_ENTRY_MAX_DAYS).total_seconds() < store.PAGING_AGE_SECONDS
-    db.execute("INSERT INTO marketdesk_pdf_admissions(article_id,admitted_at) VALUES('x',?)", (NOW.isoformat(),))
-    _add(db, "Late00012", NOW - timedelta(days=12, hours=23), first_seen=NOW - timedelta(hours=1))
-    _add(db, "Late00013", NOW - timedelta(days=13, hours=1), first_seen=NOW - timedelta(hours=1))
-    breach = store.backlog_breach(now=NOW)
-    assert "pending=1" in str(breach) and breach.paging is False
-    assert _disposition(db, "Late00012") == ("pending", "active", None)
-    assert _disposition(db, "Late00013") == ("pending", "exhausted", "aged_out")
-
-
-def test_a_wider_configured_window_is_not_narrowed_by_the_late_entry_limit(db, monkeypatch):
+def test_a_wider_configured_window_applies(db, monkeypatch):
     monkeypatch.setenv("MARKETDESK_PDF_MAX_AGE_DAYS", "20")
     _add(db, "Wide00018", NOW - timedelta(days=18))
     assert store.claim_next(now=NOW).article_id == "Wide00018"
-
-
-def test_a_late_ordinary_row_inside_its_window_still_shields_a_desk_row(db):
-    _add(db, "Late00008", NOW - timedelta(days=8), first_seen=NOW - timedelta(days=1))
-    _add(db, "Desk00009", NOW - timedelta(days=9), reason="PDF_PREFERRED_DESK")
-    assert store.claim_next(now=NOW).article_id == "Desk00009"
 
 
 def test_backlog_message_counts_reports_lost_to_age_in_the_last_day(db):
