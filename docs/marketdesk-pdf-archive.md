@@ -229,6 +229,11 @@ deferral, and exits 0 so the 5-minute timer does not page P1 on every fire.
 A persisted provider `http_5xx` deferral does the same: the error row and the
 900-second retry stay, and the oneshot exits 0. A Turso wire failure records
 that error row and exits 0 for the same reason.
+A sign-in read timeout is recorded as `http_transport`: the error row stays,
+the oneshot exits 0, and the account pace is not doubled. A persisted
+`unauthenticated` backoff keeps that error row and exits 0 so later timer
+fires do not page while the throttle holds. A fresh blob `unauthenticated`
+still exits 1.
 The next timer retries the queue. Statement errors, `http_404`, and other
 non-5xx download failures still exit 1. This row is separate from
 `marketdesk-research` and `marketdesk-dropbox`; a healthy article cycle cannot

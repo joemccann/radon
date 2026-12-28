@@ -50,9 +50,10 @@ BACKOFF_SECONDS = 900
 class DownloadDeferred(RuntimeError):
     """A durable retry exists; error health must remain visible through backoff."""
 
-    def __init__(self, message: str, *, code: str = "") -> None:
+    def __init__(self, message: str, *, code: str = "", persisted: bool = False) -> None:
         super().__init__(message)
         self.code = code
+        self.persisted = persisted
 
 
 class CycleTerminated(Exception):
@@ -115,11 +116,30 @@ def _deferral_code(exc):
     return code if re.fullmatch(r"[a-z0-9_]{1,64}", code) else ""
 
 
+_FIREBASE_TRANSPORT = "Firebase transport unavailable or timed out"
+
+
+def _is_auth_transport(error) -> bool:
+    """True for a sign-in read timeout. A rejection in the same message is not one."""
+    if not isinstance(error, MarketDeskAuthError):
+        return False
+    text = str(error).strip()
+    if text == "login_transport":
+        return True
+    body = text.removeprefix("MarketDesk sign-in failed: ").strip()
+    parts = [part.strip() for part in body.split(";") if part.strip()]
+    return bool(parts) and all(part == _FIREBASE_TRANSPORT for part in parts)
+
+
 def _quiet_oneshot(exc):
     """True when the error row is the page and the oneshot must exit 0."""
     if str(exc).startswith("PDF archive backlog:"):
         return True
     code = _deferral_code(exc)
+    # A stored unauthenticated throttle is already the error row. Each later
+    # empty claim would otherwise be a new InactiveEnterTimestamp and a P1.
+    if getattr(exc, "persisted", False) and code == "unauthenticated":
+        return True
     return code in QUIET_DEFERRALS or PROVIDER_5XX.fullmatch(code) is not None
 
 
@@ -243,7 +263,7 @@ def run_cycle(*, env=os.environ, deps=None):
             counts["throttled"] = 1
             blocked = deps.store.blocked()
             if blocked:
-                raise DownloadDeferred("PDF archive deferred: " + blocked, code=blocked)
+                raise DownloadDeferred("PDF archive deferred: " + blocked, code=blocked, persisted=True)
             _report_backlog(deps, cycle, claim_at)
             cycle.finished_at = deps.now().isoformat()
             return counts
@@ -260,7 +280,10 @@ def run_cycle(*, env=os.environ, deps=None):
                 # either acknowledgement, a fresh process verifies the saved bytes.
                 saved, provider_success = _fetch(deps, env, work, receipts)
             except (MarketDeskError, MarketDeskAuthError, OSError, ValueError) as exc:
-                code = _code(exc)
+                # login() wraps a read timeout as MarketDeskAuthError. _code
+                # would call that unauthenticated, which suspends the account.
+                auth_transport = _is_auth_transport(exc)
+                code = "http_transport" if auth_transport else _code(exc)
                 delay = 3600 if code == "unauthenticated" else BACKOFF_SECONDS
                 deps.store.retry(work, code, now=deps.now(), backoff_seconds=delay, retry_after=_retry_after(exc),
                                  suspension=bool(getattr(exc, "suspension", False)))
@@ -269,12 +292,15 @@ def run_cycle(*, env=os.environ, deps=None):
                     # The item is retired; the account and the cycle are healthy.
                     print(f"[marketdesk-pdf] {work.article_id} retired: {code}", file=sys.stderr)
                     continue
-                if _account_code(code, exc):
+                if auth_transport or _account_code(code, exc):
                     release = getattr(deps.store, "release", None)
                     if release is not None:
                         for pending in batch[index + 1:]:
                             release(pending, now=deps.now())
-                    account = code
+                    if auth_transport:
+                        quiet = quiet or code
+                    else:
+                        account = code
                     break
                 if code in QUIET_DEFERRALS or PROVIDER_5XX.fullmatch(code):
                     quiet = quiet or code

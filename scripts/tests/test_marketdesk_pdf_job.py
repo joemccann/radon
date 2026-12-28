@@ -150,13 +150,101 @@ def test_http_500_download_exits_zero_after_durable_retry(tmp_path, monkeypatch)
     assert not dependency.store.downloads
 
 
-@pytest.mark.parametrize("code", ["not_pdf", "unauthenticated", "http_404"])
+@pytest.mark.parametrize("code", ["not_pdf", "http_404"])
 def test_non_allowance_deferral_still_fails_the_oneshot(tmp_path, monkeypatch, code):
     dependency = deps(tmp_path)
     dependency.store.work = None
     dependency.store.blocked = lambda: code
     monkeypatch.setattr(job, "default_deps", lambda: dependency)
     assert job.main([]) == 1
+
+
+def test_persisted_unauthenticated_backoff_keeps_error_and_exits_zero(tmp_path, monkeypatch, capsys):
+    """A stored unauthenticated throttle is already the error row. Exit 1 pages every timer fire."""
+    recorded = []
+
+    @contextmanager
+    def recording(*args, **kwargs):
+        try:
+            yield SimpleNamespace(finished_at=None)
+        except BaseException as exc:
+            recorded.append(str(exc))
+            raise
+
+    dependency = deps(tmp_path)
+    dependency.service_cycle = recording
+    dependency.store.work = None
+    dependency.store.blocked = lambda: "unauthenticated"
+    dependency.open_session = lambda env: pytest.fail("persisted unauthenticated must not sign in")
+    monkeypatch.setattr(job, "default_deps", lambda: dependency)
+    assert job.main([]) == 0
+    assert recorded == ["PDF archive deferred: unauthenticated"]
+    assert "PDF archive deferred: unauthenticated" in capsys.readouterr().err
+
+
+def test_blob_unauthenticated_still_fails_the_oneshot(tmp_path, monkeypatch):
+    def fail(session, key):
+        raise MarketDeskError("unauthenticated")
+
+    dependency = deps(tmp_path, download=fail)
+    monkeypatch.setattr(job, "default_deps", lambda: dependency)
+    assert job.main([]) == 1
+    assert dependency.store.retries[0][0] == "unauthenticated"
+    assert dependency.store.retries[0][1]["backoff_seconds"] == 3600
+
+
+@pytest.mark.parametrize("message", [
+    "login_transport",
+    "Firebase transport unavailable or timed out",
+    "MarketDesk sign-in failed: Firebase transport unavailable or timed out",
+    "MarketDesk sign-in failed: Firebase transport unavailable or timed out; Firebase transport unavailable or timed out",
+])
+def test_sign_in_transport_is_not_an_account_suspension(tmp_path, monkeypatch, capsys, message):
+    """A sign-in read timeout is not an account refusal. Exit 1 pages P1 and doubles the pace."""
+    from research.marketdesk_auth import MarketDeskAuthError
+
+    dependency = deps(tmp_path)
+    calls = []
+    released = []
+    first = SimpleNamespace(article_id="ABCdef12345", token="lease-1")
+    second = SimpleNamespace(article_id="ABCdef12346", token="lease-2")
+    dependency.store.claim_batch = lambda **kwargs: [first, second]
+    dependency.store.release = lambda work, **kwargs: released.append(work.article_id)
+
+    def open_session(env):
+        calls.append(message)
+        raise MarketDeskAuthError(message)
+
+    dependency.open_session = open_session
+    monkeypatch.setattr(job, "default_deps", lambda: dependency)
+    assert job.main([]) == 0
+    assert calls == [message]
+    assert released == ["ABCdef12346"]
+    assert dependency.store.retries[0][0] == "http_transport"
+    assert dependency.store.retries[0][1]["backoff_seconds"] == 900
+    assert "PDF archive deferred: http_transport" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("message", [
+    "refresh token rejected (HTTP 400)",
+    "MarketDesk sign-in failed: refresh token rejected (HTTP 400)",
+    "MarketDesk sign-in failed: refresh token rejected (HTTP 400); Firebase transport unavailable or timed out",
+    "login rejected (HTTP 401)",
+    "no MarketDesk credentials configured",
+])
+def test_auth_rejection_still_fails_the_oneshot(tmp_path, monkeypatch, message):
+    from research.marketdesk_auth import MarketDeskAuthError
+
+    dependency = deps(tmp_path)
+
+    def open_session(env):
+        raise MarketDeskAuthError(message)
+
+    dependency.open_session = open_session
+    monkeypatch.setattr(job, "default_deps", lambda: dependency)
+    assert job.main([]) == 1
+    assert dependency.store.retries[0][0] == "unauthenticated"
+    assert dependency.store.retries[0][1]["backoff_seconds"] == 3600
 
 
 def test_unexpected_cycle_error_still_fails_the_oneshot(monkeypatch):
