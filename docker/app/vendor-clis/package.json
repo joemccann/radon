@@ -6,6 +6,6 @@
   "dependencies": {
     "@anthropic-ai/claude-code": "2.1.358",
     "@openai/codex": "0.180.0",
-    "@xai-official/grok": "1.0.116"
+    "@xai-official/grok": "1.0.122"
   }
 }
