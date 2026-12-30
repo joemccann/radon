@@ -1452,6 +1452,168 @@ def test_eia_read_timeout_still_fails_the_oneshot_when_the_retry_stalls(tmp_path
     assert not (tmp_path / "raw").exists() or not list((tmp_path / "raw").iterdir())
 
 
+def _eia_request_span_days(params):
+    """Inclusive days implied by the EIA start/end query, which uses an exclusive end hour."""
+    from datetime import date
+
+    start = date.fromisoformat(str(params["start"])[:10])
+    end_exclusive = date.fromisoformat(str(params["end"])[:10])
+    return (end_exclusive - start).days
+
+
+def test_backfill_eia_trailing_window_does_not_time_out_the_oneshot(tmp_path, monkeypatch, capsys):
+    """2026-12-30 radon-ai-cycle-backfill: the trailing 90-day EIA window was
+    2026-11-20 through 2026-12-29. Both 25s attempts timed out, the status
+    was Publisher transport failed, and the oneshot exited 1. A completed
+    week already uses most of that budget, so a span longer than seven days
+    cannot finish. Prior 90-day checkpoint keys must stay covered.
+    """
+    from datetime import date
+
+    from scripts.ai_cycle.collect import main
+
+    # The daily record already completes a seven-day window inside the attempt
+    # budget. Longer hourly GETs are the page: time them out on every attempt.
+    attempt_budget_days = 7
+    prior = list(windows("2019-01-01", "2026-12-29", 90))
+    assert prior[-1] == ("2026-11-20", "2026-12-29")
+    covered = [f"eia:{start}:{end}" for start, end in prior[:-1]]
+    checkpoint = tmp_path / "backfill-checkpoint.json"
+    checkpoint.write_text(json.dumps(covered))
+    expected = list(windows(prior[-1][0], prior[-1][1], attempt_budget_days))
+
+    import requests
+    from scripts.ai_cycle import collectors
+
+    body = json.dumps(_eia_hour_body()).encode()
+
+    class Response:
+        status_code = 200
+        headers = {}
+
+        def iter_content(self, _size):
+            yield body
+
+        def close(self):
+            pass
+
+    class Session:
+        def __init__(self):
+            self.spans = []
+
+        def request(self, method, url, **kwargs):
+            span = _eia_request_span_days(kwargs.get("params") or {})
+            self.spans.append(span)
+            if span > attempt_budget_days:
+                raise requests.Timeout("The read operation timed out")
+            return Response()
+
+    holder = {}
+
+    def factory():
+        holder["session"] = Session()
+        return holder["session"]
+
+    monkeypatch.setattr(collectors.requests, "Session", factory)
+    monkeypatch.delenv("RADON_SECRET_STORE_PATH", raising=False)
+    monkeypatch.delenv("RADON_AI_CYCLE_DB_PATH", raising=False)
+    monkeypatch.setenv("EIA_API_KEY", "test")
+    code = main(
+        [
+            "--record",
+            "--backfill",
+            "--database",
+            str(tmp_path / "cycle.sqlite"),
+            "--sources",
+            "eia",
+            "--start",
+            "2006-12-31",
+            "--end",
+            "2026-12-29",
+            "--checkpoint",
+            str(checkpoint),
+            "--archive",
+            str(tmp_path / "raw"),
+            "--max-requests",
+            "400",
+        ]
+    )
+    spans = holder["session"].spans
+    assert spans, "EIA backfill issued no GET"
+    assert max(spans) <= attempt_budget_days
+    from datetime import timedelta
+
+    expected_spans = [
+        (date.fromisoformat(end) + timedelta(days=1) - date.fromisoformat(start)).days
+        for start, end in expected
+    ]
+    assert spans == expected_spans
+    assert code == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["observations"] > 0
+    assert {item["status"] for item in report["sources"]} == {"available"}
+    assert all(item["reason"] != "Publisher transport failed" for item in report["sources"])
+    saved = set(json.loads(checkpoint.read_text()))
+    assert set(covered) <= saved
+    assert {f"eia:{start}:{end}" for start, end in expected} <= saved
+
+
+def test_eia_backfill_keeps_a_checkpointed_hole_and_does_not_resize_noaa():
+    """A later committed window must not hide an earlier EIA miss. NOAA stays
+    on its 90-day windows; only EIA uses the seven-day attempt budget.
+    """
+    covered = ["eia:2019-01-01:2026-08-21", "eia:2026-11-20:2026-12-29", "not-a-key"]
+    got = source_windows("eia", "2006-12-31", "2026-12-29", backfill=True, completed=covered)
+    assert got == list(windows("2026-08-22", "2026-11-19", 7))
+    assert source_windows("noaa", "2018-07-01", "2026-12-29", backfill=True, completed=covered) == list(
+        windows("2018-07-01", "2026-12-29", 90)
+    )
+
+
+def test_backfill_eia_seven_day_window_still_fails_when_both_attempts_stall(tmp_path, monkeypatch, capsys):
+    """Splitting the trailing window must not turn a real publisher stall into exit 0."""
+    from scripts.ai_cycle.collect import main
+
+    prior = list(windows("2019-01-01", "2026-12-29", 90))
+    covered = [f"eia:{start}:{end}" for start, end in prior[:-1]]
+    covered.append("eia:2026-11-20:2026-12-22")
+    checkpoint = tmp_path / "backfill-checkpoint.json"
+    checkpoint.write_text(json.dumps(covered))
+    before = checkpoint.read_text()
+    holder = _install_eia_session(monkeypatch, timeouts=2)
+    monkeypatch.delenv("RADON_SECRET_STORE_PATH", raising=False)
+    monkeypatch.delenv("RADON_AI_CYCLE_DB_PATH", raising=False)
+    monkeypatch.setenv("EIA_API_KEY", "test")
+    code = main(
+        [
+            "--record",
+            "--backfill",
+            "--database",
+            str(tmp_path / "cycle.sqlite"),
+            "--sources",
+            "eia",
+            "--start",
+            "2006-12-31",
+            "--end",
+            "2026-12-29",
+            "--checkpoint",
+            str(checkpoint),
+            "--archive",
+            str(tmp_path / "raw"),
+            "--max-requests",
+            "400",
+        ]
+    )
+    assert code == 1
+    assert len(holder["session"].calls) == 2
+    report = json.loads(capsys.readouterr().out)
+    assert report["sources"][0]["status"] == "error"
+    assert report["sources"][0]["reason"] == "Publisher transport failed"
+    assert report["sources"][0]["start"] == "2026-12-23"
+    assert report["sources"][0]["end"] == "2026-12-29"
+    assert checkpoint.read_text() == before
+
+
 def test_publisher_http_error_is_not_retried(tmp_path):
     """401/404 stay one-shot. A GET 500 is the OpenRouter retry case."""
 
