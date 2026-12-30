@@ -2041,7 +2041,9 @@ page `2c07f973eb1b9f9a11295462e868007b`. Timer next ~24h.
   Journal is root-only (`User=root` via `radon-app-runtime`).
 - **Discriminating check:** NOAA start to the next source is a few seconds,
   and that next source is the budget stop. A gap of about 50s (two 25s
-  attempts) with time remaining is the EIA stall and still exits 1. A gap
+  attempts) with time remaining on a window of seven days or less is the
+  EIA stall and still exits 1. The same 50s gap on a backfill window longer
+  than seven days is `ai-cycle-backfill-eia-window-timeout`. A gap
   of about 600s is the address-walk case. `Observation persistence failed`
   is the insert case. `/ai-cycle` 503, or `database` not `up`, means
   Turso: stand down. `Result=signal` is deploy stop-clean. `/health/lite`
@@ -2056,6 +2058,64 @@ page `2c07f973eb1b9f9a11295462e868007b`. Timer next ~24h.
 - **Regression:**
   `scripts/tests/test_ai_cycle_collectors.py::test_backfill_deadline_during_publisher_get_exits_zero`.
 - **Code:** `scripts/ai_cycle/collectors.py` (`Transport._download`).
+
+---
+
+## ai-cycle-backfill-eia-window-timeout
+
+**`radon-ai-cycle-backfill.service` oneshot pages P1 `Result=exit-code`
+(`NRestarts=0`) when the trailing EIA window is one hourly GET longer than
+the 25s attempt budget.** Peak: 2026-12-30 05:51Z, page
+`d8f1425935062dc105070dcbbde7fa1d`. Timer next ~24h.
+
+- **Mechanism:** `--backfill` walks vercel, gpu-rental, and sec before EIA.
+  EIA history is checkpointed in 90-day keys. The last key ends 2026-11-19,
+  so the open window is 2026-11-20 through yesterday (40 days on this page).
+  That key changes every day, so the whole window is fetched again.
+  `length=5000` holds the hours in one GET. `Transport` allows two attempts
+  of 25s. A completed week already uses most of that budget. Both attempts
+  timed out. Status `error` / `Publisher transport failed`. NOAA and
+  openrouter still collected. `persist_api_snapshot` still ran
+  (`generated_at` 2026-12-30T05:51:30Z). `main` returned 1.
+  `Type=oneshot` has no `Restart=`. ExecMain 05:34:13Z to 05:51:32Z,
+  `ExecMainStatus=1`, CPU 1min 30s, under `TimeoutStartSec=1200`. The EIA
+  `checked_at` 05:40:20Z to NOAA `checked_at` 05:41:10Z is 50s, with about
+  134s of the 500s run deadline still left. `:8321/health/lite` stayed
+  authenticated with `database=up`. `GET /ai-cycle` returned 200. A keyless
+  EIA GET returned HTTP 403 in 162ms. Not IB. Not a Turso platform outage.
+- **Detection:** journal report `eia.status=error` and
+  `reason=Publisher transport failed`, with `start`/`end` spanning more
+  than seven days, and the next source `available` about 50s later.
+  `systemctl show` is `exit-code` / `NRestarts=0`. Localhost
+  `GET /admin/logs?unit=radon-ai-cycle-backfill.service` shows the report.
+  Journal is root-only (`User=root` via `radon-app-runtime`).
+  `service_health[ai-cycle-backfill]` is `error` with
+  `Enabled publisher collection failed; inspect source statuses`.
+- **Discriminating check:** the EIA wall gap to the next source is about
+  50s (two 25s attempts), the reported window is longer than seven days,
+  and a keyless EIA GET is HTTP 403 in well under a second. A seven-day
+  window that stalls twice is still `Publisher transport failed` and still
+  exits 1. A gap of a few seconds into `Per-run time budget exhausted` is
+  `ai-cycle-backfill-deadline-transport-label`. A gap of about 600s is the
+  address-walk case. `Observation persistence failed` is the insert case.
+  `/ai-cycle` 503, or `database` not `up`, means Turso: stand down.
+  `Result=signal` or exit 143 is deploy stop-clean. `/health/lite` down
+  means API/IB, stand down. Do not `reset-failed` and start before this
+  window split is live: the same 40-day GET still exits 1.
+- **Remediation (code):** EIA backfill windows are seven days, the size the
+  daily record already completes inside one attempt. Checkpointed ranges,
+  including the old 90-day keys, stay covered, so the smaller window does
+  not re-walk history. A hole between committed keys is still fetched.
+  A second stall on a seven-day window still records `error` and exits 1.
+  After deploy, the next 05:30 UTC backfill (or one
+  `radon unit restart radon-ai-cycle-backfill.service`) fetches only the
+  uncovered days. Inserts are `INSERT OR IGNORE`.
+- **Regression:**
+  `scripts/tests/test_ai_cycle_collectors.py::test_backfill_eia_trailing_window_does_not_time_out_the_oneshot`,
+  `test_eia_backfill_keeps_a_checkpointed_hole_and_does_not_resize_noaa`,
+  `test_backfill_eia_seven_day_window_still_fails_when_both_attempts_stall`.
+- **Code:** `scripts/ai_cycle/collect.py` (`EIA_BACKFILL_WINDOW_DAYS`,
+  `source_windows`).
 
 ---
 

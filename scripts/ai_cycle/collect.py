@@ -55,10 +55,15 @@ SOURCE_HISTORY_STARTS = {
     "gpu-rental": "2026-07-05",
     "ramp": "2025-01-01",
 }
+# A completed EIA week already streams for most of the 25s GET attempt
+# (2026-10-15). The trailing backfill window is refetched every day because
+# its end is yesterday, and a 40-day hourly GET cannot finish in two attempts
+# (2026-12-30 radon-ai-cycle-backfill). Seven days matches the daily record.
+EIA_BACKFILL_WINDOW_DAYS = 7
 SOURCE_WINDOW_DAYS = {
     "openrouter": 7,
     "vercel": 90,
-    "eia": 90,
+    "eia": EIA_BACKFILL_WINDOW_DAYS,
     "noaa": 90,
 }
 
@@ -73,7 +78,60 @@ def windows(start, end, days=28):
         current = stop + timedelta(days=1)
 
 
-def source_windows(source, start, end, *, backfill):
+def _checkpoint_ranges(completed, source):
+    """Inclusive date ranges already committed for ``source``.
+
+    Malformed keys are ignored. Adjacent or overlapping keys merge so a later
+    window cannot hide a hole in an earlier one.
+    """
+    ranges = []
+    for key in completed or ():
+        if not isinstance(key, str):
+            continue
+        source_id, sep, rest = key.partition(":")
+        if sep != ":" or source_id != source:
+            continue
+        start_text, sep, end_text = rest.partition(":")
+        if sep != ":":
+            continue
+        try:
+            covered_start = date.fromisoformat(start_text)
+            covered_end = date.fromisoformat(end_text)
+        except ValueError:
+            continue
+        if covered_start <= covered_end:
+            ranges.append((covered_start, covered_end))
+    ranges.sort()
+    merged = []
+    for covered_start, covered_end in ranges:
+        if merged and covered_start <= merged[-1][1] + timedelta(days=1):
+            merged[-1] = (merged[-1][0], max(merged[-1][1], covered_end))
+        else:
+            merged.append((covered_start, covered_end))
+    return merged
+
+
+def _uncovered_ranges(start, end, covered):
+    """Dates in ``start``..``end`` that no checkpoint range already committed."""
+    cursor = date.fromisoformat(start)
+    last = date.fromisoformat(end)
+    gaps = []
+    for covered_start, covered_end in covered:
+        if covered_end < cursor:
+            continue
+        if covered_start > last:
+            break
+        if covered_start > cursor:
+            gaps.append((cursor, min(covered_start - timedelta(days=1), last)))
+        cursor = max(cursor, covered_end + timedelta(days=1))
+        if cursor > last:
+            return gaps
+    if cursor <= last:
+        gaps.append((cursor, last))
+    return gaps
+
+
+def source_windows(source, start, end, *, backfill, completed=()):
     """Return only windows the originating publisher can actually reconstruct."""
     if not backfill:
         return [(start, end)]
@@ -85,6 +143,12 @@ def source_windows(source, start, end, *, backfill):
         return []
     if source in ("sec", "gpu-rental", "ramp"):
         return [(first, end)]
+    if source == "eia":
+        gaps = _uncovered_ranges(first, end, _checkpoint_ranges(completed, source))
+        result = []
+        for gap_start, gap_end in gaps:
+            result.extend(windows(gap_start.isoformat(), gap_end.isoformat(), SOURCE_WINDOW_DAYS[source]))
+        return result
     return list(windows(first, end, SOURCE_WINDOW_DAYS[source]))
 
 
@@ -207,7 +271,9 @@ def _main(argv=None):
         # Preserve their last reviewed status and publication vintage on daily runs.
         if source == "issuer-disclosures" and not args.import_disclosures:
             continue
-        for first, last in source_windows(source, start, args.end, backfill=args.backfill):
+        for first, last in source_windows(
+            source, start, args.end, backfill=args.backfill, completed=completed
+        ):
             key = f"{source}:{first}:{last}"
             if key in completed:
                 continue
