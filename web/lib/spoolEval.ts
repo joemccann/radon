@@ -28,7 +28,10 @@ export type SpoolMetricMap = {
   polymarket: number | null;
 };
 
+export type SpoolCounts = { captured: number; scored: number; pending: number; error: number };
+
 export type SpoolJobStatus = {
+  counts: SpoolCounts | null;
   lastRunAt: string | null;
   nextRunAt: string | null;
   state: string;
@@ -81,12 +84,21 @@ export function resolveSpoolEvalDir(raw: string): string {
   return resolved;
 }
 
+function readCounts(value: unknown): SpoolCounts | null {
+  if (!value || typeof value !== "object") return null;
+  const raw = value as Record<string, unknown>;
+  const [captured, scored, pending, error] = [raw.captured, raw.scored, raw.pending, raw.error].map(asNumber);
+  if (captured === null || scored === null || pending === null || error === null) return null;
+  return { captured, scored, pending, error };
+}
+
 function readJob(root: string | null): SpoolJobStatus {
   const fallback: SpoolJobStatus = {
     lastRunAt: null,
     nextRunAt: null,
     state: "waiting",
     error: null,
+    counts: null,
   };
   if (!root) return fallback;
   const status = readJson(join(root, "status.json"));
@@ -96,6 +108,7 @@ function readJob(root: string | null): SpoolJobStatus {
     nextRunAt: typeof status.next_run_at === "string" ? status.next_run_at : null,
     state: typeof status.state === "string" ? status.state : "waiting",
     error: typeof status.error === "string" ? status.error : null,
+    counts: readCounts(status.counts),
   };
 }
 

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Scheduled Spool evaluation job for the Radon app host.
 
-Runs capture, inference, matched-compute baseline, resolution lookup, and
-scoring. Starts a loopback llama.cpp server only for the duration of the run.
+Scores saved forecasts whose markets have settled, then runs capture, inference
+and the matched-compute baseline on newly discovered markets. Starts a loopback llama.cpp server only for the duration of the run.
 Does not trade, size, or call the model gateway.
 """
 from __future__ import annotations
@@ -38,10 +38,16 @@ MIN_DISK_BYTES = 4 * 1024 * 1024 * 1024
 MIN_RAM_BYTES = 2560 * 1024 * 1024
 NEXT_HOUR_UTC = 6
 NEXT_MINUTE_UTC = 20
+# Gamma leaves the UMA status empty on markets settled without a UMA vote.
+CONFIRMED_UMA_STATUSES = (None, "", "resolved")
 
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def _now_iso() -> str:
+    return _now().isoformat().replace("+00:00", "Z")
 
 
 def next_run_at(now: Optional[datetime] = None) -> str:
@@ -82,10 +88,11 @@ def preflight(
 def write_status(out_dir: Path, **fields: Any) -> dict:
     out_dir.mkdir(parents=True, exist_ok=True)  # pragma: allowlist secret
     payload = {
-        "last_run_at": _now().isoformat().replace("+00:00", "Z"),
+        "last_run_at": _now_iso(),
         "next_run_at": next_run_at(),
         "state": fields.get("state", "ok"),
         "error": fields.get("error"),
+        "counts": fields.get("counts"),
         "detail": fields.get("detail"),
     }
     (out_dir / "status.json").write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
@@ -115,6 +122,8 @@ def parse_jsonish(value: Any) -> Any:
 def resolved_outcome(market: dict) -> Optional[int]:
     if not market.get("closed"):
         return None
+    if market.get("umaResolutionStatus") not in CONFIRMED_UMA_STATUSES:
+        return None
     outcomes = parse_jsonish(market.get("outcomes"))
     prices = parse_jsonish(market.get("outcomePrices") or market.get("outcome_prices"))
     if not isinstance(outcomes, list) or not isinstance(prices, list) or "Yes" not in outcomes:
@@ -135,6 +144,83 @@ def market_dir(root: Path, market_id: str) -> Path:
     if not safe:
         raise se.EvalError("market id is empty")
     return root / safe
+
+
+def _timestamp(value: Any) -> Optional[datetime]:
+    try:
+        parsed = datetime.fromisoformat(str(value or ""))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+
+def require_pre_close_forecast(dest: Path, live: dict) -> None:
+    """Refuse a forecast that could have seen the answer.
+
+    Settlement (closedTime) can trail the market's end by days, and an early
+    resolution can precede it, so the earlier of the two is the cutoff.
+    """
+    baseline_path = dest / "baseline.json"
+    if not baseline_path.is_file():
+        raise se.EvalError("Market settled without a complete forecast")
+    baseline = json.loads(baseline_path.read_text(encoding="utf-8"))
+    completed = _timestamp(baseline.get("completed_at"))
+    if completed is None:
+        raise se.EvalError("Saved forecast has no completion time")
+    ends = [ts for ts in (_timestamp(live.get("endDate")), _timestamp(live.get("closedTime"))) if ts]
+    if not ends:
+        raise se.EvalError("Settled market has no end time")
+    if completed >= min(ends):
+        raise se.EvalError("Forecast finished after the market ended")
+
+
+def score_if_settled(dest: Path, market_id: str, client: PolymarketClient) -> bool:
+    live = client.get_market(market_id)  # pragma: allowlist secret
+    outcome = resolved_outcome(live)  # pragma: allowlist secret
+    if outcome is None:
+        return False
+    require_pre_close_forecast(dest, live)
+    outcomes_path = dest / "outcomes.json"
+    outcomes_path.write_text(json.dumps({market_id: outcome}) + "\n", encoding="utf-8")
+    se.score_run(dest, outcomes_path)
+    return True
+
+
+def saved_market_dirs(root: Path) -> list[Path]:
+    return sorted(path.parent for path in root.glob("*/capture.json"))
+
+
+def reconcile_saved(root: Path, client: PolymarketClient) -> list[dict]:
+    """Score every saved, unscored market that has settled, without inference.
+
+    Discovery lists open markets only, so a market that settles between runs is
+    reachable only through its saved ID.
+    """
+    rows = []
+    for dest in saved_market_dirs(root):
+        if (dest / "score.json").is_file():
+            continue
+        try:
+            capture = json.loads((dest / "capture.json").read_text(encoding="utf-8"))
+            market_id = str(capture["markets"][0]["id"])
+            state = "scored" if score_if_settled(dest, market_id, client) else "pending"
+            rows.append({"id": dest.name, "state": state})
+        except Exception as exc:
+            rows.append({"id": dest.name, "state": "error", "error": str(exc)})
+    return rows
+
+
+def count_saved(root: Path, error_ids: set[str]) -> dict:
+    """captured = scored + pending + error, over every saved market."""
+    saved = saved_market_dirs(root)
+    unscored = [dest.name for dest in saved if not (dest / "score.json").is_file()]
+    errors = sum(name in error_ids for name in unscored)
+    return {
+        "captured": len(saved),
+        "scored": len(saved) - len(unscored),
+        "pending": len(unscored) - errors,
+        "error": errors,
+    }
 
 
 def run_market(
@@ -186,16 +272,10 @@ def run_market(
             base_url=os.environ.get("VLLM_BASE_URL", f"http://{LLAMA_HOST}:{LLAMA_PORT}/v1"),
             timeout_s=se.DEFAULT_TIMEOUT_S,
         )
+        baseline["completed_at"] = _now_iso()
         (dest / "baseline.json").write_text(json.dumps(baseline, indent=2) + "\n", encoding="utf-8")
     if (dest / "baseline.json").is_file() and not (dest / "score.json").is_file():
-        live = client.get_market(market_id)  # pragma: allowlist secret
-        outcome = resolved_outcome(live)  # pragma: allowlist secret
-        if outcome is None:
-            return "inferred"
-        outcomes_path = dest / "outcomes.json"
-        outcomes_path.write_text(json.dumps({market_id: outcome}) + "\n", encoding="utf-8")
-        se.score_run(dest, outcomes_path)
-        return "scored"
+        return "scored" if score_if_settled(dest, market_id, client) else "inferred"
     if (dest / "score.json").is_file():
         return "scored"
     return "captured"
@@ -254,22 +334,35 @@ def run_job(
     start_server: bool = True,  # pragma: allowlist secret
 ) -> dict:
     out_dir = se.resolve_out_dir(out_dir)
-    reason = preflight(disk_path=out_dir if out_dir.exists() else out_dir.parent, model_path=model_path)
-    if reason:
-        status = write_status(out_dir, state="skipped", error=reason)
-        record_health("ok", error={"message": reason})
-        return status
-    se.verify_spool_checkout(spool_dir)
     proc = None
     own_client = client is None
     client = client or PolymarketClient()
+    reconciled: list[dict] = []
+    results: list[dict] = []
+
+    def report(state: str, error: Optional[str] = None) -> dict:
+        error_ids = {str(row["id"]) for row in reconciled + results if row["state"] == "error"}
+        return write_status(
+            out_dir,
+            state=state,
+            error=error,
+            counts=count_saved(out_dir, error_ids),
+            detail={"reconciled": reconciled, "markets": results},
+        )
+
     try:
-        if start_server:
+        reconciled.extend(reconcile_saved(out_dir, client))
+        reason = preflight(disk_path=out_dir if out_dir.exists() else out_dir.parent, model_path=model_path)
+        if reason:
+            status = report("skipped", reason)
+            record_health("ok", error={"message": reason})
+            return status
+        se.verify_spool_checkout(spool_dir)
+        markets = se.discover_markets(client, limit=8)
+        if start_server and markets:
             proc = start_llama(model_path, llama_bin)
             os.environ["VLLM_BASE_URL"] = f"http://{LLAMA_HOST}:{LLAMA_PORT}/v1"
             wait_for_llama(f"http://{LLAMA_HOST}:{LLAMA_PORT}/health")
-        markets = se.discover_markets(client, limit=8)
-        results = []
         succeeded = 0
         for market in markets:
             try:
@@ -286,21 +379,22 @@ def run_job(
             results.append({"id": market.get("id"), "state": state})
             if state in {"inferred", "scored", "skipped", "captured"}:
                 succeeded += 1
-        if not markets or succeeded == 0:
+        newly_scored = any(row["state"] == "scored" for row in reconciled)
+        if succeeded == 0 and (markets or not newly_scored):
             message = "no market succeeded"
-            status = write_status(out_dir, state="error", error=message, detail={"markets": results})
+            report("error", message)
             record_health("error", error={"message": message})
             raise se.EvalError(message)
-        status = write_status(out_dir, state="ok", detail={"markets": results})
+        status = report("ok")
         record_health("ok")
         return status
     except se.EvalError as exc:
         if str(exc) != "no market succeeded":
-            write_status(out_dir, state="error", error=str(exc))
+            report("error", str(exc))
             record_health("error", error={"message": str(exc)})
         raise
     except Exception as exc:
-        status = write_status(out_dir, state="error", error=str(exc))
+        report("error", str(exc))
         record_health("error", error={"message": str(exc)})
         raise
     finally:

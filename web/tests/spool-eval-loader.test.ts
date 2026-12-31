@@ -115,6 +115,15 @@ describe("spool eval loader", () => {
     expect(payload.summary.leader).toBe("swarm");
   });
 
+  it("reads job counts and drops a malformed set", () => {
+    const root = mkdtempSync(join(tmpdir(), "spool-eval-counts-"));
+    const counts = { captured: 6, scored: 1, pending: 3, error: 2 };
+    writeJson(join(root, "status.json"), { state: "ok", counts });
+    expect(loadSpoolEval({ SPOOL_EVAL_DIR: root }).job.counts).toEqual(counts);
+    writeJson(join(root, "status.json"), { state: "ok", counts: { captured: 6 } });
+    expect(loadSpoolEval({ SPOOL_EVAL_DIR: root }).job.counts).toBeNull();
+  });
+
   it("keeps a leftover unsupported capture from breaking a later valid run", () => {
     const root = mkdtempSync(join(tmpdir(), "spool-eval-leftover-"));
     const leftover = join(root, "559651");

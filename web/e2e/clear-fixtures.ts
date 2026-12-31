@@ -119,7 +119,7 @@ const fixtures: Record<string, unknown> = {
   "/api/catalysts": { catalysts: [], events: [] },
   "/api/research/spool": {
     empty: true, // pragma: allowlist secret
-    job: { lastRunAt: null, nextRunAt: null, state: "waiting", error: null },
+    job: { lastRunAt: null, nextRunAt: null, state: "waiting", error: null, counts: null },
     runs: [],
     commands: { capture: "", infer: "", score: "" },
     summary: {

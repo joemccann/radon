@@ -20,6 +20,7 @@ const HELP = {
   status: "captured means odds only. inferred means Spool votes exist. scored means a resolved outcome and Brier scores exist.",
   mode: "dry-run means capture only. infer means the scheduled or manual job ran Spool inference.",
   brier: "Brier score is the squared gap between a probability and the outcome. Lower is better. A perfect call scores 0.",
+  counts: "Every saved market is scored, pending settlement, or in error. Errors include markets that settled without a usable forecast. They are missing from the Brier comparison.",
   runtime: "Wall-clock seconds for that method on the scored runs.",
   tokens: "Prompt plus completion tokens used by that method.",
   spread: "Vote spread counts swarm YES votes in ten bands from 0 to 100. A tight pile means agents agreed. A wide spread means they did not.",
@@ -135,6 +136,14 @@ export default function SpoolEvalPanel({ payload: initial }: { payload?: SpoolEv
         {payload.job.error ? `. ${payload.job.error}` : "."}
         <InfoTooltip text="Last run, next scheduled run, and job health come from status.json written by the host job." />
       </p>
+
+      {payload.job.counts ? (
+        <p className={styles.health} data-testid="spool-eval-counts">
+          Captured {payload.job.counts.captured}. Scored {payload.job.counts.scored}. Pending {payload.job.counts.pending}.
+          Errors {payload.job.counts.error}.
+          <InfoTooltip text={HELP.counts} />
+        </p>
+      ) : null}
 
       {payload.empty ? (
         <section className={styles.empty} data-testid="spool-eval-empty">

@@ -9,6 +9,162 @@ import pytest
 from research import spool_eval_job as job
 
 
+FORECAST_AT = "2026-12-30T06:30:00Z"
+SETTLED_YES = {
+    "closed": True,  # pragma: allowlist secret
+    "outcomes": '["Yes", "No"]',
+    "outcomePrices": '["1", "0"]',
+    "endDate": "2026-12-30T21:00:00Z",
+    "closedTime": "2026-12-31 02:15:37.018211+00",
+}
+OPEN = {"closed": False, "outcomes": '["Yes", "No"]', "outcomePrices": '["0.6", "0.4"]'}
+
+
+def save_forecast(root, market_id, *, completed_at=FORECAST_AT):
+    dest = root / market_id
+    (dest / "spool-run").mkdir(parents=True)
+    (dest / "capture.json").write_text(
+        json.dumps({"mode": "infer", "markets": [{"id": market_id, "question": "Q?", "midpoint": 0.5}]}),
+        encoding="utf-8",
+    )
+    (dest / "spool-run" / "agents.jsonl").write_text('{"final": {"p": 80}, "solo": {"p": 60}}\n', encoding="utf-8")
+    baseline = {"probability": 0.7, "tokens": 10, "runtime_s": 1.0}
+    if completed_at:
+        baseline["completed_at"] = completed_at
+    (dest / "baseline.json").write_text(json.dumps(baseline), encoding="utf-8")
+    return dest
+
+
+class FakePolymarket:
+    def __init__(self, markets):
+        self.markets = markets
+        self.requested = []
+
+    def get_market(self, market_id):
+        self.requested.append(market_id)
+        live = self.markets[market_id]
+        if isinstance(live, Exception):
+            raise live
+        return live
+
+
+@pytest.fixture
+def empty_discovery(tmp_path, monkeypatch):
+    """Runs the job with nothing to discover; any inference call fails the test."""
+
+    def forbidden(name):
+        def fail(*_args, **_kwargs):
+            raise AssertionError(f"{name} must not run")
+
+        return fail
+
+    health = []
+    monkeypatch.setattr(job, "preflight", lambda **k: None)
+    monkeypatch.setattr(job.se, "verify_spool_checkout", lambda path: job.PINNED_COMMIT)
+    monkeypatch.setattr(job.se, "discover_markets", lambda client, limit=8: [])
+    monkeypatch.setattr(job, "record_health", lambda state, error=None: health.append(state))
+    for owner, name in ((job, "start_llama"), (job.se, "run_spool"), (job.se, "run_matched_compute")):
+        monkeypatch.setattr(owner, name, forbidden(name))
+
+    def run(client):
+        return job.run_job(
+            out_dir=tmp_path / "out",
+            spool_dir=tmp_path / "spool",
+            model_path=tmp_path / "model.gguf",
+            llama_bin="llama-server",
+            client=client,
+        )
+
+    return SimpleNamespace(run=run, root=tmp_path / "out", health=health)
+
+
+def saved_status(root):
+    return json.loads((root / "status.json").read_text(encoding="utf-8"))
+
+
+def test_empty_discovery_scores_a_saved_settled_market_exactly_once(empty_discovery):
+    dest = save_forecast(empty_discovery.root, "m1")
+    client = FakePolymarket({"m1": SETTLED_YES})
+
+    status = empty_discovery.run(client)
+
+    score = json.loads((dest / "score.json").read_text(encoding="utf-8"))
+    assert score["outcome"] == 1
+    assert score["probabilities"] == {"swarm": 0.8, "solo": 0.6, "matched_compute": 0.7, "polymarket": 0.5}
+    assert status["state"] == "ok"
+    assert status["counts"] == {"captured": 1, "scored": 1, "pending": 0, "error": 0}
+    assert empty_discovery.health == ["ok"]
+
+    first_bytes = (dest / "score.json").read_bytes()
+    with pytest.raises(job.se.EvalError, match="no market"):
+        empty_discovery.run(client)
+    assert client.requested == ["m1"]
+    assert (dest / "score.json").read_bytes() == first_bytes
+    assert saved_status(empty_discovery.root)["counts"]["scored"] == 1
+
+
+def test_counts_separate_scored_pending_and_error(empty_discovery):
+    root = empty_discovery.root
+    save_forecast(root, "settled")
+    save_forecast(root, "open")
+    save_forecast(root, "unreachable")
+    (root / "models").mkdir()
+    status = empty_discovery.run(
+        FakePolymarket({"settled": SETTLED_YES, "open": OPEN, "unreachable": RuntimeError("gamma timeout")})
+    )
+    assert status["counts"] == {"captured": 3, "scored": 1, "pending": 1, "error": 1}
+    states = {row["id"]: row for row in status["detail"]["reconciled"]}
+    assert states["open"]["state"] == "pending"
+    assert "gamma timeout" in states["unreachable"]["error"]
+
+
+@pytest.mark.parametrize(
+    "completed_at, message",
+    [
+        ("2026-12-30T22:00:00Z", "after the market ended"),
+        (None, "no completion time"),
+    ],
+)
+def test_a_forecast_not_proven_pre_close_is_an_error_not_a_score(tmp_path, completed_at, message):
+    # 22:00Z is after endDate but before closedTime: the answer was already known.
+    dest = save_forecast(tmp_path, "m1", completed_at=completed_at)
+    rows = job.reconcile_saved(tmp_path, FakePolymarket({"m1": SETTLED_YES}))
+    assert rows[0]["state"] == "error"
+    assert message in rows[0]["error"]
+    assert not (dest / "score.json").exists()
+
+
+def test_a_market_settled_without_a_complete_forecast_is_an_error(tmp_path):
+    dest = save_forecast(tmp_path, "m1")
+    (dest / "baseline.json").unlink()
+    rows = job.reconcile_saved(tmp_path, FakePolymarket({"m1": SETTLED_YES}))
+    assert rows[0]["state"] == "error"
+    assert "without a complete forecast" in rows[0]["error"]
+
+
+def test_a_corrupt_capture_does_not_stop_the_others(tmp_path):
+    save_forecast(tmp_path, "a")
+    (tmp_path / "a" / "capture.json").write_text("{", encoding="utf-8")
+    save_forecast(tmp_path, "b")
+    rows = job.reconcile_saved(tmp_path, FakePolymarket({"b": SETTLED_YES}))
+    assert [row["state"] for row in rows] == ["error", "scored"]
+
+
+def test_an_outcome_still_in_dispute_is_not_confirmed():
+    assert job.resolved_outcome({**SETTLED_YES, "umaResolutionStatus": "resolved"}) == 1
+    assert job.resolved_outcome({**SETTLED_YES, "umaResolutionStatus": None}) == 1
+    for status in ("proposed", "disputed"):
+        assert job.resolved_outcome({**SETTLED_YES, "umaResolutionStatus": status}) is None
+
+
+def test_preflight_skip_still_reconciles_saved_markets(empty_discovery, monkeypatch):
+    save_forecast(empty_discovery.root, "m1")
+    monkeypatch.setattr(job, "preflight", lambda **k: "skip: free disk 1 is below 2")
+    status = empty_discovery.run(FakePolymarket({"m1": SETTLED_YES}))
+    assert status["state"] == "skipped"
+    assert status["counts"]["scored"] == 1
+
+
 def test_preflight_skips_when_disk_is_low(tmp_path):
     model = tmp_path / "model.gguf"
     model.write_text("x", encoding="utf-8")
@@ -62,13 +218,13 @@ def test_run_market_scores_when_polymarket_resolves(tmp_path, monkeypatch):
     dest = root / "m1"
     dest.mkdir(parents=True)  # pragma: allowlist secret
     (dest / "capture.json").write_text(json.dumps({"markets": [{"id": "m1", "midpoint": 0.5}]}), encoding="utf-8")
-    (dest / "baseline.json").write_text(json.dumps({"probability": 0.6}), encoding="utf-8")
+    (dest / "baseline.json").write_text(json.dumps({"probability": 0.6, "completed_at": FORECAST_AT}), encoding="utf-8")
     scored = []
     monkeypatch.setattr(job.se, "score_run", lambda run, outcomes: scored.append(json.loads(Path(outcomes).read_text())))
     state = job.run_market(
         root=root,
         market={"id": "m1", "question": "Will the fixture resolve Yes?", "midpoint": 0.5},
-        client=SimpleNamespace(get_market=lambda _id: {"closed": True, "outcomes": ["Yes", "No"], "outcomePrices": ["1", "0"]}),  # pragma: allowlist secret
+        client=SimpleNamespace(get_market=lambda _id: SETTLED_YES),
         spool_dir=tmp_path / "spool",
         infer=False,
     )
@@ -190,6 +346,7 @@ def test_run_market_records_infer_mode(tmp_path, monkeypatch):
         infer=True,  # pragma: allowlist secret
     )
     capture = json.loads((dest / "capture.json").read_text(encoding="utf-8"))
+    assert json.loads((dest / "baseline.json").read_text(encoding="utf-8"))["completed_at"]
     assert capture["mode"] == "infer"
     assert capture["inference"] is True  # pragma: allowlist secret
     assert state == "inferred"
