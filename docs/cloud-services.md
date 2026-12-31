@@ -1408,7 +1408,7 @@ WHERE service LIKE 'equibles-%' ORDER BY finished_at DESC;
 
 ## Spool evaluation timer
 
-`radon-spool-eval.timer` is committed and acknowledged as `not-installed` in `cloud/config/drift-allowlist.conf` until Joe McCann approves the install. The unit is daily at 06:20 UTC. It writes results under `/var/lib/radon/spool-eval` and starts loopback llama.cpp only for the run. Do not enable it from this note. Setup, limits, and disable steps are in `docs/spool-eval.md`. <!-- pragma: allowlist secret -->
+`radon-spool-eval.timer` is installed and enabled. The unit is daily at 06:20 UTC. It writes results under `/var/lib/radon/spool-eval` and starts loopback llama.cpp only for the run. The drift allowlist no longer marks these units `not-installed`; `installed-units.sha256` records the installed hashes. `radon-nextjs` mounts the results directory read-only. Setup, limits, and disable steps are in `docs/spool-eval.md`.
 
 ## Retired: beta.radon.run (2026-08-20)
 

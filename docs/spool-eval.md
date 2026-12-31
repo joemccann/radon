@@ -6,9 +6,8 @@ baseline, reads resolutions from Polymarket, and scores Brier loss. The
 read-only page is `/research/spool`. Nothing here trades, sizes, or calls the
 model gateway.
 
-This pull request adds the code, units, and docs only. Do not install or enable
-the timer until Joe McCann says yes. A merge to main would otherwise be a
-separate deploy decision.
+Joe McCann approved the VPS deploy. `radon-spool-eval.timer` is installed and
+enabled. The first scheduled run was 06:22 UTC on Dec 31.
 
 ## Host budget
 
@@ -18,7 +17,9 @@ uses CPU llama.cpp, not vLLM.
 Model: `Qwen/Qwen3.5-2B`, the default Spool peer model, as `Qwen3.5-2B-Q4_K_M.gguf`
 (about 1.28 GB). Path: `/var/lib/radon/spool-eval/models/Qwen3.5-2B-Q4_K_M.gguf`.
 
-llama.cpp listens only on `127.0.0.1:8361` for the duration of the job, then <!-- pragma: allowlist secret -->
+llama.cpp is installed as a bundle in `/usr/local/lib/llama.cpp-b13774`, with a <!-- pragma: allowlist secret -->
+`/usr/local/bin/llama-server` symlink. The job defaults to the bundle binary. <!-- pragma: allowlist secret -->
+The server listens only on `127.0.0.1:8361` for the duration of the job, then <!-- pragma: allowlist secret -->
 stops. Port 3000 stays the Radon terminal. <!-- pragma: allowlist secret -->
 
 systemd limits on `radon-spool-eval.service`:
@@ -34,7 +35,17 @@ when free disk is under 4 GiB, available RAM is under 2560 MiB, or the model
 file is missing.
 
 Spool checkout: `/var/lib/radon/spool` at
-`7ca885a56ba408444b84cdc7463a742425912a55`. Results: `SPOOL_EVAL_DIR=/var/lib/radon/spool-eval`.
+`7ca885a56ba408444b84cdc7463a742425912a55`. The Spool build needs rustup stable.
+Ubuntu's cargo 1.75 is too old. Results: `SPOOL_EVAL_DIR=/var/lib/radon/spool-eval`.
+
+## Results page mount
+
+`radon-nextjs` runs in a container. `radon-app-runtime` bind-mounts
+`/var/lib/radon/spool-eval` read-only at the same path inside that container.
+The container process runs as the radon uid and gid. A `radon:radon` directory
+at `0700` is readable by that user. The runtime creates the directory at `0750`
+when it is missing, so a missing tree shows the page empty state instead of
+failing the Next.js start. The job writes the directory on the host.
 
 ## Child environment
 
@@ -52,24 +63,23 @@ user can read.
 archive and before the 07:00 forecast. Each market directory is idempotent:
 a scored market is skipped, and a partial capture resumes at the missing step.
 
-## Deploy and enable, after Joe says yes
+## Deploy
 
-These steps are not run by this pull request.
+The deploy control-plane sync installs the updated `radon-app-runtime`. The
+unit-install step installs `radon-spool-eval.service` and
+`radon-spool-eval.timer` from `cloud/config/installed-units.sha256`, then <!-- pragma: allowlist secret -->
+reloads systemd. It does not restart services other than the normal deploy
+restart of `radon-nextjs`, which is required for the new read-only bind.
 
-1. Merge only after Joe approves.
-2. On the app host, install the reviewed units from `cloud/services/` through <!-- pragma: allowlist secret -->
-   the normal control-plane unit install, then:
-   `systemctl enable --now radon-spool-eval.timer`
-3. Provision the pinned checkout and model before the first timer fire:
+1. Provision the pinned checkout and model before the next timer fire:
    `git clone https://github.com/matt-quant-heads-io/spool.git /var/lib/radon/spool`
    `git -C /var/lib/radon/spool checkout 7ca885a56ba408444b84cdc7463a742425912a55`
-   Place `llama-server` at `/usr/local/bin/llama-server` and the GGUF at the <!-- pragma: allowlist secret -->
-   model path above. Build Spool in that checkout per its README.
-4. Set `SPOOL_EVAL_DIR=/var/lib/radon/spool-eval` for the Next.js service so
-   `/research/spool` can read the results.
-5. Remove the `not-installed:radon-spool-eval.*` lines from
-   `cloud/config/drift-allowlist.conf` and record the installed hashes in <!-- pragma: allowlist secret -->
-   `cloud/config/installed-units.sha256`. <!-- pragma: allowlist secret -->
+   Install rustup stable, then build Spool in that checkout.
+   The llama.cpp bundle lives in `/usr/local/lib/llama.cpp-b13774`, and <!-- pragma: allowlist secret -->
+   `/usr/local/bin/llama-server` points at it. Place the GGUF at the model path <!-- pragma: allowlist secret -->
+   above.
+2. Set `SPOOL_EVAL_DIR=/var/lib/radon/spool-eval` for the Next.js service.
+3. Keep `/var/lib/radon/spool-eval` owned by `radon:radon` at `0700` or `0750`.
 
 ## Disable
 
