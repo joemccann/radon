@@ -674,7 +674,8 @@ def test_ramp_bundled_fixture_loads_into_snapshot(tmp_path):
         )
         == 0
     )
-    snapshot = build_snapshot(ObservationStore(db), "2026-12-31T00:00:00Z")
+    # Collection stamps rows with the wall clock, so a fixed as_of hides them once that date passes.
+    snapshot = build_snapshot(ObservationStore(db))
     panel = next(item for item in snapshot["indicators"] if item["id"] == "D5")
     assert panel["pane"] == "demand"
     assert panel["status"] == "stale"
