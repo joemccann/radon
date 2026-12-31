@@ -53,6 +53,15 @@ describe("resolveMarketState (pure core)", () => {
       });
       expect(resolveMarketState({ ...base, minutes: 13 * 60 + 30, ibkrDay: day }).isOpen).toBe(false);
     });
+
+    it("ignores hours outside the regular session (2026-12-31 cached 21:00-00:00)", () => {
+      for (const close_et of ["00:00", "20:00"]) {
+        const ibkrDay = { status: "early_close", open_et: "21:00", close_et };
+        expect(resolveMarketState({ ...base, ibkrDay }).reason).toBe("weekday_hours");
+        expect(resolveMarketState({ ...base, ibkrDay, isStaticHoliday: true }).reason).toBe("static:holiday");
+        expect(resolveMarketState({ ...base, ibkrDay, weekday: 0 }).reason).toBe("weekend");
+      }
+    });
   });
 });
 
