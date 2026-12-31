@@ -33,7 +33,8 @@ adapter, whose temporary loopback credential selects the pinned SDK's custom
 Responses provider without reading local subscription grants. The reviewed
 toolchain lock (`scripts/runner/toolchain/package-lock.json`) overrides
 `@earendil-works/pi-coding-agent`'s undici to 8.12.2. The lock's other undici
-copy stays 7.30.1. The same lock overrides `tar` to 8.0.5. DeepSec 2.3.16's
+copy stays 7.30.1. The same lock overrides `tar` to 8.0.5 and
+resolves `ws` to 8.23.4. DeepSec 2.3.16's
 published CLI bundles tar 7.5.20 for host-side result listing and extraction
 and shells out to the system `tar` binary to create archives, so this override
 does not rewrite that bundle.
