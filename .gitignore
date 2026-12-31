@@ -248,6 +248,10 @@ vendor/
 # Autoresearch
 autoresearch.*
 
+# Manual Spool eval artifacts (private; the script also refuses repo paths)
+/spool-eval-out/
+/data/spool_eval/
+
 # Firecrawl
 .firecrawl/
 .worktrees/
