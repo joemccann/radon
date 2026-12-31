@@ -1151,7 +1151,9 @@ oneshot `scripts/fetch_market_calendar.py`, the same script
 `POST /market-calendar/refresh` runs. Pulls SPY `liquidHours` from IB (about
 six days ahead) and merges it into `data/market_calendar.json`, the cache
 the relay and `market_state()` read, so the coming week's holidays and
-early closes land before Monday. IB is the only source; an unauthenticated
+early closes land before Monday. A row with hours outside 09:30-16:00 ET
+is ignored on write and on read, and the static calendar decides that date.
+IB is the only source; an unauthenticated
 Gateway exits 1 and the cache keeps its last days. Heartbeat
 `market-calendar` (8-day window, `requires_ib`), written by the route path
 too. Installed and enabled by the

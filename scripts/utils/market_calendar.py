@@ -76,7 +76,10 @@ def _load_ibkr_calendar() -> dict:
             data = json.load(f)
         days = data.get("days") if isinstance(data, dict) else None
         if isinstance(days, dict):
-            _ibkr_cache.update(days)
+            _ibkr_cache.update(
+                {day: row for day, row in days.items()
+                 if isinstance(row, dict) and has_regular_session_hours(row)}
+            )
     except (FileNotFoundError, json.JSONDecodeError, OSError):
         pass
     return _ibkr_cache
@@ -92,6 +95,20 @@ def _hhmm_to_min(hhmm) -> "int | None":
         return int(parts[0]) * 60 + int(parts[1])
     except ValueError:
         return None
+
+
+def has_regular_session_hours(ibkr_day: dict) -> bool:
+    """False for hours no regular session can have (IBKR sent 21:00-00:00 for
+    2026-12-31), so the date falls back to the static layers. Mirrored by
+    ``hasRegularSessionHours`` in scripts/lib/marketCalendar.js.
+    """
+    if ibkr_day.get("status") == "closed":
+        return True
+    open_m = _hhmm_to_min(ibkr_day.get("open_et"))
+    close_m = _hhmm_to_min(ibkr_day.get("close_et"))
+    open_m = _OPEN_MIN if open_m is None else open_m
+    close_m = _CLOSE_MIN if close_m is None else close_m
+    return _OPEN_MIN <= open_m < close_m <= _CLOSE_MIN
 
 
 def parse_liquid_hours(liquid_hours: str) -> dict:
@@ -124,11 +141,13 @@ def parse_liquid_hours(liquid_hours: str) -> dict:
         if not (len(open_hhmm) == 4 and open_hhmm.isdigit()
                 and len(close_hhmm) == 4 and close_hhmm.isdigit()):
             continue
-        out[iso] = {
+        session = {
             "status": "open" if close_hhmm == "1600" else "early_close",
             "open_et": f"{open_hhmm[:2]}:{open_hhmm[2:]}",
             "close_et": f"{close_hhmm[:2]}:{close_hhmm[2:]}",
         }
+        if has_regular_session_hours(session):
+            out[iso] = session
     return out
 
 
