@@ -1,107 +1,83 @@
-# Spool evaluation (manual, offline)
+# Spool evaluation
 
-`scripts/research/spool_eval.py` is an optional hand-run script. It captures
-Polymarket markets, optionally asks a pinned loopback Spool swarm for YES
-probabilities, and scores Brier loss against resolved outcomes. It is not
-wired into trading, sizing, the model gateway, scheduled jobs, or any
-launchd/systemd unit.
+`scripts/research/spool_eval_job.py` is the scheduled host job. It captures
+Polymarket stock contracts, runs the pinned Spool swarm, runs a matched-compute
+baseline, reads resolutions from Polymarket, and scores Brier loss. The
+read-only page is `/research/spool`. Nothing here trades, sizes, or calls the
+model gateway.
 
-Spool itself is **not** vendored into this repo and is **not** a Radon
-runtime dependency. Keep a separate checkout.
+This pull request adds the code, units, and docs only. Do not install or enable
+the timer until Joe McCann says yes. A merge to main would otherwise be a
+separate deploy decision.
 
-## Setup
+## Host budget
 
-Spool runs best on Linux with a loopback llama.cpp or vLLM server. Do not
-enable OpenRouter, Hugging Face Jobs, rented GPUs, or any paid remote
-compute path from this script. `VLLM_BASE_URL` must be a loopback URL.
+The app VPS has 2 vCPU, no GPU, 7.6 GiB RAM, and about 15G free disk. The job
+uses CPU llama.cpp, not vLLM.
 
-Spool's chat UI defaults to port 3000. Do not use port 3000: that is <!-- pragma: allowlist secret -->
-Radon's terminal on port 3000. If you start Spool's UI, bind <!-- pragma: allowlist secret -->
-it to another port.
+Model: `Qwen/Qwen3.5-2B`, the default Spool peer model, as `Qwen3.5-2B-Q4_K_M.gguf`
+(about 1.28 GB). Path: `/var/lib/radon/spool-eval/models/Qwen3.5-2B-Q4_K_M.gguf`.
 
-Pin the checkout to the reviewed commit:
+llama.cpp listens only on `127.0.0.1:8361` for the duration of the job, then <!-- pragma: allowlist secret -->
+stops. Port 3000 stays the Radon terminal. <!-- pragma: allowlist secret -->
 
-```bash
-git clone https://github.com/matt-quant-heads-io/spool.git /opt/spool
-git -C /opt/spool checkout 7ca885a56ba408444b84cdc7463a742425912a55
-# Build Spool in that checkout per its README (venv, requirements, cargo).
-export SPOOL_DIR=/opt/spool
-export VLLM_BASE_URL=http://[::1]:8000/v1
-```
+systemd limits on `radon-spool-eval.service`:
 
-The eval script refuses to run inference unless `git -C "$SPOOL_DIR" rev-parse HEAD`
-equals `7ca885a56ba408444b84cdc7463a742425912a55`.
+- `CPUQuota=50%`
+- `MemoryMax=2G`
+- `Nice=10`
+- `IOSchedulingClass=idle`
+- `TimeoutStartSec=3600`
 
-Write snapshots and results only to a private directory **outside** this
-repo working tree. Paths inside the repo are refused.
+Preflight skips the run, writes `status.json`, and records `service_health`
+when free disk is under 4 GiB, available RAM is under 2560 MiB, or the model
+file is missing.
 
-## Capture (default, dry-run)
+Spool checkout: `/var/lib/radon/spool` at
+`7ca885a56ba408444b84cdc7463a742425912a55`. Results: `SPOOL_EVAL_DIR=/var/lib/radon/spool-eval`.
 
-No model calls. Discovers markets with `scripts/clients/polymarket_client.py`,
-or accepts `--link` / `--snapshot`.
+## Schedule
 
-```bash
-python3.13 scripts/research/spool_eval.py \
-  --out /var/lib/radon-eval/spool \
-  --discover
-```
+`radon-spool-eval.timer` fires daily at 06:20 UTC, after the 05:40 portfolio
+archive and before the 07:00 forecast. Each market directory is idempotent:
+a scored market is skipped, and a partial capture resumes at the missing step.
 
-```bash
-python3.13 scripts/research/spool_eval.py \
-  --out /var/lib/radon-eval/spool \
-  --link 'https://polymarket.com/event/<event>/<market>'
-```
+## Deploy and enable, after Joe says yes
 
-```bash
-python3.13 scripts/research/spool_eval.py \
-  --out /var/lib/radon-eval/spool \
-  --snapshot /var/lib/radon-eval/nvda.json
-```
+These steps are not run by this pull request.
 
-## Inference
+1. Merge only after Joe approves.
+2. On the app host, install the reviewed units from `cloud/services/` through <!-- pragma: allowlist secret -->
+   the normal control-plane unit install, then:
+   `systemctl enable --now radon-spool-eval.timer`
+3. Provision the pinned checkout and model before the first timer fire:
+   `git clone https://github.com/matt-quant-heads-io/spool.git /var/lib/radon/spool`
+   `git -C /var/lib/radon/spool checkout 7ca885a56ba408444b84cdc7463a742425912a55`
+   Place `llama-server` at `/usr/local/bin/llama-server` and the GGUF at the <!-- pragma: allowlist secret -->
+   model path above. Build Spool in that checkout per its README.
+4. Set `SPOOL_EVAL_DIR=/var/lib/radon/spool-eval` for the Next.js service so
+   `/research/spool` can read the results.
+5. Remove the `not-installed:radon-spool-eval.*` lines from
+   `cloud/config/drift-allowlist.conf` and record the installed hashes in <!-- pragma: allowlist secret -->
+   `cloud/config/installed-units.sha256`. <!-- pragma: allowlist secret -->
 
-`--infer` is required. Defaults: 16 agents (hard cap 32), 2 slots (hard
-cap 4), 600s timeout. Spool's own CLI defaults are 10,000 agents and 256
-slots, so this script always passes `--count` and `--slots`. Questions
-are capped at 300 characters and notes at 550. Notes must be short public
-text.
+## Disable
 
 ```bash
-python3.13 scripts/research/spool_eval.py \
-  --out /var/lib/radon-eval/spool \
-  --snapshot /var/lib/radon-eval/spool/snapshot.json \
-  --infer \
-  --spool-dir "$SPOOL_DIR" \
-  --agents 16 \
-  --slots 2
+systemctl disable --now radon-spool-eval.timer
+systemctl stop radon-spool-eval.service
 ```
 
-The script invokes `python -m spool.research` in the pinned checkout.
-Spool writes swarm votes and a solo review to `agents.jsonl`. Those
-values are 0-100 percentages and are converted to 0-1 before they are
-compared with the Polymarket midpoint.
+The llama.cpp process is a child of the oneshot and stops with the unit.
 
-After the swarm finishes, the script runs a matched-compute baseline:
-one loopback model, self-consistency samples, same total token budget as
-the swarm. Untrained independent-vote swarms often lose their edge once
-compute is matched (s3, arXiv 2611.08615).
+## Manual override
 
-## Scoring
-
-Supply resolved outcomes as JSON (`{"<market id>": 1}` or `0`):
+The scheduled job writes outcomes itself. A hand run can still pass
+`--outcomes`. Manual commands stay here, not on the page.
 
 ```bash
-python3.13 scripts/research/spool_eval.py \
-  --out /var/lib/radon-eval/spool \
-  --score \
-  --outcomes /var/lib/radon-eval/outcomes.json
+python3.13 scripts/research/spool_eval.py --out /var/lib/radon/spool-eval --discover
+python3.13 scripts/research/spool_eval_job.py
 ```
 
-The report includes Brier scores, runtime, and token usage for:
-
-1. the swarm
-2. the solo review
-3. the matched-compute single-model baseline
-4. the Polymarket midpoint
-
-Never commit research data, snapshots, or run logs.
+Never commit research data, model files, or run logs.

@@ -39,7 +39,7 @@ export const NAV_GROUP_ORDER: import("./types").NavGroupId[] = ["overview", "pos
 /** Desktop workspaces; the mobile tab bar retains its four recurring tasks. */
 export const clearPrimaryNavigation: { label: string; href: string; sections: WorkspaceSection[] }[] = [
   { label: "Portfolio", href: "/dashboard", sections: ["dashboard", "performance"] },
-  { label: "Research", href: "/scanner", sections: ["research-workbench", "scanner", "discover", "flow-analysis", "options", "watchlist"] },
+  { label: "Research", href: "/scanner", sections: ["research-workbench", "spool", "scanner", "discover", "flow-analysis", "options", "watchlist"] },
   { label: "Risk", href: "/regime/cri", sections: ["regime", "cta"] },
   { label: "Positions", href: "/portfolio", sections: ["portfolio", "orders"] },
   { label: "AI Industry", href: "/ai-industry", sections: ["ai-industry"] },
@@ -52,6 +52,7 @@ export const navItems: WorkspaceNavItem[] = [
   { label: "Orders", route: "orders", href: "/orders", icon: OrdersGlyph, group: "positions" },
   { label: "Scanner", route: "scanner", href: "/scanner", icon: ScannerGlyph, group: "research" },
   { label: "Research workbench", route: "research-workbench", href: "/research-workbench", icon: JournalGlyph, group: "research" },
+  { label: "Spool eval", route: "spool", href: "/research/spool", icon: JournalGlyph, group: "research" },
   { label: "Watchlist", route: "watchlist", href: "/watchlist", icon: WatchlistGlyph, group: "positions" },
   { label: "Flow Analysis", route: "flow-analysis", href: "/flow-analysis", icon: FlowGlyph, group: "research" },
   { label: "Options", route: "options", href: "/options", icon: ExposureGlyph, group: "research" },
@@ -72,6 +73,7 @@ export const navItems: WorkspaceNavItem[] = [
 export const quickPromptsBySection: Record<WorkspaceSection, string[]> = {
   "ai-industry": ["evaluate nvda", "portfolio", "help"],
   "research-workbench": ["portfolio", "evaluate nvda", "help"],
+  "spool": ["portfolio", "help"],
   dashboard: ["portfolio", "scan --top 12", "compare support vs against", "review watch list", "help"],
   "flow-analysis": ["analyze nvda", "compare support vs against", "what are action items", "review watch list", "scan --top 12", "evaluate nvda", "portfolio"],
   options: ["evaluate mu", "scan --top 12", "portfolio", "help"],
@@ -94,6 +96,7 @@ export const quickPromptsBySection: Record<WorkspaceSection, string[]> = {
 export const sectionDescription: Record<WorkspaceSection, string> = {
   "ai-industry": "AI demand, compute economics, physical capacity and financing evidence.",
   "research-workbench": "Source-backed research, assumptions, and trade review.",
+  "spool": "Offline Spool swarm scores against Polymarket resolutions.",
   dashboard: "Portfolio snapshot and command control panel.",
   "flow-analysis": "Flow and position analysis context.",
   options: "Options exposure, Greeks, open interest, and volatility measurements.",

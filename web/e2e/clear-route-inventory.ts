@@ -40,6 +40,7 @@ export const CLEAR_ROUTE_CASES: ClearRouteCase[] = [
   { source: "app/orders/page.tsx", path: "/orders", selector: '[data-testid="orders-command-strip"]' },
   { source: "app/scanner/page.tsx", path: "/scanner", selector: '[data-testid="flow-order-link-AAPL"], [data-testid="mobile-scanner-list"]' },
   { source: "app/research-workbench/page.tsx", path: "/research-workbench", selector: '[data-testid="research-workbench"]' },
+  { source: "app/research/spool/page.tsx", path: "/research/spool", selector: '[data-testid="spool-eval"]' },
   { source: "app/watchlist/page.tsx", path: "/watchlist", selector: '[data-testid="watchlist-row-AAPL"]' },
   { source: "app/discover/page.tsx", path: "/discover", destination: "/scanner?mode=discover", selector: '[data-testid="discover-order-link-MSFT"]' },
   { source: "app/flow-analysis/page.tsx", path: "/flow-analysis", selector: '[data-testid="mobile-flow-list"], .table-wrap:has(td:text-is("Long Stock"))', text: "AAPL" },

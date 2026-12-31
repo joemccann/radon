@@ -155,6 +155,8 @@ readonly SERVICE_FILES=(
   radon-catalysts.timer
   radon-forecast-nightly.service
   radon-forecast-nightly.timer
+  radon-spool-eval.service
+  radon-spool-eval.timer
   radon-nextjs-db-watchdog.service
   radon-nextjs-db-watchdog.timer
   radon-demo-mirror.service

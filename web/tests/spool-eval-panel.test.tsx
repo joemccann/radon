@@ -1,0 +1,118 @@
+/** @vitest-environment jsdom */
+import { render, screen } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+import SpoolEvalPanel from "@/components/research/SpoolEvalPanel";
+import type { SpoolEvalPayload } from "@/lib/spoolEval";
+
+const commands = {
+  capture: "python3.13 scripts/research/spool_eval.py --out /var/lib/radon-eval/spool --discover",
+  infer: "python3.13 scripts/research/spool_eval.py --out /var/lib/radon-eval/spool --snapshot /var/lib/radon-eval/spool/snapshot.json --infer --spool-dir \"$SPOOL_DIR\"",
+  score: "python3.13 scripts/research/spool_eval.py --out /var/lib/radon-eval/spool --score --outcomes /var/lib/radon-eval/outcomes.json",
+};
+
+const job = {
+  lastRunAt: "2026-12-31T06:20:00Z",
+  nextRunAt: "2027-01-01T06:20:00Z",
+  state: "ok",
+  error: null,
+};
+
+const empty: SpoolEvalPayload = {
+  empty: true, // pragma: allowlist secret
+  job: { lastRunAt: null, nextRunAt: "2027-01-01T06:20:00Z", state: "waiting", error: null },
+  runs: [],
+  commands,
+  summary: {
+    resolved: 0,
+    leader: null,
+    sampleWarning: "No resolved markets yet.",
+    brier: { swarm: null, solo: null, matched_compute: null, polymarket: null },
+    runtime_s: { swarm: null, solo: null, matched_compute: null, polymarket: null },
+    tokens: { swarm: null, solo: null, matched_compute: null, polymarket: null },
+  },
+};
+
+const full: SpoolEvalPayload = {
+  empty: false,
+  job,
+  commands,
+  runs: [
+    {
+      id: "run-a",
+      markets: [
+        {
+          id: "m1",
+          question: "Will the fixture contract resolve Yes?",
+          midpoint: 0.51,
+          swarm: 0.7,
+          solo: 0.4,
+          baseline: 0.65,
+          outcome: 1,
+          status: "scored",
+          histogram: [0, 0, 0, 0, 0, 0, 1, 0, 1, 0],
+        },
+      ],
+    },
+  ],
+  summary: {
+    resolved: 1,
+    leader: "swarm",
+    sampleWarning: "Sample is too small to mean anything. 1 resolved market.",
+    brier: { swarm: 0.09, solo: 0.36, matched_compute: 0.1225, polymarket: 0.2401 },
+    runtime_s: { swarm: 12.5, solo: 12.5, matched_compute: 3, polymarket: 0 },
+    tokens: { swarm: 120, solo: 120, matched_compute: 120, polymarket: 0 },
+  },
+};
+
+const partial: SpoolEvalPayload = {
+  ...empty,
+  empty: false,
+  runs: [
+    {
+      id: "capture-only",
+      markets: [
+        {
+          id: "m2",
+          question: "Will the partial fixture stay open?",
+          midpoint: 0.42,
+          swarm: null,
+          solo: null,
+          baseline: null,
+          outcome: null,
+          status: "captured",
+          histogram: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        },
+      ],
+    },
+  ],
+};
+
+describe("SpoolEvalPanel", () => {
+  it("shows capture, infer, and score commands when empty", () => {
+    render(<SpoolEvalPanel payload={empty} />);
+    expect(screen.getByTestId("spool-eval")).toBeTruthy();
+    expect(screen.getByText(/What this is/i)).toBeTruthy();
+    expect(screen.getByText(/automatic/i)).toBeTruthy();
+    expect(screen.queryByText(commands.capture)).toBeNull();
+  });
+
+  it("renders scored market metrics, histogram, and Brier summary", () => {
+    render(<SpoolEvalPanel payload={full} />);
+    expect(screen.getByText("Will the fixture contract resolve Yes?")).toBeTruthy();
+    expect(screen.getByText("scored")).toBeTruthy();
+    expect(screen.getByTestId("spool-eval-histogram")).toBeTruthy();
+    expect(screen.getByTestId("spool-eval-brier")).toBeTruthy();
+    expect(screen.getByTestId("spool-eval-leader").textContent).toMatch(/Swarm is winning/);
+    expect(screen.getByText(/too small/i)).toBeTruthy();
+    expect(screen.getByText(/2026-12-31/)).toBeTruthy();
+    expect(screen.getByText(/2027-01-01/)).toBeTruthy();
+    expect(screen.getAllByLabelText("More information").length).toBeGreaterThan(5);
+  });
+
+  it("renders a captured market without inventing inference results", () => {
+    render(<SpoolEvalPanel payload={partial} />);
+    expect(screen.getByText("Will the partial fixture stay open?")).toBeTruthy();
+    expect(screen.getByText("captured")).toBeTruthy();
+    expect(screen.queryByText("scored")).toBeNull();
+  });
+});

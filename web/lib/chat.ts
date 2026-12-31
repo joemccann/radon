@@ -585,6 +585,7 @@ export function resolveSectionFromPath(pathname: string | null, fallback: Worksp
   }
 
   if (pathname.startsWith("/research-workbench")) return "research-workbench";
+  if (pathname.startsWith("/research/spool")) return "spool";
   if (pathname.startsWith("/admin")) {
     return "admin";
   }

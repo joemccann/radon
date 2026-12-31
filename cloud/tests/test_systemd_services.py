@@ -83,6 +83,8 @@ EXPECTED_SERVICE_FILES = [
     "radon-equibles-short-crowding.timer",
     "radon-forecast-nightly.service",
     "radon-forecast-nightly.timer",
+    "radon-spool-eval.service",
+    "radon-spool-eval.timer",
     "radon-garch.service",
     "radon-garch.timer",
     "radon-health.service",

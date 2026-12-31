@@ -132,6 +132,7 @@ const PINNED: Record<string, PinnedCapability> = {
   "profile": { GET: "read", PUT: "mutate.workspace" },
   "research/evidence/[asset]": "read",
   "research/governance": "read",
+  "research/spool": "internal",
   "regime": { GET: "read", POST: "read.spawn" },
   "regime/share": "internal",
   "regime/share/content": "internal",

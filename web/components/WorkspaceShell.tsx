@@ -81,6 +81,7 @@ const HIDE_METRIC_CARDS_SECTIONS = new Set([
   "profile",
   "alerts",
   "research-workbench",
+  "spool",
 ]);
 
 export default function WorkspaceShell({ section, tickerParam, initialPortfolio }: WorkspaceShellProps) {

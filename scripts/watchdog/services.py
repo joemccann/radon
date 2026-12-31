@@ -419,6 +419,8 @@ SCHEDULED_SERVICES: dict[str, FreshnessWindow] = {
     # 07:00 UTC, 24/7). R-402: the unit wrote no row on any path, so a
     # throwing backfill left the forecast tables silently not advancing.
     "forecast-nightly": {"open": 26 * _HOUR, "closed": 26 * _HOUR, "requires_ib": False},
+    # spool-eval — daily offline Spool scoring. 48h window matches other daily jobs.
+    "spool-eval": {"open": 48 * _HOUR, "closed": 48 * _HOUR, "requires_ib": False},
     # db-backup — nightly full Turso dump on the VPS (radon-cloud
     # scripts/db_backup.py via radon-db-backup.timer, 07:52 UTC, 24/7).
     # Heartbeats ok/error every run with size + duration detail. 48h
@@ -630,6 +632,7 @@ BUCKETS: dict[str, list[str]] = {
         # it: the unit wrote no row on any path, so a throwing backfill left
         # the forecast tables silently not advancing. R-402.
         "forecast-nightly",
+        "spool-eval",
         # Hourly RTH dark-pool flow driver. It always wrote its own row; it
         # was simply in neither catalog, so nothing aged it. R-412.
         "flow-refresh",

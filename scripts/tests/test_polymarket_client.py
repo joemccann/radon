@@ -143,6 +143,13 @@ def test_500_raises_api_error_when_not_retried():
         client.get_markets()
 
 
+def test_get_market_hits_gamma_by_id():
+    client, session = _client_with([_FakeResponse(200, {"id": "m1", "closed": True})])  # pragma: allowlist secret
+    market = client.get_market("m1")
+    assert market["id"] == "m1"
+    assert session.calls[0]["url"].endswith("/markets/m1")
+
+
 def test_missing_token_raises_value_error():
     client, _ = _client_with([_FakeResponse(200, {"mid": "0.5"})])
     with pytest.raises(ValueError):
