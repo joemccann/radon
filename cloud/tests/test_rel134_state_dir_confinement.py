@@ -13,6 +13,9 @@ The one thing an app container genuinely needs to WRITE outside `media/` is the
 shared 2FA lease, so the lease moved into its own subdirectory and that
 subdirectory is a narrow bind. Private research has its own separate bind:
 worker read-write, API read-only, and absent from other app containers.
+The Next.js results page reads Spool evaluation output, so that container
+gets a read-only bind of `/var/lib/radon/spool-eval` and no other app unit
+does.
 """
 
 from __future__ import annotations
@@ -97,7 +100,7 @@ def _bind_destinations(argv: list[str]) -> list[str]:
 
 def _state_dir_exposures(destinations: list[str], allowed=ALLOWED_UNDER_STATE_DIR) -> list[str]:
     """Binds that hand the container the state dir itself, an ancestor of it,
-    or anything under it other than the two sanctioned subdirectories."""
+    or anything under it other than the sanctioned subdirectories."""
     exposed = []
     for destination in destinations:
         path = PurePosixPath(destination)
@@ -122,6 +125,7 @@ def _state_dir_exposures(destinations: list[str], allowed=ALLOWED_UNDER_STATE_DI
         (["run", "-v", "/s:/var/lib", "img"], ["/var/lib"]),
         (["run", "-v", "/s:/var/lib/radon/deploy", "img"], ["/var/lib/radon/deploy"]),
         (["run", "-v", "/s:/var/lib/radon/media", "-v", "/l:/var/lib/radon/ib-lease:rw", "img"], []),
+        (["run", "-v", "/s:/var/lib/radon/spool-eval:ro", "img"], ["/var/lib/radon/spool-eval"]),
         (["run", "--env", "A=/var/lib/radon", "-v", "/d:/home/radon/radon/data", "img"], []),
     ],
 )
@@ -141,6 +145,8 @@ def test_no_app_unit_binds_the_whole_state_directory(tmp_path_factory) -> None:
         allowed = set(ALLOWED_UNDER_STATE_DIR)
         if unit == "radon-api.service":
             allowed.add(STATE_DIR / "research")
+        if unit == "radon-nextjs.service":
+            allowed.add(STATE_DIR / "spool-eval")
         assert _state_dir_exposures(destinations, allowed) == [], (unit, destinations)
         bound = {PurePosixPath(destination) for destination in destinations}
         assert allowed <= bound, (unit, destinations)
@@ -153,6 +159,7 @@ def test_the_source_carries_no_bare_state_bind() -> None:
     )
     assert not state_dir_bind.search(source), state_dir_bind.search(source).group(0)
     assert "/var/lib/radon/ib-lease" in source
+    assert "/var/lib/radon/spool-eval" in source
 
 
 def test_the_lease_dir_is_created_before_the_container_starts(tmp_path) -> None:
