@@ -60,6 +60,7 @@ describe("document title helper", () => {
     expect(titleForPathname("/watchlist")).toBe("Watchlist");
     expect(titleForPathname("/journal")).toBe("Journal");
     expect(titleForPathname("/research-workbench")).toBe("Research workbench");
+    expect(titleForPathname("/research/spool")).toBe("Spool eval");
     expect(titleForPathname("/admin")).toBe("Operator");
     expect(titleForPathname("/ai-industry")).toBe("AI Industry");
   });

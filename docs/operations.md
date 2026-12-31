@@ -1460,6 +1460,10 @@ A dry run (no B2 calls, no deletes) needs the private bind, so run it inside the
 - **Rollback:** copy the `research/evidence/<YYYY-MM>/<key>/` objects back into `evidence/<key>/` through the container bind.
 - **Escalation:** a stale 9-day heartbeat or a repeating error is a backup gap. Do not delete evidence by hand to clear it.
 
+### Spool evaluation
+
+`radon-spool-eval.timer` is not installed until Joe McCann approves it. The committed schedule is daily at 06:20 UTC. Install, resource limits, and disable steps are in `docs/spool-eval.md`. The drift allowlist records `not-installed:radon-spool-eval.service` and `not-installed:radon-spool-eval.timer`.
+
 ### Research asset archive
 
 `radon-research-asset-archive.timer` fires daily at 03:40 UTC (`RandomizedDelaySec=600`, `Persistent=true`). Daily, not weekly: on 2026-10-31 `assets/` held 17,590 files (6.5G) and grew about 0.14G a day on a 75G app host disk at 92%. After the first backfill a run is one HEAD per local asset plus the day's new uploads. Its `runtime-container.conf` drop-in is byte-identical to the evidence archive's: `scripts/research/asset_archive.py` runs through `radon-app-runtime` with only the read/write private research bind, so it needs no new host grant.

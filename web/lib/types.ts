@@ -129,7 +129,7 @@ export type PiResponse = {
   error?: string;
 };
 
-export type WorkspaceSection = "ai-industry" | "research-workbench" | "dashboard" | "flow-analysis" | "options" | "portfolio" | "performance" | "orders" | "scanner" | "discover" | "watchlist" | "journal" | "regime" | "cta" | "alerts" | "ticker-detail" | "admin" | "preferences" | "profile";
+export type WorkspaceSection = "ai-industry" | "research-workbench" | "spool" | "dashboard" | "flow-analysis" | "options" | "portfolio" | "performance" | "orders" | "scanner" | "discover" | "watchlist" | "journal" | "regime" | "cta" | "alerts" | "ticker-detail" | "admin" | "preferences" | "profile";
 
 export type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
 

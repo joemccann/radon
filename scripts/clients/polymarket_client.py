@@ -201,6 +201,13 @@ class PolymarketClient:
         payload = self._get(f"{self._gamma_url}/markets", params=params)
         return self._as_list(payload)
 
+    def get_market(self, market_id: str) -> dict:
+        """GET {gamma}/markets/{id} — one market, including closed and outcome prices."""
+        if not market_id:
+            raise ValueError("market_id is required")
+        payload = self._get(f"{self._gamma_url}/markets/{market_id}")
+        return payload if isinstance(payload, dict) else {}
+
     def get_midpoint(self, token_id: str) -> Optional[float]:
         """GET {clob}/midpoint — midpoint price (0..1) for a CLOB token.
 

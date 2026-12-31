@@ -539,6 +539,7 @@ export const SERVICE_FRESHNESS_WINDOWS: Record<string, Window> = {
   // 24/7). R-402: it wrote no row on any path, so a throwing backfill left the
   // forecast tables silently not advancing with nothing at the edge saying so.
   "forecast-nightly": { open: 26 * HOUR, extended: 26 * HOUR, closed: 26 * HOUR, category: "scheduled", requires_ib: false },
+  "spool-eval": { open: 48 * HOUR, extended: 48 * HOUR, closed: 48 * HOUR, category: "scheduled", requires_ib: false },
 
   // ``db-backup`` is the nightly full Turso dump on the VPS (radon-cloud
   // scripts/db_backup.py via radon-db-backup.timer, 07:52 UTC, 24/7 —

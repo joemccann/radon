@@ -1,0 +1,135 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  color: var(--text-primary); /* pragma: allowlist secret */
+  font-family: var(--font-sans);
+}
+
+.intro,
+.empty,
+.tableWrap {
+  background: var(--bg-panel);
+  border: 1px solid var(--border-dim);
+  border-radius: 4px;
+  padding: 16px;
+}
+
+.intro h2,
+.empty h2 {
+  margin: 0 0 8px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.intro p,
+.empty p,
+.note,
+.health,
+.leader,
+.warn {
+  margin: 0 0 8px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.warn {
+  color: var(--warning);
+}
+
+.mono,
+.tick {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.chartScope {
+  background: #0a0f14;
+  border: 1px solid #1e293b;
+  border-radius: 4px;
+  color: #e2e8f0;
+}
+
+.chartScope :global(.chart-panel),
+.chartScope :global(.section) {
+  background: #0f1519;
+  color: #e2e8f0;
+}
+
+.chartScope :global(.chart-panel-title),
+.chartScope :global(.section-title) {
+  color: #e2e8f0;
+  font-family: var(--font-sans);
+}
+
+.chartScope :global(.chart-panel-kicker),
+.tick {
+  color: #94a3b8;
+  font-family: var(--font-mono);
+}
+
+.bars {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.barRow {
+  display: grid;
+  grid-template-columns: 160px 1fr 64px;
+  gap: 8px;
+  align-items: center;
+  font-size: 13px;
+}
+
+.track {
+  display: block;
+  height: 8px;
+  background: #1e293b;
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.fill {
+  display: block;
+  height: 100%;
+}
+
+.hist {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  min-height: 120px;
+}
+
+.histCol {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  flex: 1;
+}
+
+.histBar {
+  display: block;
+  width: 100%;
+  border-radius: 4px 4px 0 0;
+}
+
+.tableWrap {
+  overflow-x: auto;
+}
+
+.tableWrap table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.tableWrap th,
+.tableWrap td {
+  text-align: left;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border-dim);
+  font-size: 13px;
+}

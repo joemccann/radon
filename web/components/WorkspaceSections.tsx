@@ -180,6 +180,9 @@ const AlertsPanel = dynamic(
   () => import("./alerts/AlertsPanel").then((mod) => ({ default: mod.AlertsPanel })),
   { loading: () => <SectionSkeleton testId="alerts-panel-skeleton" /> },
 );
+const SpoolEvalPanel = dynamic(() => import("./research/SpoolEvalPanel"), {
+  loading: () => <SectionSkeleton testId="spool-eval-skeleton" />,
+});
 const ResearchWorkbench = dynamic(() => import("./research/ResearchWorkbench"), {
   loading: () => <SectionSkeleton testId="research-workbench-skeleton" />,
 });
@@ -3793,6 +3796,8 @@ function WorkspaceSections({ section, portfolio, orders, ordersError, prices, de
       );
     case "research-workbench":
       return <ResearchWorkbench portfolio={portfolio} />;
+    case "spool":
+      return <SpoolEvalPanel />;
     case "admin":
       return <AdminWorkspace />;
     case "preferences":
