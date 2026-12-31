@@ -117,6 +117,20 @@ const fixtures: Record<string, unknown> = {
   "/api/preferences": PreferencesFixture(),
   "/api/alerts": { rules: [{ id: "clear-alert", ticker: "AAPL", metric: "flow_strength", op: ">", threshold: 70, channel: "service_health", enabled: true, created_at: CLEAR_FIXTURE_TIME, last_fired_at: null }] },
   "/api/catalysts": { catalysts: [], events: [] },
+  "/api/research/spool": {
+    empty: true, // pragma: allowlist secret
+    job: { lastRunAt: null, nextRunAt: null, state: "waiting", error: null },
+    runs: [],
+    commands: { capture: "", infer: "", score: "" },
+    summary: {
+      resolved: 0,
+      leader: null,
+      sampleWarning: "No resolved markets yet.",
+      brier: { swarm: null, solo: null, matched_compute: null, polymarket: null },
+      runtime_s: { swarm: null, solo: null, matched_compute: null, polymarket: null },
+      tokens: { swarm: null, solo: null, matched_compute: null, polymarket: null },
+    },
+  },
 };
 
 /** Browser-bound fixtures: no API request or mutation reaches a live service. */

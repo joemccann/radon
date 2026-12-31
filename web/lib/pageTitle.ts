@@ -15,6 +15,7 @@ export const STATIC_ROUTE_TITLES: Record<string, string> = {
   "/discover": "Discover",
   "/watchlist": "Watchlist",
   "/research-workbench": "Research workbench",
+  "/research/spool": "Spool eval",
   "/flow-analysis": "Flow Analysis",
   "/options": "Options",
   "/options/net-gex": "Net GEX",

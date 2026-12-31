@@ -66,6 +66,7 @@ EXEMPT: dict[str, str] = {
     # either is unset, so the unit fails on every fire rather than skipping.
     # Override knobs with an in-code default URL/binary.
     "CBOE_DAILY_PRICES_BASE_URL": "override for _DEFAULT_BASE_URL in clients/cboe_client.py",
+    "VLLM_BASE_URL": "pinned by radon-spool-eval.service to the job-local loopback llama.cpp URL; unset uses the same loopback default in spool_eval_job.py",  # pragma: allowlist secret
     "FINRA_MARGIN_XLSX_URL": "override for _DEFAULT_XLSX_URL in clients/finra_client.py",
     "GROK_UPGRADE_DOMAIN": "set by the optional responder upgrade unit to select its separate runtime; unset preserves the existing keeper runtime",
     "GROK_BIN": "override for the `grok` binary name on PATH",

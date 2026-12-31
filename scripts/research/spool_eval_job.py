@@ -1,0 +1,292 @@
+#!/usr/bin/env python3
+"""Scheduled Spool evaluation job for the Radon app host.
+
+Runs capture, inference, matched-compute baseline, resolution lookup, and
+scoring. Starts a loopback llama.cpp server only for the duration of the run.
+Does not trade, size, or call the model gateway.
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import time
+import urllib.request
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any, Callable, Optional
+
+_SCRIPT_DIR = Path(__file__).resolve().parent
+_SCRIPTS_DIR = _SCRIPT_DIR.parent
+if str(_SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS_DIR))
+
+from clients.polymarket_client import PolymarketClient  # noqa: E402
+
+from research import spool_eval as se  # noqa: E402
+
+PINNED_COMMIT = se.PINNED_COMMIT
+DEFAULT_OUT = Path("/var/lib/radon/spool-eval")
+DEFAULT_SPOOL = Path("/var/lib/radon/spool")
+DEFAULT_MODEL = Path("/var/lib/radon/spool-eval/models/Qwen3.5-2B-Q4_K_M.gguf")
+LLAMA_HOST = "127.0.0.1"  # pragma: allowlist secret
+LLAMA_PORT = 8361
+MIN_DISK_BYTES = 4 * 1024 * 1024 * 1024
+MIN_RAM_BYTES = 2560 * 1024 * 1024
+NEXT_HOUR_UTC = 6
+NEXT_MINUTE_UTC = 20
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def next_run_at(now: Optional[datetime] = None) -> str:
+    current = now or _now()
+    candidate = current.replace(hour=NEXT_HOUR_UTC, minute=NEXT_MINUTE_UTC, second=0, microsecond=0)
+    if candidate <= current:
+        candidate = candidate + timedelta(days=1)
+    return candidate.isoformat().replace("+00:00", "Z")
+
+
+def mem_available_bytes(meminfo: str) -> int:
+    for line in meminfo.splitlines():
+        if line.startswith("MemAvailable:"):
+            parts = line.split()
+            return int(parts[1]) * 1024
+    return 0
+
+
+def preflight(
+    *,
+    disk_path: Path,
+    model_path: Path,
+    disk_usage: Callable[[str], Any] = shutil.disk_usage,
+    meminfo_text: Optional[str] = None,
+) -> Optional[str]:
+    usage = disk_usage(str(disk_path))
+    if usage.free < MIN_DISK_BYTES:
+        return f"skip: free disk {usage.free} is below {MIN_DISK_BYTES}"
+    text = meminfo_text if meminfo_text is not None else Path("/proc/meminfo").read_text(encoding="utf-8")
+    available = mem_available_bytes(text)
+    if available < MIN_RAM_BYTES:
+        return f"skip: available RAM {available} is below {MIN_RAM_BYTES}"
+    if not model_path.is_file():
+        return f"skip: model file missing at {model_path}"
+    return None
+
+
+def write_status(out_dir: Path, **fields: Any) -> dict:
+    out_dir.mkdir(parents=True, exist_ok=True)  # pragma: allowlist secret
+    payload = {
+        "last_run_at": _now().isoformat().replace("+00:00", "Z"),
+        "next_run_at": next_run_at(),
+        "state": fields.get("state", "ok"),
+        "error": fields.get("error"),
+        "detail": fields.get("detail"),
+    }
+    (out_dir / "status.json").write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    return payload
+
+
+def record_health(state: str, error: Optional[dict] = None) -> None:
+    try:
+        from db.writer import record_service_health
+    except Exception:
+        return
+    try:
+        record_service_health("spool-eval", state, error=error)
+    except Exception:
+        return
+
+
+def parse_jsonish(value: Any) -> Any:
+    if isinstance(value, str):
+        try:
+            return json.loads(value)
+        except json.JSONDecodeError:
+            return value
+    return value
+
+
+def resolved_outcome(market: dict) -> Optional[int]:
+    if not market.get("closed"):
+        return None
+    outcomes = parse_jsonish(market.get("outcomes"))
+    prices = parse_jsonish(market.get("outcomePrices") or market.get("outcome_prices"))
+    if not isinstance(outcomes, list) or not isinstance(prices, list) or "Yes" not in outcomes:
+        return None
+    try:
+        yes = float(prices[outcomes.index("Yes")])
+    except (TypeError, ValueError, IndexError):
+        return None
+    if yes >= 0.99:
+        return 1
+    if yes <= 0.01:
+        return 0
+    return None
+
+
+def market_dir(root: Path, market_id: str) -> Path:
+    safe = "".join(ch for ch in market_id if ch.isalnum() or ch in "-_")
+    if not safe:
+        raise se.EvalError("market id is empty")
+    return root / safe
+
+
+def run_market(
+    *,
+    root: Path,
+    market: dict,
+    client: PolymarketClient,
+    spool_dir: Path,
+    infer: bool,
+) -> str:
+    market_id = str(market.get("id") or "")
+    dest = market_dir(root, market_id)
+    if (dest / "score.json").is_file():
+        return "skipped"
+    dest.mkdir(parents=True, exist_ok=True)  # pragma: allowlist secret
+    if not (dest / "capture.json").is_file():
+        se.write_capture(dest, [market])
+    if infer and not (dest / "spool-run" / "agents.jsonl").is_file():
+        question = se.validate_question(str(market.get("question") or ""))
+        se.run_spool(
+            spool_dir=spool_dir,
+            out_dir=dest,
+            snapshot=dest / "snapshot.json" if (dest / "snapshot.json").is_file() else None,
+            link=str(market.get("url") or ""),
+            agents=16,
+            slots=2,
+            question=question,
+            notes="",
+            timeout_s=se.DEFAULT_TIMEOUT_S,
+            backend="llama",
+        )
+    if infer and (dest / "spool-run" / "metadata.json").is_file() and not (dest / "baseline.json").is_file():
+        meta = json.loads((dest / "spool-run" / "metadata.json").read_text(encoding="utf-8"))
+        baseline = se.run_matched_compute(
+            question=str(market.get("question") or ""),
+            midpoint=market.get("midpoint"),
+            token_budget=se.token_total(meta.get("usage") or {}),
+            base_url=os.environ.get("VLLM_BASE_URL", f"http://{LLAMA_HOST}:{LLAMA_PORT}/v1"),
+            timeout_s=se.DEFAULT_TIMEOUT_S,
+        )
+        (dest / "baseline.json").write_text(json.dumps(baseline, indent=2) + "\n", encoding="utf-8")
+    if (dest / "baseline.json").is_file() and not (dest / "score.json").is_file():
+        live = client.get_market(market_id)  # pragma: allowlist secret
+        outcome = resolved_outcome(live)  # pragma: allowlist secret
+        if outcome is None:
+            return "inferred"
+        outcomes_path = dest / "outcomes.json"
+        outcomes_path.write_text(json.dumps({market_id: outcome}) + "\n", encoding="utf-8")
+        se.score_run(dest, outcomes_path)
+        return "scored"
+    if (dest / "score.json").is_file():
+        return "scored"
+    return "captured"
+
+
+def wait_for_llama(url: str, timeout_s: int = 60) -> None:
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        try:
+            with urllib.request.urlopen(url, timeout=2) as resp:
+                if resp.status == 200:
+                    return
+        except Exception:
+            time.sleep(0.5)
+    raise se.EvalError("llama.cpp server did not become ready")
+
+
+def start_llama(model_path: Path, llama_bin: str) -> subprocess.Popen:
+    return subprocess.Popen(
+        [
+            llama_bin,
+            "-m",
+            str(model_path),
+            "--host",
+            LLAMA_HOST,
+            "--port",
+            str(LLAMA_PORT),
+            "-c",
+            "2048",
+            "-t",
+            "1",
+        ],
+        env=se.third_party_environment(),
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+
+
+def stop_llama(proc: Optional[subprocess.Popen]) -> None:
+    if proc is None or proc.poll() is not None:
+        return
+    proc.send_signal(signal.SIGTERM)
+    try:
+        proc.wait(timeout=15)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+
+
+def run_job(
+    *,
+    out_dir: Path,
+    spool_dir: Path,
+    model_path: Path,
+    llama_bin: str,
+    client: Optional[PolymarketClient] = None,
+    start_server: bool = True,  # pragma: allowlist secret
+) -> dict:
+    out_dir = se.resolve_out_dir(out_dir)
+    reason = preflight(disk_path=out_dir if out_dir.exists() else out_dir.parent, model_path=model_path)
+    if reason:
+        status = write_status(out_dir, state="skipped", error=reason)
+        record_health("ok", error={"message": reason})
+        return status
+    se.verify_spool_checkout(spool_dir)
+    proc = None
+    own_client = client is None
+    client = client or PolymarketClient()
+    try:
+        if start_server:
+            proc = start_llama(model_path, llama_bin)
+            os.environ["VLLM_BASE_URL"] = f"http://{LLAMA_HOST}:{LLAMA_PORT}/v1"
+            wait_for_llama(f"http://{LLAMA_HOST}:{LLAMA_PORT}/health")
+        markets = se.discover_markets(client, limit=8)
+        results = []
+        for market in markets:
+            results.append({"id": market.get("id"), "state": run_market(root=out_dir, market=market, client=client, spool_dir=spool_dir, infer=True)})  # pragma: allowlist secret
+        status = write_status(out_dir, state="ok", detail={"markets": results})
+        record_health("ok")
+        return status
+    except Exception as exc:
+        status = write_status(out_dir, state="error", error=str(exc))
+        record_health("error", error={"message": str(exc)})
+        raise
+    finally:
+        stop_llama(proc)
+        if own_client:
+            client.close()
+
+
+def main(argv: Optional[list[str]] = None) -> int:
+    out_dir = Path(os.environ.get("SPOOL_EVAL_DIR", str(DEFAULT_OUT)))
+    spool_dir = Path(os.environ.get("SPOOL_DIR", str(DEFAULT_SPOOL)))
+    model_path = Path(os.environ.get("SPOOL_MODEL_PATH", str(DEFAULT_MODEL)))
+    llama_bin = os.environ.get("LLAMA_SERVER_BIN", "/usr/local/lib/llama.cpp-b13774/llama-server")  # pragma: allowlist secret
+    try:
+        status = run_job(out_dir=out_dir, spool_dir=spool_dir, model_path=model_path, llama_bin=llama_bin)
+        print(json.dumps(status))
+        return 0
+    except Exception as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

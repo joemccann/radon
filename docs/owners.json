@@ -158,6 +158,12 @@
       "note": "Research lifecycle, bounded processing and publication recovery share the existing worker owner (DOC-146)."
     },
     {
+      "id": "spool-eval",
+      "globs": ["scripts/research/spool_eval.py", "scripts/tests/test_spool_eval.py"],
+      "owners": ["docs/spool-eval.md"],
+      "note": "Manual offline Spool evaluation. Pin, dry-run default, agent cap, private output path, and Brier scoring stay in the setup doc."
+    },
+    {
       "id": "model-ladder",
       "globs": [
         "scripts/clients/model_ladder.py",

@@ -54,6 +54,8 @@ Do not enable these:
   [rollback artifacts](../docs/grok-page-responder.md#setup-inventory-contract).
 - The [UW stream](../docs/uw-rest-governance.md#advanced-collectors-installation-and-admission)
   needs explicit `RADON_UW_STREAM_ENABLED=1`; installing it must not enable it.
+- `radon-spool-eval.*` is installed and enabled after Joe McCann approved the
+  deploy. Schedule and disable steps: [Spool evaluation](../docs/spool-eval.md).
 
 Setup never installs or copies TradingView OAuth or other account credentials.
 

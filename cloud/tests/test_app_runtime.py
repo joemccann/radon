@@ -1750,6 +1750,24 @@ def test_stop_removes_only_staged_credential_and_preserves_database(
     assert database.read_bytes() == b"persistent"
 
 
+def test_run_nextjs_binds_spool_eval_readonly(tmp_path: Path) -> None:
+    result = _run(tmp_path, ["run", "radon-nextjs.service"])
+    assert result.returncode == 0, result.stderr
+    log = result.docker_log.read_text(encoding="utf-8")  # type: ignore[attr-defined]
+    spool = tmp_path / "state" / "spool-eval"
+    assert spool.is_dir()
+    assert f"-v {spool}:/var/lib/radon/spool-eval:ro" in log
+    api = _run(tmp_path, ["run", "radon-api.service"])
+    assert api.returncode == 0, api.stderr
+    api_runs = [
+        line
+        for line in api.docker_log.read_text(encoding="utf-8").splitlines()  # type: ignore[attr-defined]
+        if line.startswith("run ") and "radon-api.service" in line
+    ]
+    assert api_runs
+    assert "/var/lib/radon/spool-eval" not in api_runs[-1]
+
+
 def test_run_binds_only_the_narrow_state_subdirectories(tmp_path: Path) -> None:
     """R-381: media and the 2FA lease, never /var/lib/radon itself.
 

@@ -93,6 +93,7 @@ export const DEMO_ROUTE_POLICY: Readonly<Record<string, DemoRoutePolicy>> = {
   "/api/ib/ws-ticket": { POST: OPERATOR },
   "/api/research/evidence/[asset]": { GET: OPERATOR },
   "/api/research/governance": { GET: OPERATOR },
+  "/api/research/spool": { GET: OPERATOR },
   "/api/newsfeed/research/feedback": { POST: OPERATOR },
   "/api/newsfeed/research/files/[asset]": { GET: OPERATOR },
   "/api/newsfeed/research/held": { GET: OPERATOR },

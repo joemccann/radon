@@ -32,6 +32,7 @@ if [[ "${RADON_APP_RUNTIME_TEST_MODE:-0}" == "1" ]]; then
   MEDIA_DIR="${RADON_TEST_MEDIA_DIR:?test media dir is required}"
   STATE_DIR="${RADON_TEST_STATE_DIR:?test state dir is required}"
   LEASE_DIR="${STATE_DIR}/ib-lease"
+  SPOOL_EVAL_DIR="${STATE_DIR}/spool-eval"
   CHOWN="${RADON_TEST_CHOWN:?test chown is required}"
   PYTHON="${RADON_TEST_PYTHON:-$(command -v python3)}"
   GETENT="${RADON_TEST_GETENT:?test getent is required}"
@@ -82,6 +83,7 @@ else
   MEDIA_DIR=/var/lib/radon/media
   STATE_DIR=/var/lib/radon
   LEASE_DIR=/var/lib/radon/ib-lease
+  SPOOL_EVAL_DIR=/var/lib/radon/spool-eval
   CHOWN=/usr/bin/chown
   PYTHON=/usr/bin/python3
   GETENT=/usr/bin/getent
@@ -1011,7 +1013,7 @@ try:
     try:
         os.fchown(fd, uid, gid)
         mode = int(sys.argv[5], 8)
-        if mode not in {0o700, 0o710}:
+        if mode not in {0o700, 0o710, 0o750}:
             raise OSError('invalid private directory mode')
         os.fchmod(fd, mode)
     finally:
@@ -1407,6 +1409,15 @@ cmd_run() {
       -v "${DATA_DIR}:/home/radon/radon/data" \
       -v "${MEDIA_DIR}:${MEDIA_DIR_IN_CONTAINER}:${media_mode}" \
       -v "${LEASE_DIR}:/var/lib/radon/ib-lease"
+    # The results page reads SPOOL_EVAL_DIR. The container runs as the radon
+    # uid, the same owner as the host directory, so 0700 is readable. Create
+    # the directory at 0750 when it is missing so a missing tree is an empty
+    # page, not a failed Next.js start. Read-only: the job writes on the host.
+    if [[ "$unit" == "radon-nextjs.service" ]]; then
+      prepare_private_dir "$ids" "$SPOOL_EVAL_DIR" "spool eval results" 750
+      require_bind_source "$ids" "$SPOOL_EVAL_DIR"
+      set -- "$@" -v "${SPOOL_EVAL_DIR}:/var/lib/radon/spool-eval:ro"
+    fi
   fi
 
   # Only the gateway owns provider grants and executes image-pinned CLIs.
