@@ -463,6 +463,48 @@ def test_yes_token_falls_back_to_token_field():
     assert se.market_url({"slug": "m", "eventSlug": "e"}).endswith("/e/m")
 
 
+def test_discover_stock_markets_keeps_only_two_sided_company_contracts():
+    politics = _market(
+        id="race-1",
+        slug="race",
+        question="Will the fixture candidate win?",
+        acceptingOrders=True,  # pragma: allowlist secret
+        endDate="2099-01-01T00:00:00Z",
+    )
+    one_sided = _market(
+        id="nvda-wide",
+        slug="nvda-wide",
+        acceptingOrders=True,  # pragma: allowlist secret
+        endDate="2099-01-01T00:00:00Z",
+        bestBid=0,
+        bestAsk=0.4,
+    )
+    eligible = _market(
+        id="nvda-1",
+        slug="nvda-close-above-100",
+        acceptingOrders=True,  # pragma: allowlist secret
+        endDate="2099-01-01T00:00:00Z",
+        bestBid=0.42,
+        bestAsk=0.48,
+    )
+    client = _client()
+    client.get_events.return_value = [{"slug": "nvda-above", "markets": [politics, one_sided, eligible]}]
+    found = se.discover_stock_markets(client, limit=8)
+    assert [row["id"] for row in found] == ["nvda-1"]
+    assert found[0]["url"] == "https://polymarket.com/event/nvda-above/nvda-close-above-100"
+    assert found[0]["midpoint"] == pytest.approx(0.45)
+    client.get_markets.assert_not_called()
+
+
+def test_contract_refusal_does_not_match_an_upstream_outage():
+    refusal = se.EvalError(
+        "spool.data.Unavailable: Choose an active binary stock contract with a two-sided quote."
+    )
+    outage = se.EvalError("gamma-api.polymarket.com is unavailable. Please retry.")
+    assert se.is_spool_contract_refusal(refusal)
+    assert not se.is_spool_contract_refusal(outage)
+
+
 def test_discover_skips_long_questions_and_uses_bid_ask(tmp_path):
     long_q = "Q" * 301
     client = _client(

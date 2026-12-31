@@ -24,6 +24,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Optional
 from urllib.parse import urlsplit
@@ -38,6 +39,46 @@ from clients.polymarket_client import PolymarketClient, midpoint_to_probability 
 
 PINNED_COMMIT = "7ca885a56ba408444b84cdc7463a742425912a55"
 SPOOL_REPO = "https://github.com/matt-quant-heads-io/spool"
+# spool/data.py COMPANIES at PINNED_COMMIT. from_link rejects any other name.
+SPOOL_STOCK_COMPANIES = {
+    "NVDA": "NVIDIA",
+    "AAPL": "Apple",
+    "TSLA": "Tesla",
+    "MSFT": "Microsoft",
+    "AMZN": "Amazon",
+    "GOOGL": "Alphabet",
+    "META": "Meta",
+    "AMD": "AMD",
+    "MU": "Micron",
+    "PLTR": "Palantir",
+    "INTC": "Intel",
+    "NFLX": "Netflix",
+    "COIN": "Coinbase",
+    "SPCX": "SpaceX",
+    "RKLB": "Rocket Lab",
+    "ORCL": "Oracle",
+    "AVGO": "Broadcom",
+    "MSTR": "Strategy",
+    "CRM": "Salesforce",
+    "HOOD": "Robinhood",
+    "ARM": "Arm Holdings",
+    "TSM": "TSMC",
+    "JPM": "JPMorgan",
+    "UBER": "Uber",
+}
+# Sentences from spool/data.py Unavailable that mean this contract is not
+# evaluable. An upstream "is unavailable. Please retry." is not in this list.
+_SPOOL_CONTRACT_REFUSALS = (
+    "Choose an active binary stock contract with a two-sided quote.",
+    "No two-sided YES quote. Choose another market.",
+    "The order book is stale. Waiting for a fresh quote.",
+    "This contract has ended. Choose another market.",
+    "This market has closed or paused. Select another contract.",
+    "Market changed. Please refresh the market list.",
+    "Order book does not match the selected contract.",
+    "Polymarket returned a different event.",
+    "No active stock markets with two-sided quotes.",
+)
 DEFAULT_AGENTS = 16
 MAX_AGENTS = 32
 MIN_AGENTS = 16
@@ -300,6 +341,105 @@ def _candidate_from_gamma(market: dict, midpoint: Optional[float]) -> Optional[d
         "token": token,
         "midpoint": mid,
     }
+
+
+def is_spool_contract_refusal(exc: BaseException) -> bool:
+    """True when Spool rejected this contract, not when the upstream failed."""
+    text = str(exc)
+    return any(sentence in text for sentence in _SPOOL_CONTRACT_REFUSALS)
+
+
+def _spool_stock_ticker(question: str) -> Optional[str]:
+    for symbol, company in SPOOL_STOCK_COMPANIES.items():
+        if f"({symbol})" in question or re.search(
+            r"\b" + re.escape(company) + r"\b", question, re.IGNORECASE
+        ):
+            return symbol
+    return None
+
+
+def spool_stock_contract(market: dict, event_slug: str) -> Optional[dict]:
+    """A market pinned Spool from_link will accept, or None.
+
+    Mirrors spool.data.contract at PINNED_COMMIT. A generic Gamma market
+    fails that gate and python -m spool.research exits 1.
+    """
+    try:
+        if not (
+            market.get("active")
+            and market.get("acceptingOrders")
+            and not market.get("closed")
+            and not market.get("archived")
+        ):
+            return None
+        end = datetime.fromisoformat(str(market["endDate"]))
+        if end.timestamp() <= time.time():
+            return None
+        question = str(market["question"])
+        ticker = _spool_stock_ticker(question)
+        if not ticker or not event_slug:
+            return None
+        outcomes = _parse_jsonish(market.get("outcomes"))
+        tokens = _parse_jsonish(market.get("clobTokenIds") or market.get("clob_token_ids"))
+        if not isinstance(outcomes, list) or not isinstance(tokens, list):
+            return None
+        if sorted(str(item) for item in outcomes) != ["No", "Yes"] or len(tokens) != 2:
+            return None
+        bid = float(market.get("bestBid") or 0)
+        ask = float(market.get("bestAsk") or 1)
+        if not 0 < bid <= ask < 1:
+            return None
+        slug = str(market.get("slug") or "")
+        market_id = str(market.get("id") or "")
+        if not slug or not market_id:
+            return None
+        yes = str(tokens[outcomes.index("Yes")])
+    except (KeyError, TypeError, ValueError):
+        return None
+    return {
+        "id": market_id,
+        "question": question,
+        "slug": slug,
+        "url": f"https://polymarket.com/event/{event_slug}/{slug}",
+        "token": yes,
+        "midpoint": (bid + ask) / 2.0,
+        "ticker": ticker,
+    }
+
+
+def discover_stock_markets(client: PolymarketClient, limit: int = 8) -> list[dict]:
+    """Stock contracts the pinned Spool checkout can score.
+
+    Spool lists Gamma /events?tag_slug=stocks, then keeps active binary
+    company contracts with a two-sided quote. The generic /markets list
+    is not that universe.
+    """
+    events = client.get_events(
+        tag_slug="stocks",
+        active="true",
+        closed="false",
+        limit=100,
+        order="volume24hr",
+        ascending="false",
+    )
+    found: list[dict] = []
+    for event in events:
+        if not isinstance(event, dict):
+            continue
+        event_slug = str(event.get("slug") or "")
+        markets = event.get("markets") or []
+        if not isinstance(markets, list):
+            continue
+        for item in markets:
+            if not isinstance(item, dict):
+                continue
+            candidate = spool_stock_contract(item, event_slug)
+            if not candidate:
+                continue
+            found.append(candidate)
+            if len(found) >= limit:
+                return found
+    return found
 
 
 def discover_markets(client: PolymarketClient, limit: int = DISCOVER_LIMIT) -> list[dict]:

@@ -60,7 +60,10 @@ user can read.
 ## Schedule
 
 `radon-spool-eval.timer` fires daily at 06:20 UTC, after the 05:40 portfolio
-archive and before the 07:00 forecast. Each market directory is idempotent:
+archive and before the 07:00 forecast. The job asks Gamma for the stocks tag
+and keeps only active binary company contracts with a two-sided quote, the
+same gate the pinned Spool checkout uses. A contract Spool still refuses is
+marked ineligible and the run continues. Each market directory is idempotent:
 a scored market is skipped, and a partial capture resumes at the missing step.
 
 ## Deploy

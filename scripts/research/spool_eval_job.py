@@ -253,14 +253,43 @@ def run_job(
     own_client = client is None
     client = client or PolymarketClient()
     try:
+        markets = se.discover_stock_markets(client, limit=8)
+        if not markets:
+            status = write_status(
+                out_dir,
+                state="skipped",
+                error="skip: no active binary stock contract with a two-sided quote",
+            )
+            record_health("ok", error={"message": status["error"]})
+            return status
         if start_server:
             proc = start_llama(model_path, llama_bin)
             os.environ["VLLM_BASE_URL"] = f"http://{LLAMA_HOST}:{LLAMA_PORT}/v1"
             wait_for_llama(f"http://{LLAMA_HOST}:{LLAMA_PORT}/health")
-        markets = se.discover_markets(client, limit=8)
         results = []
         for market in markets:
-            results.append({"id": market.get("id"), "state": run_market(root=out_dir, market=market, client=client, spool_dir=spool_dir, infer=True)})  # pragma: allowlist secret
+            try:
+                state = run_market(
+                    root=out_dir,
+                    market=market,
+                    client=client,
+                    spool_dir=spool_dir,
+                    infer=True,  # pragma: allowlist secret
+                )
+            except se.EvalError as exc:
+                if not se.is_spool_contract_refusal(exc):
+                    raise
+                state = "ineligible"
+            results.append({"id": market.get("id"), "state": state})
+        if all(row["state"] == "ineligible" for row in results):
+            status = write_status(
+                out_dir,
+                state="skipped",
+                error="skip: no active binary stock contract with a two-sided quote",
+                detail={"markets": results},
+            )
+            record_health("ok", error={"message": status["error"]})
+            return status
         status = write_status(out_dir, state="ok", detail={"markets": results})
         record_health("ok")
         return status

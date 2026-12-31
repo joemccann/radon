@@ -96,6 +96,23 @@ def test_get_markets_returns_list_and_hits_gamma():
     assert session.calls[0]["params"]["limit"] == 2
 
 
+def test_get_events_hits_gamma_events_with_stock_tag():
+    payload = [{"slug": "nvda-above", "markets": [{"id": "nvda-1"}]}]
+    client, session = _client_with([_FakeResponse(200, payload)])
+    events = client.get_events(
+        tag_slug="stocks",
+        active="true",
+        closed="false",
+        limit=100,
+        order="volume24hr",
+        ascending="false",
+    )
+    assert events == payload
+    assert session.calls[0]["url"].endswith("/events")
+    assert session.calls[0]["params"]["tag_slug"] == "stocks"
+    assert session.calls[0]["params"]["active"] == "true"
+
+
 def test_get_markets_unwraps_data_envelope():
     payload = {"data": [{"question": "X"}]}
     client, _ = _client_with([_FakeResponse(200, payload)])
