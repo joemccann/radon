@@ -15,11 +15,12 @@ const job = {
   nextRunAt: "2027-01-01T06:20:00Z",
   state: "ok",
   error: null,
+  counts: { captured: 6, scored: 1, pending: 3, error: 2 },
 };
 
 const empty: SpoolEvalPayload = {
   empty: true, // pragma: allowlist secret
-  job: { lastRunAt: null, nextRunAt: "2027-01-01T06:20:00Z", state: "waiting", error: null },
+  job: { lastRunAt: null, nextRunAt: "2027-01-01T06:20:00Z", state: "waiting", error: null, counts: null },
   runs: [],
   commands,
   summary: {
@@ -122,6 +123,14 @@ describe("SpoolEvalPanel", () => {
     expect(colors.polymarket).not.toBe(colors.matched_compute);
     expect(Object.values(colors).join(" ")).not.toMatch(/#F5A623|warning/i);
     expect(screen.getByTestId("spool-eval-sample").className).toMatch(/warn/);
+  });
+
+  it("reports saved-market counts before the Brier leader", () => {
+    render(<SpoolEvalPanel payload={full} />);
+    const counts = screen.getByTestId("spool-eval-counts");
+    expect(counts.textContent).toMatch(/Captured 6\. Scored 1\. Pending 3\.\s*Errors 2\./);
+    const leader = screen.getByTestId("spool-eval-leader");
+    expect(counts.compareDocumentPosition(leader) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("keeps the page root visible when the results request fails", async () => {

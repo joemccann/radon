@@ -66,8 +66,21 @@ Yes/No stock question, a two-sided quote, midpoint between 0.04 and 0.96, and
 spread at most 0.20. The limit applies after that filter. Each market directory
 is idempotent: a scored market is skipped, a partial capture resumes at the
 missing step, and an incomplete `spool-run` directory is cleared so a failed
-market can retry. A valid `agents.jsonl` is kept. One unavailable market is
-recorded and the rest continue. If no market succeeds, the job writes
+market can retry. A valid `agents.jsonl` is kept.
+One unavailable market is recorded and the rest continue.
+
+Before preflight and discovery, each run looks up every saved unscored market by
+its ID, because discovery lists open markets only. A settled market is scored
+once, from the saved forecast, without inference. The outcome must be closed
+and not in a UMA `proposed` or `disputed` state, and `baseline.json`
+`completed_at` must precede both `endDate` and `closedTime`. A market that
+settled without such a forecast counts as an error and is never scored.
+`status.json` `counts` reports `captured`, `scored`, `pending` and `error`,
+where captured is the sum of the other three. Read those before the Brier
+comparison: errors are missing from it.
+
+If no discovered market succeeds,
+or discovery is empty and nothing was newly scored, the job writes
 `status.json` with `state` `error`. Scheduled inference writes `capture.json`
 with `mode` `infer`. llama.cpp uses context size 8192 so Spool's rules text
 fits.
