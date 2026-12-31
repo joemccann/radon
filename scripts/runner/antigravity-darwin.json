@@ -1,6 +1,6 @@
 {
-  "version": "1.6.5",
-  "url": "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.5-6320729260687360/darwin-arm/cli_mac_arm64.tar.gz",
-  "sha512": "f8d6ea8fe9a4bc9c40dac0d88dd678d4567a27018b72542827d2b6fd00be47713680f3db7583db1abba135777145991f6eb954ef66175c1f715ef4e764d5aa7c",
+  "version": "1.6.6",
+  "url": "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.6-5246849309868032/darwin-arm/cli_mac_arm64.tar.gz",
+  "sha512": "664171a394974cad3fe068cc7bb3b3885afe2e4faf3bb65f1f3c296b9d2d764a984d763c5d7920ad107ebd30a49f9fe58761222b8d0d5bc9c38315f2eb69af4c",
   "team_id": "EQHXZ8M8AV"
 }
