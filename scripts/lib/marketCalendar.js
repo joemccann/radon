@@ -42,6 +42,15 @@ function hhmmToMinutes(hhmm) {
   return parseInt(m[1], 10) * 60 + parseInt(m[2], 10);
 }
 
+/** False for hours no regular session can have (IBKR sent 21:00-00:00 for
+ * 2026-12-31). Mirrors has_regular_session_hours in utils/market_calendar.py. */
+function hasRegularSessionHours(ibkrDay) {
+  if (ibkrDay.status === "closed") return true;
+  const openM = hhmmToMinutes(ibkrDay.open_et) ?? OPEN_MIN;
+  const closeM = hhmmToMinutes(ibkrDay.close_et) ?? CLOSE_MIN;
+  return OPEN_MIN <= openM && openM < closeM && closeM <= CLOSE_MIN;
+}
+
 /**
  * Pure market-state decision from already-resolved inputs.
  *
@@ -50,8 +59,8 @@ function hhmmToMinutes(hhmm) {
  * @returns {{state: "open"|"early_close"|"closed", isOpen: boolean, reason: string}}
  */
 export function resolveMarketState({ minutes, weekday, ibkrDay, isStaticHoliday }) {
-  // 1. IBKR cache is authoritative when it has an opinion for this date.
-  if (ibkrDay) {
+  // 1. IBKR cache is authoritative when it has a usable opinion for this date.
+  if (ibkrDay && hasRegularSessionHours(ibkrDay)) {
     if (ibkrDay.status === "closed") {
       return { state: "closed", isOpen: false, reason: "ibkr:closed" };
     }

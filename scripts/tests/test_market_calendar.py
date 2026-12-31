@@ -5,8 +5,12 @@ scripts/api/server.py:_is_market_open_now_et delegates to is_market_open_et
 """
 from __future__ import annotations
 
+import json
 from datetime import date, datetime, timedelta, timezone
 
+import pytest
+
+from utils import market_calendar
 from utils.market_calendar import (
     is_market_open_et,
     is_equity_ext_session_et,
@@ -102,6 +106,55 @@ def test_parse_liquid_hours_early_close():
 def test_parse_liquid_hours_ignores_garbage():
     assert parse_liquid_hours("") == {}
     assert parse_liquid_hours("not-a-segment;;BADDATE:CLOSED") == {}
+
+
+def test_parse_liquid_hours_drops_hours_outside_the_regular_session():
+    # The weekly fetch on 2026-12-27 cached these overnight fragments.
+    parsed = parse_liquid_hours(
+        "20261230:0930-20261230:1600;20261231:2100-20270101:0000;20270104:2100-20270104:2000"
+    )
+    assert list(parsed) == ["2026-12-30"]
+
+
+@pytest.fixture
+def cached_days(monkeypatch, tmp_path):
+    def write(days):
+        cache = tmp_path / "market_calendar.json"
+        cache.write_text(json.dumps({"days": days}))
+        monkeypatch.setattr(market_calendar, "_IBKR_CACHE_PATH", cache)
+        monkeypatch.setattr(market_calendar, "_ibkr_cache", {})
+        monkeypatch.setattr(market_calendar, "_ibkr_loaded_at", 0.0)
+
+    return write
+
+
+def test_cached_impossible_hours_fall_back_to_the_weekday_session(cached_days):
+    # 2026-12-31: this cached row read a full session as closed all day.
+    cached_days({"2026-12-31": {"status": "early_close", "open_et": "21:00", "close_et": "00:00"}})
+    assert market_state(_utc(2026, 12, 31, 17)) == {
+        "state": "open", "is_open": True, "reason": "weekday_hours",
+    }
+    assert is_market_open_et(_utc(2026, 12, 31, 21, 30)) is False
+
+
+def test_cached_impossible_hours_still_respect_the_static_holiday(cached_days):
+    cached_days({"2027-01-01": {"status": "early_close", "open_et": "21:00", "close_et": "20:00"}})
+    assert market_state(_utc(2027, 1, 1, 17))["reason"] == "static:holiday"
+
+
+def test_cached_malformed_row_does_not_break_other_dates(cached_days):
+    cached_days({"2026-12-30": None, "2026-12-31": {"status": "closed"}})
+    assert market_state(_utc(2026, 12, 30, 17))["reason"] == "weekday_hours"
+    assert market_state(_utc(2026, 12, 31, 17))["reason"] == "ibkr:closed"
+
+
+def test_cached_valid_rows_stay_authoritative(cached_days):
+    cached_days({
+        "2026-12-30": {"status": "early_close", "open_et": "09:30", "close_et": "13:00"},
+        "2026-12-31": {"status": "closed", "open_et": None, "close_et": None},
+    })
+    assert is_market_open_et(_utc(2026, 12, 30, 19)) is False
+    assert market_state(_utc(2026, 12, 31, 17))["reason"] == "ibkr:closed"
 
 
 # ── _resolve_market_state (pure) + IBKR-cache authority ──────────────────
