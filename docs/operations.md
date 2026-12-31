@@ -1462,7 +1462,7 @@ A dry run (no B2 calls, no deletes) needs the private bind, so run it inside the
 
 ### Spool evaluation
 
-`radon-spool-eval.timer` is not installed until Joe McCann approves it. The committed schedule is daily at 06:20 UTC. Install, resource limits, and disable steps are in `docs/spool-eval.md`. The drift allowlist records `not-installed:radon-spool-eval.service` and `not-installed:radon-spool-eval.timer`.
+`radon-spool-eval.timer` is installed and enabled. The schedule is daily at 06:20 UTC. `radon-nextjs` bind-mounts `/var/lib/radon/spool-eval` read-only. The container runs as the radon uid, so a `radon:radon` directory at `0700` or `0750` is readable. Install, resource limits, and disable steps are in `docs/spool-eval.md`.
 
 ### Research asset archive
 

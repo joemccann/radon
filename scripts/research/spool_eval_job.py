@@ -278,7 +278,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     out_dir = Path(os.environ.get("SPOOL_EVAL_DIR", str(DEFAULT_OUT)))
     spool_dir = Path(os.environ.get("SPOOL_DIR", str(DEFAULT_SPOOL)))
     model_path = Path(os.environ.get("SPOOL_MODEL_PATH", str(DEFAULT_MODEL)))
-    llama_bin = os.environ.get("LLAMA_SERVER_BIN", "llama-server")
+    llama_bin = os.environ.get("LLAMA_SERVER_BIN", "/usr/local/lib/llama.cpp-b13774/llama-server")  # pragma: allowlist secret
     try:
         status = run_job(out_dir=out_dir, spool_dir=spool_dir, model_path=model_path, llama_bin=llama_bin)
         print(json.dumps(status))

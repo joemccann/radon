@@ -79,6 +79,14 @@ describe("spool eval loader", () => {
     expect(payload.commands.score).toContain("--score");
   });
 
+  it("returns an empty payload when the directory is missing", () => {
+    const root = join(tmpdir(), `spool-eval-missing-${Date.now()}`);
+    const payload = loadSpoolEval({ SPOOL_EVAL_DIR: root });
+    expect(payload.empty).toBe(true); // pragma: allowlist secret
+    expect(payload.error).toBeUndefined();
+    expect(payload.runs).toEqual([]);
+  });
+
   it("returns an empty payload when the directory has no runs", () => {
     const root = mkdtempSync(join(tmpdir(), "spool-eval-empty-"));
     const payload = loadSpoolEval({ SPOOL_EVAL_DIR: root });

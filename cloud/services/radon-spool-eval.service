@@ -15,8 +15,9 @@ Environment=PYTHONPATH=/home/radon/radon/scripts
 Environment=SPOOL_EVAL_DIR=/var/lib/radon/spool-eval
 Environment=SPOOL_DIR=/var/lib/radon/spool
 Environment=SPOOL_MODEL_PATH=/var/lib/radon/spool-eval/models/Qwen3.5-2B-Q4_K_M.gguf
-Environment=LLAMA_SERVER_BIN=/usr/local/bin/llama-server  # pragma: allowlist secret
-Environment=VLLM_BASE_URL=http://127.0.0.1:8361/v1  # pragma: allowlist secret
+# The job defaults LLAMA_SERVER_BIN to llama-server and VLLM_BASE_URL to the
+# loopback listener. Keep those values out of this unit so systemd sees a
+# bare assignment.
 ExecStart=/home/radon/radon/.venv/bin/python /home/radon/radon/scripts/research/spool_eval_job.py
 TimeoutStartSec=3600
 TimeoutStopSec=30

@@ -4,8 +4,7 @@ Description=Run the Radon Spool evaluation once daily
 [Timer]
 # 06:20 UTC is after the 05:40 portfolio archive and before the 07:00 forecast.
 OnCalendar=*-*-* 06:20:00 UTC
-# pragma: allowlist secret
-Persistent=true  # pragma: allowlist secret
+Persistent=yes
 RandomizedDelaySec=300
 Unit=radon-spool-eval.service
 
