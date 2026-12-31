@@ -39,6 +39,7 @@ const full: SpoolEvalPayload = {
   runs: [
     {
       id: "run-a",
+      mode: "infer",
       markets: [
         {
           id: "m1",
@@ -70,6 +71,7 @@ const partial: SpoolEvalPayload = {
   runs: [
     {
       id: "capture-only",
+      mode: "dry-run",
       markets: [
         {
           id: "m2",
@@ -100,6 +102,7 @@ describe("SpoolEvalPanel", () => {
     render(<SpoolEvalPanel payload={full} />);
     expect(screen.getByText("Will the fixture contract resolve Yes?")).toBeTruthy();
     expect(screen.getByText("scored")).toBeTruthy();
+    expect(screen.getByText("infer")).toBeTruthy();
     expect(screen.getByTestId("spool-eval-histogram")).toBeTruthy();
     expect(screen.getByTestId("spool-eval-brier")).toBeTruthy();
     expect(screen.getByTestId("spool-eval-leader").textContent).toMatch(/Swarm is winning/);
@@ -137,6 +140,7 @@ describe("SpoolEvalPanel", () => {
     render(<SpoolEvalPanel payload={partial} />);
     expect(screen.getByText("Will the partial fixture stay open?")).toBeTruthy();
     expect(screen.getByText("captured")).toBeTruthy();
+    expect(screen.getByText("dry-run")).toBeTruthy();
     expect(screen.queryByText("scored")).toBeNull();
   });
 });

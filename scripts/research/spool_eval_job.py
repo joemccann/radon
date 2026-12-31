@@ -151,7 +151,12 @@ def run_market(
         return "skipped"
     dest.mkdir(parents=True, exist_ok=True)  # pragma: allowlist secret
     if not (dest / "capture.json").is_file():
-        se.write_capture(dest, [market])
+        se.write_capture(
+            dest,
+            [market],
+            mode="infer" if infer else "dry-run",
+            inference=infer,  # pragma: allowlist secret
+        )
     if infer and not (dest / "spool-run" / "agents.jsonl").is_file():
         question = se.validate_question(str(market.get("question") or ""))
         se.run_spool(
@@ -166,6 +171,12 @@ def run_market(
             timeout_s=se.DEFAULT_TIMEOUT_S,
             backend="llama",
         )
+        capture_path = dest / "capture.json"
+        if capture_path.is_file():
+            capture = json.loads(capture_path.read_text(encoding="utf-8"))
+            capture["mode"] = "infer"
+            capture["inference"] = True  # pragma: allowlist secret
+            capture_path.write_text(json.dumps(capture, indent=2) + "\n", encoding="utf-8")
     if infer and (dest / "spool-run" / "metadata.json").is_file() and not (dest / "baseline.json").is_file():
         meta = json.loads((dest / "spool-run" / "metadata.json").read_text(encoding="utf-8"))
         baseline = se.run_matched_compute(
@@ -213,7 +224,7 @@ def start_llama(model_path: Path, llama_bin: str) -> subprocess.Popen:
             "--port",
             str(LLAMA_PORT),
             "-c",
-            "2048",
+            "8192",
             "-t",
             "1",
         ],
@@ -259,11 +270,35 @@ def run_job(
             wait_for_llama(f"http://{LLAMA_HOST}:{LLAMA_PORT}/health")
         markets = se.discover_markets(client, limit=8)
         results = []
+        succeeded = 0
         for market in markets:
-            results.append({"id": market.get("id"), "state": run_market(root=out_dir, market=market, client=client, spool_dir=spool_dir, infer=True)})  # pragma: allowlist secret
+            try:
+                state = run_market(
+                    root=out_dir,
+                    market=market,
+                    client=client,
+                    spool_dir=spool_dir,
+                    infer=True,  # pragma: allowlist secret
+                )
+            except Exception as exc:
+                results.append({"id": market.get("id"), "state": "error", "error": str(exc)})
+                continue
+            results.append({"id": market.get("id"), "state": state})
+            if state in {"inferred", "scored", "skipped", "captured"}:
+                succeeded += 1
+        if not markets or succeeded == 0:
+            message = "no market succeeded"
+            status = write_status(out_dir, state="error", error=message, detail={"markets": results})
+            record_health("error", error={"message": message})
+            raise se.EvalError(message)
         status = write_status(out_dir, state="ok", detail={"markets": results})
         record_health("ok")
         return status
+    except se.EvalError as exc:
+        if str(exc) != "no market succeeded":
+            write_status(out_dir, state="error", error=str(exc))
+            record_health("error", error={"message": str(exc)})
+        raise
     except Exception as exc:
         status = write_status(out_dir, state="error", error=str(exc))
         record_health("error", error={"message": str(exc)})

@@ -115,6 +115,28 @@ describe("spool eval loader", () => {
     expect(payload.summary.leader).toBe("swarm");
   });
 
+  it("keeps a leftover unsupported capture from breaking a later valid run", () => {
+    const root = mkdtempSync(join(tmpdir(), "spool-eval-leftover-"));
+    const leftover = join(root, "559651");
+    mkdirSync(join(leftover, "spool-run"), { recursive: true }); // pragma: allowlist secret
+    writeJson(join(leftover, "capture.json"), {
+      mode: "dry-run",
+      inference: false,
+      markets: [{ id: "559651", question: "Xi Jinping out before 2027?", midpoint: 0.0015 }],
+    });
+    fullRun(root, "7966875");
+    const payload = loadSpoolEval({ SPOOL_EVAL_DIR: root });
+    expect(payload.empty).toBe(false);
+    expect(payload.error).toBeUndefined();
+    expect(payload.runs.map((run) => run.id).sort()).toEqual(["559651", "7966875"]);
+    const leftoverRun = payload.runs.find((run) => run.id === "559651");
+    expect(leftoverRun?.markets[0].status).toBe("captured");
+    expect(leftoverRun?.mode).toBe("dry-run");
+    const valid = payload.runs.find((run) => run.id === "7966875");
+    expect(valid?.mode).toBe("infer");
+    expect(valid?.markets[0].status).toBe("scored");
+  });
+
   it("tolerates a partial capture with no inference files", () => {
     const root = mkdtempSync(join(tmpdir(), "spool-eval-partial-"));
     const dir = join(root, "capture-only");
