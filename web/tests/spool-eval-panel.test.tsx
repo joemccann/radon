@@ -121,6 +121,18 @@ describe("SpoolEvalPanel", () => {
     expect(screen.getByTestId("spool-eval-sample").className).toMatch(/warn/);
   });
 
+  it("keeps the page root visible when the results request fails", async () => {
+    const original = globalThis.fetch;
+    globalThis.fetch = (async () => new Response("no", { status: 503 })) as typeof fetch;
+    try {
+      render(<SpoolEvalPanel />);
+      expect(await screen.findByTestId("spool-eval")).toBeTruthy();
+      expect(screen.getByText(/could not be read/i)).toBeTruthy();
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
   it("renders a captured market without inventing inference results", () => {
     render(<SpoolEvalPanel payload={partial} />);
     expect(screen.getByText("Will the partial fixture stay open?")).toBeTruthy();

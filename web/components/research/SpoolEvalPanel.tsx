@@ -85,8 +85,20 @@ export default function SpoolEvalPanel({ payload: initial }: { payload?: SpoolEv
   });
   const sorted = sort.sorted;
 
-  if (error) return <p className={styles.note}>{error}</p>;
-  if (!payload) return <p className={styles.note}>Reading saved Spool runs.</p>;
+  if (error) {
+    return (
+      <div className={styles.page} data-testid="spool-eval">
+        <p className={styles.note}>{error}</p>
+      </div>
+    );
+  }
+  if (!payload) {
+    return (
+      <div className={styles.page} data-testid="spool-eval">
+        <p className={styles.note}>Reading saved Spool runs.</p>
+      </div>
+    );
+  }
 
   const brier = payload.summary.brier;
   const maxBrier = Math.max(0.01, ...[brier.swarm, brier.solo, brier.matched_compute, brier.polymarket].filter((v): v is number => v !== null));
