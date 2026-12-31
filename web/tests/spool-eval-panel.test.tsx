@@ -104,9 +104,21 @@ describe("SpoolEvalPanel", () => {
     expect(screen.getByTestId("spool-eval-brier")).toBeTruthy();
     expect(screen.getByTestId("spool-eval-leader").textContent).toMatch(/Swarm is winning/);
     expect(screen.getByText(/too small/i)).toBeTruthy();
-    expect(screen.getByText(/2026-12-31/)).toBeTruthy();
-    expect(screen.getByText(/2027-01-01/)).toBeTruthy();
+    expect(screen.getByTestId("spool-eval-health").textContent).toContain("Dec 30, 10:20 PM PT");
+    expect(screen.getByTestId("spool-eval-health").textContent).toContain("Dec 31, 10:20 PM PT");
+    expect(screen.getByTestId("spool-eval-health").textContent).not.toContain("2026-12-31T06:20:00Z");
     expect(screen.getAllByLabelText("More information").length).toBeGreaterThan(5);
+    const fills = screen.getByTestId("spool-eval-brier").querySelectorAll("[data-series]");
+    const colors = Object.fromEntries(
+      [...fills].map((node) => [node.getAttribute("data-series"), (node as HTMLElement).style.background]),
+    );
+    expect(colors.swarm).toBe("rgb(5, 173, 152)");
+    expect(colors.solo.replace(/\s/g, "")).toBe("rgba(148,163,184,0.72)");
+    expect(colors.matched_compute).not.toBe(colors.solo);
+    expect(colors.polymarket).not.toBe(colors.solo);
+    expect(colors.polymarket).not.toBe(colors.matched_compute);
+    expect(Object.values(colors).join(" ")).not.toMatch(/#F5A623|warning/i);
+    expect(screen.getByTestId("spool-eval-sample").className).toMatch(/warn/);
   });
 
   it("renders a captured market without inventing inference results", () => {

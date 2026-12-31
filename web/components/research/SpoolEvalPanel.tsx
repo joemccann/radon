@@ -4,7 +4,9 @@ import { useEffect, useMemo, useState } from "react";
 import ChartPanel from "@/components/charts/ChartPanel";
 import InfoTooltip from "@/components/InfoTooltip";
 import SortTh from "@/components/SortTh";
+import { chartSeriesFallback } from "@/lib/chartSystem";
 import type { SpoolEvalPayload, SpoolMarketRow } from "@/lib/spoolEval";
+import { formatSpoolPtTime } from "@/lib/spoolEvalFormat";
 import { useSort } from "@/lib/useSort";
 import styles from "./SpoolEvalPanel.module.css";
 
@@ -32,6 +34,14 @@ function num(value: number | null, digits = 3): string {
   if (value === null) return "---";
   return value.toFixed(digits);
 }
+
+const SLATE = chartSeriesFallback("comparison");
+const BRIER_SERIES = [
+  ["Swarm", "swarm", chartSeriesFallback("primary")], // pragma: allowlist secret
+  ["Solo review", "solo", SLATE],
+  ["Matched compute", "matched_compute", `color-mix(in srgb, ${SLATE} 78%, #e2e8f0)`],
+  ["Polymarket", "polymarket", `color-mix(in srgb, ${SLATE} 52%, #e2e8f0)`],
+] as const;
 
 function labelFor(leader: SpoolEvalPayload["summary"]["leader"]): string {
   if (leader === "swarm") return "Swarm";
@@ -106,7 +116,7 @@ export default function SpoolEvalPanel({ payload: initial }: { payload?: SpoolEv
       </section>
 
       <p className={styles.health} data-testid="spool-eval-health">
-        Last run {payload.job.lastRunAt ?? "none yet"}. Next run {payload.job.nextRunAt ?? "not scheduled on this host"}.
+        Last run {formatSpoolPtTime(payload.job.lastRunAt)}. Next run {formatSpoolPtTime(payload.job.nextRunAt, "not scheduled on this host")}.
         Job state {payload.job.state}
         {payload.job.error ? `. ${payload.job.error}` : "."}
         <InfoTooltip text="Last run, next scheduled run, and job health come from status.json written by the host job." />
@@ -130,16 +140,11 @@ export default function SpoolEvalPanel({ payload: initial }: { payload?: SpoolEv
             </p>
           ) : null}
 
-            <ChartPanel family="distribution-bar" title="Brier scores" dataTestId="spool-eval-brier">
+            <ChartPanel family="distribution-bar" title="Brier scores" dataTestId="spool-eval-brier" className={styles.chartScope}>
             <div className={styles.bars}>
-              {(
-                [
-                  ["Swarm", brier.swarm, "signal"],
-                  ["Solo review", brier.solo, "comparison"],
-                  ["Matched compute", brier.matched_compute, "caution"],
-                  ["Polymarket", brier.polymarket, "comparison"],
-                ] as const
-              ).map(([label, value, role]) => (
+              {BRIER_SERIES.map(([label, key, color]) => {
+                const value = brier[key];
+                return (
                 <div key={label} className={styles.barRow}>
                   <span>
                     {label}
@@ -148,20 +153,17 @@ export default function SpoolEvalPanel({ payload: initial }: { payload?: SpoolEv
                   <span className={styles.track}>
                     <span
                       className={styles.fill}
+                      data-series={key}
                       style={{
                         width: `${value === null ? 0 : (value / maxBrier) * 100}%`,
-                        background:
-                          role === "caution"
-                            ? "var(--warning)"
-                            : role === "comparison"
-                              ? "var(--chart-series-comparison)"
-                              : "var(--signal-core)",
+                        background: color,
                       }}
                     />
                   </span>
                   <span className={styles.mono}>{num(value)}</span>
                 </div>
-              ))}
+                );
+              })}
             </div>
             <p className={styles.note}>
               Runtime seconds: swarm {num(payload.summary.runtime_s.swarm, 1)}, baseline{" "}
@@ -202,7 +204,7 @@ export default function SpoolEvalPanel({ payload: initial }: { payload?: SpoolEv
           </div>
 
           {rows[0] ? (
-            <ChartPanel family="distribution-bar" title="Vote spread" dataTestId="spool-eval-histogram">
+            <ChartPanel family="distribution-bar" title="Vote spread" dataTestId="spool-eval-histogram" className={styles.chartScope}>
               <div className={styles.hist}>
                 {rows[0].histogram.map((count, index) => (
                   <div key={index} className={styles.histCol}>
@@ -210,10 +212,10 @@ export default function SpoolEvalPanel({ payload: initial }: { payload?: SpoolEv
                       className={styles.histBar}
                       style={{
                         height: `${Math.max(4, count * 18)}px`,
-                        background: "var(--signal-core)",
+                        background: chartSeriesFallback("primary"), // pragma: allowlist secret
                       }}
                     />
-                    <span className={styles.mono}>{index * 10}</span>
+                    <span className={styles.tick}>{index * 10}</span>
                   </div>
                 ))}
               </div>

@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { loadSpoolEval, resolveSpoolEvalDir } from "@/lib/spoolEval";
+import { formatSpoolPtTime } from "@/lib/spoolEvalFormat";
 
 function writeJson(path: string, value: unknown) {
   writeFileSync(path, JSON.stringify(value, null, 2));
@@ -53,6 +54,20 @@ function fullRun(root: string, name = "run-a") {
   });
   return dir;
 }
+
+describe("formatSpoolPtTime", () => {
+  it("formats a winter instant in Pacific Standard Time", () => {
+    expect(formatSpoolPtTime("2026-12-31T06:20:00Z")).toBe("Dec 30, 10:20 PM PT");
+  });
+
+  it("formats a summer instant in Pacific Daylight Time", () => {
+    expect(formatSpoolPtTime("2026-07-15T05:20:00Z")).toBe("Jul 14, 10:20 PM PT");
+  });
+
+  it("returns a fallback when the timestamp is missing", () => {
+    expect(formatSpoolPtTime(null)).toBe("none yet");
+  });
+});
 
 describe("spool eval loader", () => {
   it("returns an empty payload when the env var is unset", () => {

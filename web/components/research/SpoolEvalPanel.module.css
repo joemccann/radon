@@ -38,9 +38,35 @@
   color: var(--warning);
 }
 
-.mono {
+.mono,
+.tick {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
+}
+
+.chartScope {
+  background: #0a0f14;
+  border: 1px solid #1e293b;
+  border-radius: 4px;
+  color: #e2e8f0;
+}
+
+.chartScope :global(.chart-panel),
+.chartScope :global(.section) {
+  background: #0f1519;
+  color: #e2e8f0;
+}
+
+.chartScope :global(.chart-panel-title),
+.chartScope :global(.section-title) {
+  color: #e2e8f0;
+  font-family: var(--font-sans);
+}
+
+.chartScope :global(.chart-panel-kicker),
+.tick {
+  color: #94a3b8;
+  font-family: var(--font-mono);
 }
 
 .bars {
@@ -60,7 +86,7 @@
 .track {
   display: block;
   height: 8px;
-  background: var(--chart-grid);
+  background: #1e293b;
   border-radius: 4px;
   overflow: hidden;
 }
