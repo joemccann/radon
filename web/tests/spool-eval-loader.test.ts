@@ -123,7 +123,7 @@ describe("spool eval loader", () => {
   });
 
   it("refuses a directory inside the repo and path traversal", () => {
-    expect(() => resolveSpoolEvalDir("/workspace/data/spool_eval")).toThrow(/outside/i);
+    expect(() => resolveSpoolEvalDir(join(process.cwd(), "data", "spool_eval"))).toThrow(/outside/i);
     const root = mkdtempSync(join(tmpdir(), "spool-eval-safe-"));
     expect(() => resolveSpoolEvalDir(join(root, "..", "etc"))).not.toThrow();
     const escaped = loadSpoolEval({ SPOOL_EVAL_DIR: root }, "../etc/passwd");
