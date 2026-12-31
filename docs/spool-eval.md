@@ -60,8 +60,17 @@ user can read.
 ## Schedule
 
 `radon-spool-eval.timer` fires daily at 06:20 UTC, after the 05:40 portfolio
-archive and before the 07:00 forecast. Each market directory is idempotent:
-a scored market is skipped, and a partial capture resumes at the missing step.
+archive and before the 07:00 forecast. Discovery reads Polymarket events tagged
+`stocks` and keeps only contracts pinned Spool accepts: an active binary
+Yes/No stock question, a two-sided quote, midpoint between 0.04 and 0.96, and
+spread at most 0.20. The limit applies after that filter. Each market directory
+is idempotent: a scored market is skipped, a partial capture resumes at the
+missing step, and an incomplete `spool-run` directory is cleared so a failed
+market can retry. A valid `agents.jsonl` is kept. One unavailable market is
+recorded and the rest continue. If no market succeeds, the job writes
+`status.json` with `state` `error`. Scheduled inference writes `capture.json`
+with `mode` `infer`. llama.cpp uses context size 8192 so Spool's rules text
+fits.
 
 ## Deploy
 

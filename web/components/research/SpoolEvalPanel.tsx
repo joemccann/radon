@@ -18,6 +18,7 @@ const HELP = {
   baseline: "Matched-compute baseline: one model sampled until it spends the swarm token budget.",
   outcome: "Resolved result. 1 means Yes, 0 means No. Blank until the host job scores the market.",
   status: "captured means odds only. inferred means Spool votes exist. scored means a resolved outcome and Brier scores exist.",
+  mode: "dry-run means capture only. infer means the scheduled or manual job ran Spool inference.",
   brier: "Brier score is the squared gap between a probability and the outcome. Lower is better. A perfect call scores 0.",
   runtime: "Wall-clock seconds for that method on the scored runs.",
   tokens: "Prompt plus completion tokens used by that method.",
@@ -75,12 +76,13 @@ export default function SpoolEvalPanel({ payload: initial }: { payload?: SpoolEv
   }, [initial]);
 
   const rows = useMemo(
-    () => (payload?.runs ?? []).flatMap((run) => run.markets.map((market) => ({ ...market, runId: run.id }))),
+    () => (payload?.runs ?? []).flatMap((run) => run.markets.map((market) => ({ ...market, runId: run.id, mode: run.mode }))),
     [payload],
   );
   const sort = useSort(rows, (row, key) => {
     if (key === "question") return row.question;
     if (key === "status") return row.status;
+    if (key === "mode") return row.mode;
     return row[key as keyof SpoolMarketRow] as number | null;
   });
   const sorted = sort.sorted;
@@ -197,6 +199,7 @@ export default function SpoolEvalPanel({ payload: initial }: { payload?: SpoolEv
                   <SortTh label="Baseline" sortKey="baseline" activeKey={sort.sort.key} direction={sort.sort.direction} onToggle={sort.toggle} helpText={HELP.baseline} />
                   <SortTh label="Outcome" sortKey="outcome" activeKey={sort.sort.key} direction={sort.sort.direction} onToggle={sort.toggle} helpText={HELP.outcome} />
                   <SortTh label="Status" sortKey="status" activeKey={sort.sort.key} direction={sort.sort.direction} onToggle={sort.toggle} helpText={HELP.status} />
+                  <SortTh label="Mode" sortKey="mode" activeKey={sort.sort.key} direction={sort.sort.direction} onToggle={sort.toggle} helpText={HELP.mode} />
                 </tr>
               </thead>
               <tbody>
@@ -209,6 +212,7 @@ export default function SpoolEvalPanel({ payload: initial }: { payload?: SpoolEv
                     <td className={styles.mono}>{pct(row.baseline)}</td>
                     <td className={styles.mono}>{row.outcome === null ? "---" : row.outcome === 1 ? "Yes" : "No"}</td>
                     <td>{row.status}</td>
+                    <td>{row.mode ?? "---"}</td>
                   </tr>
                 ))}
               </tbody>

@@ -17,6 +17,7 @@ export type SpoolMarketRow = {
 
 export type SpoolRun = {
   id: string;
+  mode: string | null;
   markets: SpoolMarketRow[];
 };
 
@@ -198,7 +199,8 @@ function readRun(dir: string, id: string): SpoolRun | null {
     ];
   });
   void metadata;
-  return { id, markets };
+  const mode = typeof capture.mode === "string" ? capture.mode : null;
+  return { id, mode, markets };
 }
 
 function mean(values: Array<number | null>): number | null {
