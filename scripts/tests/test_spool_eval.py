@@ -24,10 +24,15 @@ def _market(**overrides):
         "question": "Will NVIDIA (NVDA) Q4 Data Center revenue be above $125B?",
         "active": True,  # pragma: allowlist secret
         "closed": False,
+        "archived": False,
+        "acceptingOrders": True,  # pragma: allowlist secret
+        "endDate": "2027-12-31T00:00:00Z",
         "outcomes": '["Yes", "No"]',
         "clobTokenIds": '["yes-token", "no-token"]',
         "bestBid": 0.49,
         "bestAsk": 0.53,
+        "description": "Fixture NVIDIA contract rules.",
+        "volume24hr": 100,
     }
     row.update(overrides)
     return row
@@ -35,7 +40,9 @@ def _market(**overrides):
 
 def _client(markets=None, midpoint=0.51):
     client = MagicMock()
-    client.get_markets.return_value = markets if markets is not None else [_market()]
+    rows = markets if markets is not None else [_market()]
+    client.get_markets.return_value = rows
+    client.get_events.return_value = [{"slug": "nvda-event", "markets": rows}]
     client.get_midpoint.return_value = midpoint
     client.__enter__.return_value = client
     client.__exit__.return_value = None
@@ -463,19 +470,77 @@ def test_yes_token_falls_back_to_token_field():
     assert se.market_url({"slug": "m", "eventSlug": "e"}).endswith("/e/m")
 
 
+def _stock_market(**overrides):
+    row = _market(
+        acceptingOrders=True,  # pragma: allowlist secret
+        archived=False,
+        endDate="2027-12-31T00:00:00Z",
+        description="Fixture NVIDIA contract rules.",
+        volume24hr=100,
+    )
+    row.update(overrides)
+    return row
+
+
+def _event(markets, slug="nvda-event"):
+    return {"slug": slug, "markets": markets}
+
+
 def test_discover_skips_long_questions_and_uses_bid_ask(tmp_path):
     long_q = "Q" * 301
     client = _client(
         markets=[
-            _market(question=long_q),
-            _market(id="2", question="Will NVIDIA beat?", clobTokenIds="not-json"),
+            _stock_market(question=long_q),
+            _stock_market(id="2", question="Will NVIDIA (NVDA) beat?", clobTokenIds="not-json"),
         ],
         midpoint=None,
     )
     client.get_midpoint.side_effect = RuntimeError("no book")
     found = se.discover_markets(client)
-    assert len(found) == 1
-    assert found[0]["midpoint"] == pytest.approx(0.51)
+    assert found == []
+
+
+def test_discover_rejects_non_stock_and_out_of_band_quotes():
+    political = _stock_market(
+        id="559651",
+        slug="xi-jinping-out-before-2027",
+        question="Xi Jinping out before 2027?",
+        bestBid=0.001,
+        bestAsk=0.002,
+    )
+    extreme = _stock_market(
+        id="low",
+        question="Will NVIDIA (NVDA) close above $1?",
+        bestBid=0.001,
+        bestAsk=0.002,
+    )
+    wide = _stock_market(
+        id="wide",
+        question="Will NVIDIA (NVDA) close above $200?",
+        bestBid=0.20,
+        bestAsk=0.50,
+    )
+    good = _stock_market(id="ok")
+    client = _client()
+    client.get_events.return_value = [_event([political, extreme, wide, good])]
+    found = se.discover_markets(client, limit=8)
+    assert [row["id"] for row in found] == ["ok"]
+    assert found[0]["url"].endswith("/nvda-event/will-nvidia-nvda-q4-data-center-revenue-be-above-125b")
+
+
+def test_discover_limit_applies_after_stock_filter():
+    political = [
+        _stock_market(id=f"p{i}", question=f"Will candidate {i} win?", bestBid=0.4, bestAsk=0.5)
+        for i in range(8)
+    ]
+    stocks = [
+        _stock_market(id="s1", question="Will NVIDIA (NVDA) close above $140?", volume24hr=10),
+        _stock_market(id="s2", question="Will Tesla (TSLA) close above $380?", volume24hr=20),
+    ]
+    client = _client()
+    client.get_events.return_value = [_event(political + stocks)]
+    found = se.discover_markets(client, limit=2)
+    assert [row["id"] for row in found] == ["s2", "s1"]
 
 
 def test_resolve_link_miss_and_long_question():
@@ -483,7 +548,7 @@ def test_resolve_link_miss_and_long_question():
     with pytest.raises(se.EvalError, match="No active"):
         se.resolve_link(client, "https://polymarket.com/event/nvda/missing-slug")
     client = _client(markets=[_market(question="Q" * 301)])
-    with pytest.raises(se.EvalError, match="300"):
+    with pytest.raises(se.EvalError, match="stock contract"):
         se.resolve_link(
             client,
             "https://polymarket.com/event/nvda/will-nvidia-nvda-q4-data-center-revenue-be-above-125b",
@@ -782,7 +847,9 @@ def test_run_spool_refuses_existing_output(tmp_path, monkeypatch):
     monkeypatch.setattr(se, "verify_spool_checkout", lambda path: PIN)
     monkeypatch.setenv("VLLM_BASE_URL", "http://[::1]:8000/v1")
     out = tmp_path / "private"
-    (out / "spool-run").mkdir(parents=True)  # pragma: allowlist secret
+    run = out / "spool-run"
+    run.mkdir(parents=True)  # pragma: allowlist secret
+    (run / "agents.jsonl").write_text("{}\n", encoding="utf-8")
     with pytest.raises(se.EvalError, match="already exists"):
         se.run_spool(
             spool_dir=checkout,
@@ -796,6 +863,39 @@ def test_run_spool_refuses_existing_output(tmp_path, monkeypatch):
             timeout_s=1,
             backend="llama",
         )
+    assert (run / "agents.jsonl").is_file()
+
+
+def test_run_spool_retries_an_incomplete_output_directory(tmp_path, monkeypatch):
+    checkout = _spool_checkout(tmp_path)
+    monkeypatch.setattr(se, "verify_spool_checkout", lambda path: PIN)
+    monkeypatch.setenv("VLLM_BASE_URL", "http://[::1]:8000/v1")
+    out = tmp_path / "private"
+    leftover = out / "spool-run"
+    leftover.mkdir(parents=True)  # pragma: allowlist secret
+    seen = []
+
+    def ok_run(cmd, **kwargs):
+        seen.append(cmd)
+        return SimpleResult(0, "done", "")
+
+    monkeypatch.setattr(se.subprocess, "run", ok_run)
+    result = se.run_spool(
+        spool_dir=checkout,
+        out_dir=out,
+        snapshot=None,
+        link="https://polymarket.com/event/nvda/nvda",
+        agents=16,
+        slots=2,
+        question="Will NVIDIA (NVDA) beat?",
+        notes="",
+        timeout_s=5,
+        backend="llama",
+        python="python",
+    )
+    assert result["run_dir"].endswith("spool-run")
+    assert seen
+    assert not leftover.exists() or leftover.is_dir()
 
 
 def test_score_reads_nested_spool_run(tmp_path):
@@ -849,8 +949,6 @@ def test_sample_loopback_model_network_error(monkeypatch):
 
 
 def test_candidate_bid_ask_type_error():
-    row = se._candidate_from_gamma(_market(bestBid="x", bestAsk="y"), None)
-    assert row is not None
-    assert row["midpoint"] is None
+    assert se.spool_contract(_market(bestBid="x", bestAsk="y")) is None
     assert se.market_url({"url": "https://polymarket.com/event/a/b"}).endswith("/a/b")
     assert se.yes_token_id({"outcomes": ["Yes"], "clobTokenIds": []}) is None

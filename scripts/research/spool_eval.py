@@ -19,11 +19,13 @@ import argparse
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
 import urllib.error
 import urllib.request
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Optional
 from urllib.parse import urlsplit
@@ -48,6 +50,34 @@ DEFAULT_TIMEOUT_S = 600
 QUESTION_LIMIT = 300
 NOTE_LIMIT = 550
 DISCOVER_LIMIT = 50
+DISCOVER_EVENT_LIMIT = 100
+# Pinned Spool spool/data.py COMPANIES and quote band. Do not vendor Spool.
+SPOOL_COMPANIES = {
+    "NVDA": "NVIDIA",
+    "AAPL": "Apple",
+    "TSLA": "Tesla",
+    "MSFT": "Microsoft",
+    "AMZN": "Amazon",
+    "GOOGL": "Alphabet",
+    "META": "Meta",
+    "AMD": "AMD",
+    "MU": "Micron",
+    "PLTR": "Palantir",
+    "INTC": "Intel",
+    "NFLX": "Netflix",
+    "COIN": "Coinbase",
+    "SPCX": "SpaceX",
+    "RKLB": "Rocket Lab",
+    "ORCL": "Oracle",
+    "AVGO": "Broadcom",
+    "MSTR": "Strategy",
+    "CRM": "Salesforce",
+    "HOOD": "Robinhood",
+    "ARM": "Arm Holdings",
+    "TSM": "TSMC",
+    "JPM": "JPMorgan",
+    "UBER": "Uber",
+}
 
 _SECRET_NOTE = re.compile(
     r"(api[_-]?key|secret|password|passwd|token\s*=|BEGIN [A-Z ]*PRIVATE KEY|sk-[A-Za-z0-9]{8,})",
@@ -278,62 +308,145 @@ def parse_polymarket_link(link: str) -> tuple[str, str]:
     return event_slug, market_slug
 
 
-def _candidate_from_gamma(market: dict, midpoint: Optional[float]) -> Optional[dict]:
+def _end_timestamp(value: Any) -> Optional[float]:
+    text = str(value or "").strip()
+    if not text:
+        return None
+    try:
+        return datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
+def spool_contract(market: dict, event: Optional[dict] = None) -> Optional[dict]:
+    """Return a candidate only when pinned Spool's contract() would accept it."""
+    if not (
+        market.get("active")
+        and market.get("acceptingOrders")
+        and not market.get("closed")
+        and not market.get("archived")
+    ):
+        return None
+    end_ts = _end_timestamp(market.get("endDate"))
+    if end_ts is None or end_ts <= time.time():
+        return None
     question = str(market.get("question") or "").strip()
     if not question or len(question) > QUESTION_LIMIT:
         return None
-    token = yes_token_id(market)
-    mid = midpoint_to_probability(midpoint)
-    if mid is None:
-        bid = market.get("bestBid")
-        ask = market.get("bestAsk")
-        try:
-            if bid is not None and ask is not None:
-                mid = midpoint_to_probability((float(bid) + float(ask)) / 2.0)
-        except (TypeError, ValueError):
-            mid = None
+    ticker = next(
+        (
+            symbol
+            for symbol, company in SPOOL_COMPANIES.items()
+            if f"({symbol})" in question
+            or re.search(r"\b" + re.escape(company) + r"\b", question, re.IGNORECASE)
+        ),
+        None,
+    )
+    if not ticker:
+        return None
+    outcomes = _parse_jsonish(market.get("outcomes"))
+    tokens = _parse_jsonish(market.get("clobTokenIds") or market.get("clob_token_ids"))
+    if not isinstance(outcomes, list) or not isinstance(tokens, list):
+        return None
+    if sorted(outcomes) != ["No", "Yes"] or len(tokens) != 2:
+        return None
+    try:
+        bid = float(market.get("bestBid") or 0)
+        ask = float(market.get("bestAsk") or 1)
+    except (TypeError, ValueError):
+        return None
+    if not 0 < bid <= ask < 1:
+        return None
+    approx = (bid + ask) / 2.0
+    spread = ask - bid
+    if not (0.04 < approx < 0.96 and spread <= 0.20):
+        return None
+    event_slug = ""
+    if event:
+        event_slug = str(event.get("slug") or "")
+    slug = str(market.get("slug") or "")
+    url = (
+        f"https://polymarket.com/event/{event_slug}/{slug}"
+        if event_slug and slug
+        else market_url(market)
+    )
+    try:
+        volume = float(market.get("volume24hr") or 0)
+    except (TypeError, ValueError):
+        volume = 0.0
     return {
         "id": str(market.get("id") or ""),
         "question": question,
-        "slug": market.get("slug") or "",
-        "url": market_url(market),
-        "token": token,
-        "midpoint": mid,
+        "slug": slug,
+        "url": url,
+        "token": str(tokens[outcomes.index("Yes")]),
+        "midpoint": midpoint_to_probability(approx),
+        "ticker": ticker,
+        "volume": volume,
+        "spread": spread,
+        "end": market.get("endDate"),
     }
 
 
+def _discover_sort_key(row: dict) -> tuple:
+    end_ts = _end_timestamp(row.get("end")) or 0.0
+    preferred = not (
+        row.get("ticker") == "NVDA"
+        and "(HIGH)" in str(row.get("question") or "")
+        and float(row.get("volume") or 0) > 50
+        and end_ts - time.time() < 7 * 86400
+    )
+    return (preferred, -float(row.get("volume") or 0), float(row.get("spread") or 0))
+
+
+def _iter_event_markets(client: PolymarketClient) -> list[tuple[dict, dict]]:
+    rows: list[tuple[dict, dict]] = []
+    if hasattr(client, "get_events"):
+        events = client.get_events(
+            tag_slug="stocks",
+            active=True,  # pragma: allowlist secret
+            closed=False,
+            limit=DISCOVER_EVENT_LIMIT,
+            order="volume24hr",
+            ascending=False,
+        )
+        for event in events or []:
+            if not isinstance(event, dict):
+                continue
+            for market in event.get("markets") or []:
+                if isinstance(market, dict):
+                    rows.append((market, event))
+        return rows
+    for market in client.get_markets(active=True, closed=False, limit=DISCOVER_EVENT_LIMIT):  # pragma: allowlist secret
+        if isinstance(market, dict):
+            rows.append((market, {}))
+    return rows
+
+
 def discover_markets(client: PolymarketClient, limit: int = DISCOVER_LIMIT) -> list[dict]:
-    rows = client.get_markets(active=True, closed=False, limit=limit)  # pragma: allowlist secret
     found = []
-    for market in rows:
-        token = yes_token_id(market)
-        midpoint = None
-        if token:
-            try:
-                midpoint = client.get_midpoint(token)
-            except Exception:
-                midpoint = None
-        candidate = _candidate_from_gamma(market, midpoint)
+    for market, event in _iter_event_markets(client):
+        candidate = spool_contract(market, event)
         if candidate:
             found.append(candidate)
-    return found
+    found.sort(key=_discover_sort_key)
+    return found[: max(0, int(limit))]
 
 
 def resolve_link(client: PolymarketClient, link: str) -> dict:
-    _event, slug = parse_polymarket_link(link)
-    rows = client.get_markets(active=True, closed=False, limit=200)  # pragma: allowlist secret
+    _event_slug, slug = parse_polymarket_link(link)
     match = None
-    for market in rows:
+    event_match: dict = {}
+    for market, event in _iter_event_markets(client):
         if market.get("slug") == slug or market_url(market).rstrip("/").endswith("/" + slug):
             match = market
+            event_match = event
             break
     if match is None:
         raise EvalError(f"No active Polymarket market matched {link}")
-    token = yes_token_id(match)
-    midpoint = client.get_midpoint(token) if token else None
-    candidate = _candidate_from_gamma(match, midpoint)
+    candidate = spool_contract(match, event_match)
     if not candidate:
-        raise EvalError("Matched market question exceeds Spool's 300-character limit")
+        raise EvalError("Choose an active binary stock contract with a two-sided quote.")
     candidate["url"] = link
     return candidate
 
@@ -483,7 +596,9 @@ def run_spool(
     base_url = require_loopback_model_url(os.environ.get("VLLM_BASE_URL", ""))
     run_dir = out_dir / "spool-run"
     if run_dir.exists():
-        raise EvalError(f"Spool output already exists: {run_dir}")
+        if (run_dir / "agents.jsonl").is_file():
+            raise EvalError(f"Spool output already exists: {run_dir}")
+        shutil.rmtree(run_dir)
     cmd = spool_command(
         spool_dir=spool_dir,
         out_dir=run_dir,
@@ -580,11 +695,18 @@ def score_run(run_dir: Path, outcomes_path: Path) -> dict:
     return report
 
 
-def write_capture(out_dir: Path, markets: list[dict], snapshot_src: Optional[Path] = None) -> dict:
+def write_capture(
+    out_dir: Path,
+    markets: list[dict],
+    snapshot_src: Optional[Path] = None,
+    *,
+    mode: str = "dry-run",
+    inference: bool = False,  # pragma: allowlist secret
+) -> dict:
     out_dir.mkdir(parents=True, exist_ok=True)  # pragma: allowlist secret
     payload = {
-        "mode": "dry-run",
-        "inference": False,
+        "mode": mode,
+        "inference": inference,  # pragma: allowlist secret
         "pinned_commit": PINNED_COMMIT,
         "markets": markets,
     }

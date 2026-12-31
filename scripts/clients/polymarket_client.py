@@ -201,6 +201,37 @@ class PolymarketClient:
         payload = self._get(f"{self._gamma_url}/markets", params=params)
         return self._as_list(payload)
 
+    def get_events(
+        self,
+        *,
+        tag_slug: Optional[str] = None,
+        active: Optional[bool] = None,
+        closed: Optional[bool] = None,
+        limit: Optional[int] = None,
+        offset: Optional[int] = None,
+        order: Optional[str] = None,
+        ascending: Optional[bool] = None,
+    ) -> list:
+        """GET {gamma}/events — event pages with nested markets.
+
+        Spool's pinned discovery reads the stocks tag from this route.
+        """
+        params = {
+            k: v
+            for k, v in {
+                "tag_slug": tag_slug,
+                "active": active,
+                "closed": closed,
+                "limit": limit,
+                "offset": offset,
+                "order": order,
+                "ascending": ascending,
+            }.items()
+            if v is not None
+        }
+        payload = self._get(f"{self._gamma_url}/events", params=params)
+        return self._as_list(payload)
+
     def get_market(self, market_id: str) -> dict:
         """GET {gamma}/markets/{id} — one market, including closed and outcome prices."""
         if not market_id:

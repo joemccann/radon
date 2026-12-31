@@ -103,6 +103,16 @@ def test_get_markets_unwraps_data_envelope():
     assert markets == [{"question": "X"}]
 
 
+def test_get_events_hits_gamma_stocks_tag():
+    payload = [{"slug": "nvda-event", "markets": [{"id": "1"}]}]
+    client, session = _client_with([_FakeResponse(200, payload)])
+    events = client.get_events(tag_slug="stocks", active=True, closed=False, limit=100)  # pragma: allowlist secret
+    assert events == payload
+    assert session.calls[0]["url"].endswith("/events")
+    assert session.calls[0]["params"]["tag_slug"] == "stocks"
+    assert session.calls[0]["params"]["limit"] == 100
+
+
 # ── midpoint ───────────────────────────────────────────────────────
 
 def test_get_midpoint_parses_mid_field_and_hits_clob():
