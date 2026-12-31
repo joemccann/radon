@@ -1,11 +1,11 @@
 {
-  "generated_at": "2026-12-30T10:00:07Z",
-  "node_count": 4522,
-  "edge_count": 9153,
+  "generated_at": "2026-12-31T10:00:08Z",
+  "node_count": 4533,
+  "edge_count": 9174,
   "areas": {
-    "web": 2467,
+    "web": 2474,
     "site": 134,
-    "scripts": 1692,
+    "scripts": 1696,
     "cloud": 186,
     "lib": 25,
     "tests": 15,
@@ -15,12 +15,12 @@
     {
       "id": "web/app",
       "area": "web",
-      "count": 245
+      "count": 247
     },
     {
       "id": "web/components",
       "area": "web",
-      "count": 282
+      "count": 283
     },
     {
       "id": "web/e2e",
@@ -40,7 +40,7 @@
     {
       "id": "web/lib",
       "area": "web",
-      "count": 465
+      "count": 467
     },
     {
       "id": "web/public",
@@ -60,7 +60,7 @@
     {
       "id": "web/tests",
       "area": "web",
-      "count": 1207
+      "count": 1209
     },
     {
       "id": "site/app",
@@ -220,7 +220,7 @@
     {
       "id": "scripts/research",
       "area": "scripts",
-      "count": 35
+      "count": 37
     },
     {
       "id": "scripts/runner",
@@ -240,7 +240,7 @@
     {
       "id": "scripts/tests",
       "area": "scripts",
-      "count": 930
+      "count": 932
     },
     {
       "id": "scripts/trade_blotter",
@@ -339,7 +339,7 @@
       "id": "web/components/WorkspaceSections.tsx",
       "area": "web",
       "in": 29,
-      "out": 88,
+      "out": 89,
       "test": false
     },
     {
@@ -359,21 +359,21 @@
     {
       "id": "web/components/WorkspaceShell.tsx",
       "area": "web",
-      "in": 68,
+      "in": 69,
       "out": 44,
       "test": false
     },
     {
       "id": "web/lib/routeAccess.ts",
       "area": "web",
-      "in": 105,
+      "in": 106,
       "out": 5,
       "test": false
     },
     {
       "id": "scripts/db/writer.py",
       "area": "scripts",
-      "in": 103,
+      "in": 104,
       "out": 5,
       "test": false
     },
@@ -394,7 +394,7 @@
     {
       "id": "web/lib/pageTitle.ts",
       "area": "web",
-      "in": 79,
+      "in": 80,
       "out": 2,
       "test": false
     },
@@ -471,7 +471,7 @@
     {
       "id": "web/components/InfoTooltip.tsx",
       "area": "web",
-      "in": 58,
+      "in": 59,
       "out": 0,
       "test": false
     },
@@ -546,16 +546,16 @@
       "test": false
     },
     {
-      "id": "scripts/utils/market_calendar.py",
-      "area": "scripts",
+      "id": "web/lib/chartSystem.ts",
+      "area": "web",
       "in": 45,
       "out": 0,
       "test": false
     },
     {
-      "id": "web/lib/chartSystem.ts",
-      "area": "web",
-      "in": 44,
+      "id": "scripts/utils/market_calendar.py",
+      "area": "scripts",
+      "in": 45,
       "out": 0,
       "test": false
     },
