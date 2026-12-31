@@ -650,6 +650,52 @@ def test_run_spool_success_timeout_and_failure(tmp_path, monkeypatch):
         )
 
 
+def test_run_spool_child_gets_only_allowlisted_environment(tmp_path, monkeypatch):
+    checkout = _spool_checkout(tmp_path)
+    monkeypatch.setattr(se, "verify_spool_checkout", lambda path: PIN)
+    for name in list(se.os.environ):
+        monkeypatch.delenv(name)
+    allowed = {"PATH": "/usr/bin", "HOME": "/home/eval", "SPOOL_MODEL": "local-model", "SPOOL_BIN": "/opt/spool/bin"}
+    withheld = (
+        "UW_TOKEN",
+        "OPENROUTER_API_KEY",
+        "VLLM_API_KEY",
+        "HF_TOKEN",
+        "SPOOL_JUDGE_URL",
+        "SOME_FUTURE_CREDENTIAL",
+    )
+    for name, value in allowed.items():
+        monkeypatch.setenv(name, value)
+    for name in withheld:
+        monkeypatch.setenv(name, "withheld")
+    monkeypatch.setenv("VLLM_BASE_URL", "http://[::1]:8000/v1/")
+    monkeypatch.setenv("PYTHONPATH", "/opt/deps")
+    seen = {}
+
+    def capture_run(cmd, **kwargs):
+        seen.update(kwargs["env"])
+        return SimpleResult(0, "done", "")
+
+    monkeypatch.setattr(se.subprocess, "run", capture_run)
+    se.run_spool(
+        spool_dir=checkout,
+        out_dir=tmp_path / "private",
+        snapshot=None,
+        link="",
+        agents=16,
+        slots=2,
+        question="Will NVIDIA beat?",
+        notes="",
+        timeout_s=1,
+        backend="llama",
+    )
+    assert seen == {
+        **allowed,
+        "PYTHONPATH": f"{checkout}{se.os.pathsep}/opt/deps",
+        "VLLM_BASE_URL": "http://[::1]:8000/v1",
+    }
+
+
 class SimpleResult:
     def __init__(self, returncode, stdout, stderr):
         self.returncode = returncode

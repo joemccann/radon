@@ -63,6 +63,25 @@ _BLOCKED_HOST_PARTS = (
     "together.xyz",
     "groq.com",
 )
+# Spool and llama.cpp are third-party code: they get the toolchain, locale and
+# local options, never the operator's tokens or a SPOOL_<ROLE>_URL endpoint override.
+_THIRD_PARTY_ENV_ALLOWLIST = (
+    "PATH",
+    "HOME",
+    "USER",
+    "LOGNAME",
+    "LANG",
+    "LC_ALL",
+    "LC_CTYPE",
+    "TMPDIR",
+    "VIRTUAL_ENV",
+    "CARGO_HOME",
+    "RUSTUP_HOME",
+    "SPOOL_BACKEND",
+    "SPOOL_BIN",
+    "SPOOL_IN_FLIGHT",
+    "SPOOL_MODEL",
+)
 
 
 class EvalError(Exception):
@@ -435,6 +454,17 @@ def run_matched_compute(
     }
 
 
+def third_party_environment() -> dict[str, str]:
+    return {name: os.environ[name] for name in _THIRD_PARTY_ENV_ALLOWLIST if name in os.environ}
+
+
+def spool_environment(spool_dir: Path, base_url: str) -> dict[str, str]:
+    env = third_party_environment()
+    env["PYTHONPATH"] = str(spool_dir) + os.pathsep + os.environ.get("PYTHONPATH", "")
+    env["VLLM_BASE_URL"] = base_url
+    return env
+
+
 def run_spool(
     *,
     spool_dir: Path,
@@ -466,18 +496,12 @@ def run_spool(
         link=link,
         backend=backend,
     )
-    env = os.environ.copy()
-    env["PYTHONPATH"] = str(spool_dir) + os.pathsep + env.get("PYTHONPATH", "")
-    env["VLLM_BASE_URL"] = base_url
-    env.pop("OPENROUTER_API_KEY", None)
-    env.pop("HF_TOKEN", None)
-    env.pop("HUGGINGFACE_HUB_TOKEN", None)
     started = time.monotonic()
     try:
         completed = subprocess.run(
             cmd,
             cwd=str(spool_dir),
-            env=env,
+            env=spool_environment(spool_dir, base_url),
             timeout=timeout_s,
             check=False,
             capture_output=True,  # pragma: allowlist secret

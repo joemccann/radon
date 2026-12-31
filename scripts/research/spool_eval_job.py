@@ -217,6 +217,7 @@ def start_llama(model_path: Path, llama_bin: str) -> subprocess.Popen:
             "-t",
             "1",
         ],
+        env=se.third_party_environment(),
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )

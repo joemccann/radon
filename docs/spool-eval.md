@@ -36,6 +36,16 @@ file is missing.
 Spool checkout: `/var/lib/radon/spool` at
 `7ca885a56ba408444b84cdc7463a742425912a55`. Results: `SPOOL_EVAL_DIR=/var/lib/radon/spool-eval`.
 
+## Child environment
+
+The unit loads `/etc/radon/env`, which holds production credentials. Spool and
+llama.cpp are third-party code, so neither inherits it. Both get only toolchain
+and locale variables plus `SPOOL_BACKEND`, `SPOOL_BIN`, `SPOOL_IN_FLIGHT` and
+`SPOOL_MODEL`. Spool also gets `PYTHONPATH` and the loopback `VLLM_BASE_URL`.
+`VLLM_API_KEY` and `SPOOL_<ROLE>_URL` are withheld, so the loopback server must
+not require a key. The children still run as `radon` and can read files that
+user can read.
+
 ## Schedule
 
 `radon-spool-eval.timer` fires daily at 06:20 UTC, after the 05:40 portfolio

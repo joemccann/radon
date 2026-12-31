@@ -93,3 +93,14 @@ def test_job_preflight_skip_writes_status_without_inference(tmp_path, monkeypatc
     saved = json.loads((out / "status.json").read_text(encoding="utf-8"))
     assert saved["state"] == "skipped"
     assert saved["next_run_at"]
+
+
+def test_llama_server_does_not_inherit_the_service_credentials(tmp_path, monkeypatch):
+    for name in list(job.os.environ):
+        monkeypatch.delenv(name)
+    monkeypatch.setenv("PATH", "/usr/bin")
+    monkeypatch.setenv("UW_TOKEN", "withheld")
+    seen = {}
+    monkeypatch.setattr(job.subprocess, "Popen", lambda cmd, **kwargs: seen.update(kwargs))
+    job.start_llama(tmp_path / "model.gguf", "llama-server")
+    assert seen["env"] == {"PATH": "/usr/bin"}
