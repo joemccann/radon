@@ -38,6 +38,13 @@ MIN_DISK_BYTES = 4 * 1024 * 1024 * 1024
 MIN_RAM_BYTES = 2560 * 1024 * 1024
 NEXT_HOUR_UTC = 6
 NEXT_MINUTE_UTC = 20
+# Large enough that markets already forecast do not crowd out new ones.
+DISCOVER_LIMIT = 40
+# One market takes the capped CPU most of an hour. No market starts after the
+# window, so the job always finishes inside the unit's TimeoutStartSec.
+NEW_MARKET_WINDOW_S = 2 * 3600
+SPOOL_TIMEOUT_S = 90 * 60
+BASELINE_ALLOWANCE_S = 60 * 60
 # Gamma leaves the UMA status empty on markets settled without a UMA vote.
 CONFIRMED_UMA_STATUSES = (None, "", "resolved")
 
@@ -236,14 +243,15 @@ def run_market(
     if (dest / "score.json").is_file():
         return "skipped"
     dest.mkdir(parents=True, exist_ok=True)  # pragma: allowlist secret
-    if not (dest / "capture.json").is_file():
+    has_forecast = (dest / "spool-run" / "agents.jsonl").is_file()
+    if not has_forecast or not (dest / "capture.json").is_file():
         se.write_capture(
             dest,
             [market],
             mode="infer" if infer else "dry-run",
             inference=infer,  # pragma: allowlist secret
         )
-    if infer and not (dest / "spool-run" / "agents.jsonl").is_file():
+    if infer and not has_forecast:
         question = se.validate_question(str(market.get("question") or ""))
         se.run_spool(
             spool_dir=spool_dir,
@@ -254,7 +262,7 @@ def run_market(
             slots=2,
             question=question,
             notes="",
-            timeout_s=se.DEFAULT_TIMEOUT_S,
+            timeout_s=SPOOL_TIMEOUT_S,
             backend="llama",
         )
         capture_path = dest / "capture.json"
@@ -358,13 +366,16 @@ def run_job(
             record_health("ok", error={"message": reason})
             return status
         se.verify_spool_checkout(spool_dir)
-        markets = se.discover_markets(client, limit=8)
+        markets = se.discover_markets(client, limit=DISCOVER_LIMIT)
         if start_server and markets:
             proc = start_llama(model_path, llama_bin)
             os.environ["VLLM_BASE_URL"] = f"http://{LLAMA_HOST}:{LLAMA_PORT}/v1"
             wait_for_llama(f"http://{LLAMA_HOST}:{LLAMA_PORT}/health")
         succeeded = 0
+        window_closes = time.monotonic() + NEW_MARKET_WINDOW_S
         for market in markets:
+            if time.monotonic() >= window_closes:
+                break
             try:
                 state = run_market(
                     root=out_dir,

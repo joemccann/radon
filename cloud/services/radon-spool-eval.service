@@ -19,7 +19,7 @@ Environment=SPOOL_MODEL_PATH=/var/lib/radon/spool-eval/models/Qwen3.5-2B-Q4_K_M.
 # loopback listener. Keep those values out of this unit so systemd sees a
 # bare assignment.
 ExecStart=/home/radon/radon/.venv/bin/python /home/radon/radon/scripts/research/spool_eval_job.py
-TimeoutStartSec=3600
+TimeoutStartSec=16200
 TimeoutStopSec=30
 Nice=10
 CPUQuota=50%

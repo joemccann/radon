@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -350,6 +351,78 @@ def test_run_market_records_infer_mode(tmp_path, monkeypatch):
     assert capture["mode"] == "infer"
     assert capture["inference"] is True  # pragma: allowlist secret
     assert state == "inferred"
+
+
+def test_retrying_an_unforecast_market_refreshes_its_price(tmp_path, monkeypatch):
+    """Otherwise Polymarket is scored on an older price than the swarm read."""
+    seen = {}
+
+    def timed_out(**kwargs):
+        seen.update(kwargs)
+        raise job.se.EvalError("Spool inference timed out")
+
+    monkeypatch.setattr(job.se, "run_spool", timed_out)
+    for midpoint in (0.4, 0.6):
+        market = {"id": "m1", "question": "Will NVIDIA (NVDA) rise?", "midpoint": midpoint, "url": "https://polymarket.com/event/n/n"}
+        with pytest.raises(job.se.EvalError, match="timed out"):
+            job.run_market(
+                root=tmp_path,
+                market=market,
+                client=FakePolymarket({}),
+                spool_dir=tmp_path / "spool",
+                infer=True,  # pragma: allowlist secret
+            )
+
+    capture = json.loads((tmp_path / "m1" / "capture.json").read_text(encoding="utf-8"))
+    assert capture["markets"][0]["midpoint"] == 0.6
+    assert seen["timeout_s"] == job.SPOOL_TIMEOUT_S
+
+
+def test_a_saved_forecast_keeps_its_captured_price(tmp_path):
+    dest = save_forecast(tmp_path, "m1")
+    job.run_market(
+        root=tmp_path,
+        market={"id": "m1", "question": "Q?", "midpoint": 0.9},
+        client=FakePolymarket({"m1": OPEN}),
+        spool_dir=tmp_path / "spool",
+        infer=True,  # pragma: allowlist secret
+    )
+    assert json.loads((dest / "capture.json").read_text(encoding="utf-8"))["markets"][0]["midpoint"] == 0.5
+
+
+def test_no_market_starts_after_the_window_and_status_is_still_written(tmp_path, monkeypatch):
+    clock = SimpleNamespace(now=0.0)
+    started = []
+
+    def slow_market(*, market, **_kwargs):
+        started.append(market["id"])
+        clock.now += job.NEW_MARKET_WINDOW_S
+        return "inferred"
+
+    monkeypatch.setattr(job.time, "monotonic", lambda: clock.now)
+    monkeypatch.setattr(job, "preflight", lambda **k: None)
+    monkeypatch.setattr(job, "record_health", lambda *a, **k: None)
+    monkeypatch.setattr(job.se, "verify_spool_checkout", lambda path: job.PINNED_COMMIT)
+    monkeypatch.setattr(job.se, "discover_markets", lambda client, limit: [{"id": "a"}, {"id": "b"}])
+    monkeypatch.setattr(job, "run_market", slow_market)
+
+    status = job.run_job(
+        out_dir=tmp_path / "out",
+        spool_dir=tmp_path / "spool",
+        model_path=tmp_path / "model.gguf",
+        llama_bin="llama-server",
+        client=FakePolymarket({}),
+        start_server=False,  # pragma: allowlist secret
+    )
+
+    assert started == ["a"]
+    assert status["state"] == "ok"
+
+
+def test_the_unit_outlives_the_last_market_it_may_start():
+    unit = (Path(job.__file__).parents[2] / "cloud/services/radon-spool-eval.service").read_text(encoding="utf-8")
+    limit = int(re.search(r"^TimeoutStartSec=(\d+)$", unit, re.MULTILINE).group(1))
+    assert limit >= job.NEW_MARKET_WINDOW_S + job.SPOOL_TIMEOUT_S + job.BASELINE_ALLOWANCE_S
 
 
 def test_llama_context_fits_long_spool_rules(tmp_path, monkeypatch):
