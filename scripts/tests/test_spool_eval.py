@@ -357,10 +357,7 @@ def test_score_reports_four_briers_runtime_and_tokens(tmp_path):
 
 
 def test_matched_compute_uses_swarm_token_budget(monkeypatch):
-    calls = []
-
-    def fake_sample(prompt, budget_left, **kwargs):
-        calls.append(budget_left)
+    def fake_sample(prompt, **kwargs):
         return {"p": 60, "tokens": 40, "text": "sample"}
 
     monkeypatch.setattr(se, "sample_loopback_model", fake_sample)
@@ -375,7 +372,6 @@ def test_matched_compute_uses_swarm_token_budget(monkeypatch):
     assert result["tokens"] >= 120
     assert result["probability"] == pytest.approx(0.60)
     assert len(result["samples"]) == 3
-    assert calls[0] == 120
 
 
 def test_matched_compute_refuses_remote_or_paid_endpoints():
@@ -631,12 +627,30 @@ def test_sample_loopback_model_reads_mocked_loopback(monkeypatch):
     monkeypatch.setattr(se.urllib.request, "urlopen", lambda *a, **k: _Resp())
     row = se.sample_loopback_model(
         "question",
-        20,
         base_url="http://[::1]:8000/v1",
         timeout_s=2,
     )
     assert row["p"] == 44
     assert row["tokens"] == 8
+
+
+def test_baseline_request_leaves_the_model_room_to_answer(monkeypatch):
+    """Qwen3.5 thinks by default and spent the whole reply on it, returning no text."""
+    sent = []
+
+    def refuse(request, **_kwargs):
+        sent.append(json.loads(request.data))
+        raise se.urllib.error.URLError("captured")
+
+    monkeypatch.setattr(se.urllib.request, "urlopen", refuse)
+    with pytest.raises(se.EvalError, match="captured"):
+        se.sample_loopback_model("q", base_url="http://[::1]:8000/v1", timeout_s=1)
+
+    assert sent[0]["chat_template_kwargs"] == {"enable_thinking": False}
+    assert sent[0]["max_tokens"] == 198
+    reply = sent[0]["response_format"]["json_schema"]["schema"]
+    assert reply["required"] == ["p", "text"]
+    assert reply["properties"]["p"] == {"type": "integer", "minimum": 0, "maximum": 100}
 
 
 def test_sample_loopback_model_rejects_bad_payload(monkeypatch):
@@ -652,7 +666,7 @@ def test_sample_loopback_model_rejects_bad_payload(monkeypatch):
 
     monkeypatch.setattr(se.urllib.request, "urlopen", lambda *a, **k: _Resp())
     with pytest.raises(se.EvalError, match="integer p"):
-        se.sample_loopback_model("q", 10, base_url="http://[::1]:8000/v1", timeout_s=1)
+        se.sample_loopback_model("q", base_url="http://[::1]:8000/v1", timeout_s=1)
 
 
 def test_run_spool_success_timeout_and_failure(tmp_path, monkeypatch):
@@ -713,6 +727,50 @@ def test_run_spool_success_timeout_and_failure(tmp_path, monkeypatch):
             timeout_s=1,
             backend="vllm",
         )
+
+
+def test_run_spool_failure_reports_the_cause_and_logs_the_traceback(tmp_path, monkeypatch, capsys):
+    traceback = (
+        "Traceback (most recent call last):\n"
+        '  File "/var/lib/radon/spool/spool/data.py", line 273, in from_link\n'
+        "    raise Unavailable(\n"
+        "spool.data.Unavailable: Choose an active binary stock contract with a two-sided quote.\n"
+    )
+    monkeypatch.setattr(se, "verify_spool_checkout", lambda path: PIN)
+    monkeypatch.setenv("VLLM_BASE_URL", "http://[::1]:8000/v1")
+    monkeypatch.setattr(se.subprocess, "run", lambda *a, **k: SimpleResult(1, "", traceback))
+
+    with pytest.raises(se.EvalError) as failure:
+        se.run_spool(
+            spool_dir=_spool_checkout(tmp_path),
+            out_dir=tmp_path / "private",
+            snapshot=None,
+            link="",
+            agents=16,
+            slots=2,
+            question="Will NVIDIA beat?",
+            notes="",
+            timeout_s=1,
+            backend="llama",
+        )
+
+    assert str(failure.value) == (
+        "spool.data.Unavailable: Choose an active binary stock contract with a two-sided quote."
+    )
+    assert "line 273, in from_link" in capsys.readouterr().err
+
+
+def test_failure_cause_reads_through_a_task_group_traceback():
+    stderr = (
+        "  + Exception Group Traceback (most recent call last):\n"
+        "  | ExceptionGroup: unhandled errors in a TaskGroup (1 sub-exception)\n"
+        "  +-+---------------- 1 ----------------\n"
+        "    | Traceback (most recent call last):\n"
+        "    | ValueError: No valid model output for agent-3\n"
+        "    +------------------------------------\n"
+    )
+    assert se.failure_cause(stderr) == "ValueError: No valid model output for agent-3"
+    assert se.failure_cause(" \n") == ""
 
 
 def test_run_spool_child_gets_only_allowlisted_environment(tmp_path, monkeypatch):
@@ -945,7 +1003,7 @@ def test_sample_loopback_model_network_error(monkeypatch):
 
     monkeypatch.setattr(se.urllib.request, "urlopen", boom)
     with pytest.raises(se.EvalError, match="failed"):
-        se.sample_loopback_model("q", 10, base_url="http://[::1]:9/v1", timeout_s=1)
+        se.sample_loopback_model("q", base_url="http://[::1]:9/v1", timeout_s=1)
 
 
 def test_candidate_bid_ask_type_error():

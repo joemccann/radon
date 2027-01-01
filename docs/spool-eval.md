@@ -67,7 +67,15 @@ spread at most 0.20. The limit applies after that filter. Each market directory
 is idempotent: a scored market is skipped, a partial capture resumes at the
 missing step, and an incomplete `spool-run` directory is cleared so a failed
 market can retry. A valid `agents.jsonl` is kept.
-One unavailable market is recorded and the rest continue.
+A retry captures the price again, so Polymarket is never scored on an older
+price than the swarm read. One unavailable market is recorded and the rest
+continue.
+
+Under the unit's half-core CPU cap one market takes most of an hour, so a run
+forecasts a few markets, not every one discovered. No market starts more than
+two hours into the run, and `TimeoutStartSec` covers the last one, so the job
+always writes `status.json` itself. The baseline uses Spool's request shape with
+model thinking off: with it on, Qwen3.5 spends the whole reply before answering.
 
 Before preflight and discovery, each run looks up every saved unscored market by
 its ID, because discovery lists open markets only. A settled market is scored

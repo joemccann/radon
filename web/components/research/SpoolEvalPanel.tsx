@@ -152,11 +152,13 @@ export default function SpoolEvalPanel({ payload: initial }: { payload?: SpoolEv
         </section>
       ) : (
         <>
-          <p className={styles.leader} data-testid="spool-eval-leader">
-            {labelFor(payload.summary.leader)} is winning so far on {payload.summary.resolved} resolved market
-            {payload.summary.resolved === 1 ? "" : "s"}.
-            <InfoTooltip text={HELP.leader} />
-          </p>
+          {payload.summary.leader ? (
+            <p className={styles.leader} data-testid="spool-eval-leader">
+              {labelFor(payload.summary.leader)} is winning so far on {payload.summary.resolved} resolved market
+              {payload.summary.resolved === 1 ? "" : "s"}.
+              <InfoTooltip text={HELP.leader} />
+            </p>
+          ) : null}
           {payload.summary.resolved < 10 ? (
             <p className={styles.warn} data-testid="spool-eval-sample">
               {payload.summary.sampleWarning}

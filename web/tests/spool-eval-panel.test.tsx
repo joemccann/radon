@@ -133,6 +133,12 @@ describe("SpoolEvalPanel", () => {
     expect(counts.compareDocumentPosition(leader) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  it("names no leader before any market resolves", () => {
+    render(<SpoolEvalPanel payload={partial} />);
+    expect(screen.queryByTestId("spool-eval-leader")).toBeNull();
+    expect(screen.getByTestId("spool-eval-sample").textContent).toBe("No resolved markets yet.");
+  });
+
   it("keeps the page root visible when the results request fails", async () => {
     const original = globalThis.fetch;
     globalThis.fetch = (async () => new Response("no", { status: 503 })) as typeof fetch;

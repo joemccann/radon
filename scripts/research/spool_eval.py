@@ -491,13 +491,36 @@ def token_total(usage: dict) -> int:
     return int(usage.get("prompt_tokens") or 0) + int(usage.get("completion_tokens") or 0)
 
 
-def sample_loopback_model(prompt: str, budget_left: int, *, base_url: str, timeout_s: int) -> dict:
+BASELINE_REPLY_TOKENS = 198
+BASELINE_REPLY_FORMAT = {
+    "type": "json_schema",
+    "json_schema": {
+        "name": "estimate",
+        "strict": True,
+        "schema": {
+            "type": "object",
+            "properties": {
+                "p": {"type": "integer", "minimum": 0, "maximum": 100},
+                "text": {"type": "string", "minLength": 1, "maxLength": 150},
+            },
+            "required": ["p", "text"],
+            "additionalProperties": False,
+        },
+    },
+}
+
+
+def sample_loopback_model(prompt: str, *, base_url: str, timeout_s: int) -> dict:
     require_loopback_model_url(base_url)
     body = json.dumps(
         {
             "model": os.getenv("SPOOL_MODEL", "loopback"),
             "temperature": 0.65,
-            "max_tokens": min(198, max(16, budget_left)),
+            "max_tokens": BASELINE_REPLY_TOKENS,
+            # Same request shape as Spool's own agents. With thinking left on,
+            # Qwen3.5 spends every reply token before it writes an answer.
+            "chat_template_kwargs": {"enable_thinking": False},
+            "response_format": BASELINE_REPLY_FORMAT,
             "messages": [
                 {
                     "role": "system",
@@ -550,7 +573,7 @@ def run_matched_compute(
     used = 0
     # Self-consistency samples until the swarm token budget is spent.
     while used < token_budget:
-        row = ask(prompt, token_budget - used, base_url=base_url, timeout_s=timeout_s)
+        row = ask(prompt, base_url=base_url, timeout_s=timeout_s)
         samples.append(int(row["p"]))
         used += int(row["tokens"])
         if len(samples) > 256:
@@ -576,6 +599,15 @@ def spool_environment(spool_dir: Path, base_url: str) -> dict[str, str]:
     env["PYTHONPATH"] = str(spool_dir) + os.pathsep + os.environ.get("PYTHONPATH", "")
     env["VLLM_BASE_URL"] = base_url
     return env
+
+
+def failure_cause(stderr: str) -> str:
+    """The exception line of a traceback, which is all the results page shows.
+
+    Spool runs agents in a TaskGroup, whose traceback is framed with "|" and "+---".
+    """
+    lines = (line.strip(" |+-") for line in reversed(stderr.splitlines()))
+    return next((line for line in lines if line), "")
 
 
 def run_spool(
@@ -625,7 +657,8 @@ def run_spool(
     except subprocess.TimeoutExpired as exc:
         raise EvalError(f"Spool inference timed out after {timeout_s}s") from exc
     if completed.returncode != 0:
-        raise EvalError(completed.stderr.strip() or "Spool inference failed")
+        print(completed.stderr, file=sys.stderr)
+        raise EvalError(failure_cause(completed.stderr) or "Spool inference failed")
     return {
         "run_dir": str(run_dir),
         "runtime_s": round(time.monotonic() - started, 3),
