@@ -20,7 +20,7 @@ A Next indicator route reads Turso through `dbFirstRead`, then the last good in-
 | vixcor | `/regime/vixcor` | `vixcor`, `vixcor:live` | [vixcor.md](vixcor.md) (provisional current session every 5 min 09:00-15:55 ET + 02:35 UTC official) |
 | ivrank | `/regime/ivrank` | `ivrank` | [ivrank.md](ivrank.md) (every 5 min in ET trading hours + 22:10 UTC final) |
 | iv-spread | `/regime/iv-spread` | `iv-spread` | [iv-spread.md](iv-spread.md) (snapshot write is hrana-bounded by `PERSIST_BUDGET_S`; timer every 5 min 09:00-16:55 ET Mon-Fri for the in-progress session, final 22:15 UTC between ivrank 22:10 and dispersion 22:20, recovery 23:15 UTC; gateway blips re-probed via `GATEWAY_RECHECK_DELAYS_S`) |
-| curve | `/regime/curve` | `yield-curve` | [curve.md](curve.md) |
+| curve | `/regime/curve` | `yield-curve` | [curve.md](curve.md) (a missing current-year archive before 22:30 UTC on the first trading day keeps the prior session and exits 0) |
 | credit | `/regime/credit` | `credit-spread` | [credit.md](credit.md) |
 | iei-hyg | `/regime/iei-hyg` | `iei-hyg` | [iei-hyg.md](iei-hyg.md) (tab renamed TSY/HY 2026-08-23) |
 | credit-vix | `/regime/credit-vix` | `credit-vix` | [credit-vix.md](credit-vix.md) (SHY minus HYG vs VIX; diagnostic I/O limits; a Turso 502/503/504 history write keeps the error row and exits 0) |

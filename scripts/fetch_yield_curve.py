@@ -11,7 +11,9 @@ and treasury.gov is the primary source, not a fallback skip. The SPX overlay
 comes from Yahoo daily closes and is strictly best-effort.
 
 Daily runs fetch only the current year and merge over the data/yield_curve.json
-cache; --backfill refetches every year 1990..current. Output is dual-written
+cache; --backfill refetches every year 1990..current. A missing current-year
+archive before 22:30 UTC on the first trading day keeps the prior sessions
+and heartbeats. Output is dual-written
 to Turso yield_curve_history + data/yield_curve.json.
 
 Usage:
@@ -26,7 +28,7 @@ import csv
 import json
 import os
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from io import StringIO
 from pathlib import Path
 from typing import Any, Optional
@@ -239,14 +241,101 @@ def _read_cached_series() -> list[dict[str, Any]]:
         return []
 
 
+# The 22:30 UTC catch-all is the first pass that should see a new year's file.
+# Before that instant on the first trading day, a 404 means Treasury has not
+# created par-yield-curve-rates-{year}.csv yet.
+_CATCHALL_HOUR_UTC = 22
+_CATCHALL_MINUTE_UTC = 30
+
+
+def _http_status(exc: BaseException) -> Optional[int]:
+    response = getattr(exc, "response", None)
+    status = getattr(response, "status_code", None)
+    return status if isinstance(status, int) else None
+
+
+def _first_trading_day(year: int) -> datetime:
+    from utils.market_calendar import _is_trading_day
+
+    cursor = datetime(year, 1, 1)
+    while not _is_trading_day(cursor):
+        cursor += timedelta(days=1)
+        if cursor.year != year:
+            raise RuntimeError(f"no trading day in {year}")
+    return cursor
+
+
+def _publish_deadline(year: int) -> datetime:
+    first = _first_trading_day(year)
+    return datetime(
+        first.year,
+        first.month,
+        first.day,
+        _CATCHALL_HOUR_UTC,
+        _CATCHALL_MINUTE_UTC,
+        tzinfo=timezone.utc,
+    )
+
+
+def _last_published_session_before_new_year(year: int) -> str:
+    from utils.market_calendar import _is_trading_day
+
+    cursor = _first_trading_day(year) - timedelta(days=1)
+    while not _is_trading_day(cursor):
+        cursor -= timedelta(days=1)
+    return cursor.strftime("%Y-%m-%d")
+
+
+def _prior_year_closes(year: int, session: Any, prior_rows: list[dict[str, Any]]) -> bool:
+    """True when the previous year archive is up and ends on the last session.
+
+    A current-year 404 is unpublished only if that file proves the publisher
+    is serving the year that just closed. Any other failure stays fatal.
+    """
+    expected = _last_published_session_before_new_year(year)
+    if prior_rows:
+        return max(row["date"] for row in prior_rows) == expected
+    try:
+        parsed = parse_treasury_csv(fetch_year_csv(year - 1, session))
+    except Exception:  # noqa: BLE001 — confirmation failure stays a fatal 404
+        return False
+    return bool(parsed) and parsed[-1]["date"] == expected
+
+
+def _unpublished_current_year(
+    exc: BaseException,
+    year: int,
+    session: Any,
+    now: datetime,
+    prior_rows: list[dict[str, Any]],
+) -> bool:
+    if year != now.year or _http_status(exc) != 404 or now.tzinfo is None:
+        return False
+    if now >= _publish_deadline(year):
+        return False
+    return _prior_year_closes(year, session, prior_rows)
+
+
 def _fetch_years(years: list[int]) -> list[dict[str, Any]]:
     import requests
 
+    now = datetime.now(timezone.utc)
     rows: list[dict[str, Any]] = []
     with requests.Session() as session:
         for year in years:
             print(f"[yield-curve] fetching {year}", file=sys.stderr)
-            rows.extend(parse_treasury_csv(fetch_year_csv(year, session)))
+            try:
+                text = fetch_year_csv(year, session)
+            except requests.HTTPError as exc:
+                if _unpublished_current_year(exc, year, session, now, rows):
+                    print(
+                        f"[yield-curve] {year} archive not published yet; "
+                        "keeping prior sessions",
+                        file=sys.stderr,
+                    )
+                    continue
+                raise
+            rows.extend(parse_treasury_csv(text))
     return rows
 
 

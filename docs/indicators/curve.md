@@ -34,7 +34,13 @@ historically starting after the curve re-steepens.
   ~250 rows/year.
 - Publish cadence: business days, FRBNY 3:30 PM ET quotes, row appears late afternoon ET.
   A 22:30 UTC ingest usually sees same-day data but MUST tolerate its absence (weekends,
-  holidays, late publishes) by keeping the latest published business day.
+  holidays, late publishes) by keeping the latest published business day. The year
+  file does not exist until the first session is published. A 404 on
+  `par-yield-curve-rates-{current}.csv` before 22:30 UTC on the first trading day
+  is that absence when the previous year archive is HTTP 200 and ends on the last
+  session before that day. The oneshot keeps the cache, heartbeats ok, and exits 0.
+  A 404 at or after that deadline, or a previous year that is missing or short,
+  still fails.
 - SPX overlay: Yahoo `https://query1.finance.yahoo.com/v8/finance/chart/%5EGSPC?period1={epoch1990}&period2={now}&interval=1d`
   with UA `Mozilla/5.0` (plain UA gets 429). JSON paths `chart.result[0].timestamp[]`,
   `chart.result[0].indicators.quote[0].close[]`. Never use `range=max` (silently degrades
@@ -51,7 +57,7 @@ historically starting after the curve re-steepens.
 
 Small pure functions (composed-method), stdlib `csv` parsing, `requests` fetch:
 
-- `fetch_year_csv(year, session=None) -> str` — UA `radon/2.0`, timeout 30s, raise on non-200/empty.
+- `fetch_year_csv(year, session=None) -> str` — UA `radon/2.0`, timeout 30s, raise on non-200/empty. `_fetch_years` catches only a current-year 404 before the first trading day's 22:30 UTC catch-all, and only after the previous year archive confirms the last session.
 - `parse_treasury_csv(text) -> list[dict]` — by header name; MM/DD/YYYY → `YYYY-MM-DD`;
   empty cell / absent column → `None`; skip rows missing y2 or y10; return ASCENDING.
   Row: `{date, y3m, y2, y10}`.
@@ -72,7 +78,10 @@ Small pure functions (composed-method), stdlib `csv` parsing, `requests` fetch:
   `writer.record_service_health("yield-curve", "ok", finished_at=scan_time)` EVERY cycle;
   atomic JSON write to `data/yield_curve.json`.
 - `run(backfill: bool)` — backfill: fetch 1990..current year (all years); daily: fetch
-  current year only, merge over cache. Unchanged day prints
+  current year only, merge over cache. An unpublished current-year archive before
+  the first trading day's 22:30 UTC catch-all prints
+  `[yield-curve] {year} archive not published yet; keeping prior sessions` and
+  merges the cache. Unchanged day prints
   `[yield-curve] source unchanged; refreshing snapshot only` and skips row upserts.
 - CLI: `--json` → payload to stdout (stderr for progress); `--backfill` flag.
 
