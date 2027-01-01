@@ -34,6 +34,8 @@ DEFAULT_SPOOL = Path("/var/lib/radon/spool")
 DEFAULT_MODEL = Path("/var/lib/radon/spool-eval/models/Qwen3.5-2B-Q4_K_M.gguf")
 LLAMA_HOST = "127.0.0.1"  # pragma: allowlist secret
 LLAMA_PORT = 8361
+# llama.cpp defaults to 8192 MiB, which outgrows the unit's MemoryMax=2G.
+LLAMA_PROMPT_CACHE_MIB = 256
 MIN_DISK_BYTES = 4 * 1024 * 1024 * 1024
 MIN_RAM_BYTES = 2560 * 1024 * 1024
 NEXT_HOUR_UTC = 6
@@ -315,6 +317,8 @@ def start_llama(model_path: Path, llama_bin: str) -> subprocess.Popen:
             "8192",
             "-t",
             "1",
+            "--cache-ram",
+            str(LLAMA_PROMPT_CACHE_MIB),
         ],
         env=se.third_party_environment(),
         stdout=subprocess.DEVNULL,
