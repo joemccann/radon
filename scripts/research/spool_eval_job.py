@@ -34,6 +34,15 @@ DEFAULT_SPOOL = Path("/var/lib/radon/spool")
 DEFAULT_MODEL = Path("/var/lib/radon/spool-eval/models/Qwen3.5-2B-Q4_K_M.gguf")
 LLAMA_HOST = "127.0.0.1"  # pragma: allowlist secret
 LLAMA_PORT = 8361
+LLAMA_CONTEXT = 8192
+LLAMA_THREADS = 1
+# Match Spool --slots. llama.cpp's -np -1 sizes slots from host RAM, and those
+# slots are charged to the oneshot cgroup (MemoryMax=2G), not to MemAvailable.
+LLAMA_PARALLEL = 2
+# b13774 --cache-ram default is 8192 MiB. That prompt cache grows for the whole
+# swarm and is charged to the same cgroup. 128 MiB keeps a shared rules prefix
+# and still leaves the documented 1.28 GiB model plus process headroom under 2G.
+LLAMA_CACHE_RAM_MIB = 128
 MIN_DISK_BYTES = 4 * 1024 * 1024 * 1024
 MIN_RAM_BYTES = 2560 * 1024 * 1024
 NEXT_HOUR_UTC = 6
@@ -251,7 +260,7 @@ def run_market(
             snapshot=dest / "snapshot.json" if (dest / "snapshot.json").is_file() else None,
             link=str(market.get("url") or ""),
             agents=16,
-            slots=2,
+            slots=LLAMA_PARALLEL,
             question=question,
             notes="",
             timeout_s=se.DEFAULT_TIMEOUT_S,
@@ -293,21 +302,37 @@ def wait_for_llama(url: str, timeout_s: int = 60) -> None:
     raise se.EvalError("llama.cpp server did not become ready")
 
 
+def llama_server_command(model_path: Path, llama_bin: str) -> list[str]:
+    """Argv that stays inside the oneshot MemoryMax.
+
+    Host MemAvailable is the preflight signal. It is not the cgroup limit.
+    --fit off stops llama.cpp from expanding unset sizes to host device memory.
+    --cache-ram and -np replace the 8192 MiB / auto-slot defaults.
+    """
+    return [
+        llama_bin,
+        "-m",
+        str(model_path),
+        "--host",
+        LLAMA_HOST,
+        "--port",
+        str(LLAMA_PORT),
+        "-c",
+        str(LLAMA_CONTEXT),
+        "-t",
+        str(LLAMA_THREADS),
+        "--fit",
+        "off",
+        "-np",
+        str(LLAMA_PARALLEL),
+        "--cache-ram",
+        str(LLAMA_CACHE_RAM_MIB),
+    ]
+
+
 def start_llama(model_path: Path, llama_bin: str) -> subprocess.Popen:
     return subprocess.Popen(
-        [
-            llama_bin,
-            "-m",
-            str(model_path),
-            "--host",
-            LLAMA_HOST,
-            "--port",
-            str(LLAMA_PORT),
-            "-c",
-            "8192",
-            "-t",
-            "1",
-        ],
+        llama_server_command(model_path, llama_bin),
         env=se.third_party_environment(),
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,

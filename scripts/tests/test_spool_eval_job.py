@@ -352,12 +352,54 @@ def test_run_market_records_infer_mode(tmp_path, monkeypatch):
     assert state == "inferred"
 
 
+def _argv_value(cmd, flag, default):
+    if flag not in cmd:
+        return default
+    return cmd[cmd.index(flag) + 1]
+
+
+def _unit_memory_max_bytes():
+    """Parse MemoryMax from the installed oneshot. 2G is 2 * 1024**3."""
+    text = (Path(__file__).resolve().parents[2] / "cloud/services/radon-spool-eval.service").read_text(
+        encoding="utf-8"
+    )
+    raw = next(line.split("=", 1)[1].strip() for line in text.splitlines() if line.startswith("MemoryMax="))
+    number, suffix = raw[:-1], raw[-1]
+    scale = {"K": 1024, "M": 1024**2, "G": 1024**3}[suffix]
+    return int(number) * scale
+
+
 def test_llama_context_fits_long_spool_rules(tmp_path, monkeypatch):
     seen = {}
     monkeypatch.setattr(job.subprocess, "Popen", lambda cmd, **kwargs: seen.update({"cmd": cmd}))
     job.start_llama(tmp_path / "model.gguf", "llama-server")
     assert "-c" in seen["cmd"]
     assert int(seen["cmd"][seen["cmd"].index("-c") + 1]) >= 8192
+
+
+def test_llama_server_stays_inside_the_unit_cgroup(tmp_path, monkeypatch):
+    """Host MemAvailable can pass preflight while the oneshot cgroup is 2G.
+
+    llama.cpp b13774 defaults are --cache-ram 8192 (MiB), --fit on, and
+    --parallel -1 (auto). Those sizes follow host RAM. The prompt cache and
+    any extra slots are charged to MemoryMax. Production MemoryPeak reached
+    that cap and systemd recorded Result=oom-kill.
+    """
+    seen = {}
+    monkeypatch.setattr(job.subprocess, "Popen", lambda cmd, **kwargs: seen.update({"cmd": cmd}))
+    job.start_llama(tmp_path / "model.gguf", "llama-server")
+    cmd = seen["cmd"]
+    memory_max = _unit_memory_max_bytes()
+    # Documented Qwen3.5-2B Q4 file is about 1.28 GiB. Leave room for one
+    # context, the Python job, and the Spool child before the prompt cache.
+    model_reserve = int(1.28 * 1024**3)
+    process_reserve = 384 * 1024**2
+    cache_mib = int(_argv_value(cmd, "--cache-ram", "8192"))
+    assert cache_mib != 8192
+    assert cache_mib * 1024**2 + model_reserve + process_reserve <= memory_max
+    assert _argv_value(cmd, "--fit", "on") == "off"
+    assert int(_argv_value(cmd, "-np", "-1")) == 2
+    assert int(_argv_value(cmd, "-c", "0")) >= 8192
 
 
 def test_llama_server_does_not_inherit_the_service_credentials(tmp_path, monkeypatch):

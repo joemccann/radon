@@ -83,7 +83,11 @@ If no discovered market succeeds,
 or discovery is empty and nothing was newly scored, the job writes
 `status.json` with `state` `error`. Scheduled inference writes `capture.json`
 with `mode` `infer`. llama.cpp uses context size 8192 so Spool's rules text
-fits.
+fits. The server is started with `--fit off`, `-np 2`, and `--cache-ram 128`.
+The b13774 defaults (`--fit on`, `-np -1`, `--cache-ram 8192`) size from host
+RAM. That prompt cache is charged to this unit's `MemoryMax=2G`, and systemd
+OOM-kills the oneshot once the cache fills the cgroup. Host `MemAvailable`
+above 2560 MiB does not raise the cgroup cap.
 
 ## Deploy
 
