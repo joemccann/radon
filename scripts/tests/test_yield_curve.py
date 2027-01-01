@@ -11,9 +11,10 @@ real connections under PYTEST_CURRENT_TEST by design.
 
 from __future__ import annotations
 
+import json
 import re
 import sqlite3
-from datetime import timezone
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -333,3 +334,233 @@ class TestTreasuryArchiveCsv:
         assert rows[-1]["y3m"] == pytest.approx(4.32)
         assert rows[-1]["y2"] == pytest.approx(4.84)
         assert rows[-1]["y10"] == pytest.approx(5.06)
+
+
+# ── unpublished current-year archive (2027-01-01) ───────────────────
+
+
+# Public 2026-12-31 CMT print from the live year archive (3 Mo, 2 Yr, 10 Yr).
+_PRIOR_YEAR_Y2 = 4.98
+_PRIOR_YEAR_Y10 = 5.21
+_PRIOR_YEAR_CSV = (
+    'Date,"1 Mo","3 Mo","2 Yr","10 Yr"\n'
+    "12/31/2026,4.37,4.46,4.98,5.21\n"
+)
+_ARCHIVE_2027_URL = (
+    "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/"
+    "daily-treasury-rate-archives/par-yield-curve-rates-2027.csv"
+)
+
+
+class _FrozenClock(datetime):
+    when = datetime(2027, 1, 1, 20, 47, 53, tzinfo=timezone.utc)
+
+    @classmethod
+    def now(cls, tz=None):
+        stamp = cls.when
+        if tz is None:
+            return stamp
+        return stamp.astimezone(tz)
+
+
+class _YearSession:
+    """Current-year archive 404s; the prior year archive is the live publisher."""
+
+    def __init__(self, current_status: int = 404, prior_status: int = 200):
+        self.urls: list[str] = []
+        self.headers = None
+        self.timeout = None
+        self.current_status = current_status
+        self.prior_status = prior_status
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def get(self, url, headers=None, timeout=None):
+        self.urls.append(url)
+        self.headers = headers
+        self.timeout = timeout
+        if url == _ARCHIVE_2027_URL:
+            return _TreasuryResponse(self.current_status, "<html>404 Page not found", url)
+        if url == _ARCHIVE_2026_URL:
+            return _TreasuryResponse(self.prior_status, _PRIOR_YEAR_CSV, url)
+        return _TreasuryResponse(404, "unexpected url", url)
+
+
+def _seed_prior_session(y2=_PRIOR_YEAR_Y2, y10=_PRIOR_YEAR_Y10):
+    fyc.YIELD_CURVE_JSON.write_text(
+        json.dumps(
+            {
+                "series": [
+                    {
+                        "date": "2026-12-31",
+                        "y3m": 4.46,
+                        "y2": y2,
+                        "y10": y10,
+                        "spread": y10 - y2,
+                        "spx_close": None,
+                    }
+                ]
+            }
+        )
+    )
+
+
+class TestUnpublishedYearArchive:
+    def test_new_year_archive_404_keeps_prior_session_and_heartbeats(
+        self, persist_calls, monkeypatch, capsys
+    ):
+        """2027-01-01 20:47 UTC: the year file does not exist yet.
+
+        Production fetched only par-yield-curve-rates-2027.csv, got HTML 404,
+        and let HTTPError escape. The prior-year archive was HTTP 200 through
+        2026-12-31. The oneshot must heartbeat that session instead of exiting 1.
+        """
+        import requests
+
+        session = _YearSession()
+        monkeypatch.setattr(fyc, "datetime", _FrozenClock)
+        monkeypatch.setattr(requests, "Session", lambda: session)
+        monkeypatch.setattr(fyc, "fetch_spx_daily_closes", lambda: None)
+        _seed_prior_session()
+
+        payload = fyc.run(backfill=False)
+
+        assert session.urls[0] == _ARCHIVE_2027_URL
+        assert _ARCHIVE_2026_URL in session.urls
+        assert all("daily-treasury-rates.csv" not in url for url in session.urls)
+        assert session.headers == {"User-Agent": "radon/2.0"}
+        assert session.timeout == 30
+        assert payload["current"]["date"] == "2026-12-31"
+        assert payload["current"]["y2"] == pytest.approx(_PRIOR_YEAR_Y2)
+        assert payload["current"]["y10"] == pytest.approx(_PRIOR_YEAR_Y10)
+        assert payload["current"]["spread"] == pytest.approx(
+            _PRIOR_YEAR_Y10 - _PRIOR_YEAR_Y2
+        )
+        assert ("health", "yield-curve", "ok") in persist_calls
+        assert ("snapshot", "yield-curve") in persist_calls
+        assert not any(call[0] == "rows" for call in persist_calls)
+        err = capsys.readouterr().err
+        assert (
+            "[yield-curve] 2027 archive not published yet; keeping prior sessions"
+            in err
+        )
+        assert "<html>" not in err
+        assert "Not Found" not in err
+        assert session.urls == [_ARCHIVE_2027_URL, _ARCHIVE_2026_URL]
+
+    def test_archive_404_after_first_session_catchall_still_fails(self, monkeypatch):
+        import requests
+
+        class _AfterDeadline(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                stamp = datetime(2027, 1, 4, 22, 30, tzinfo=timezone.utc)
+                return stamp if tz is None else stamp.astimezone(tz)
+
+        session = _YearSession()
+        monkeypatch.setattr(fyc, "datetime", _AfterDeadline)
+        monkeypatch.setattr(requests, "Session", lambda: session)
+
+        with pytest.raises(requests.HTTPError, match="par-yield-curve-rates-2027"):
+            fyc._fetch_years([2027])
+
+        assert session.urls == [_ARCHIVE_2027_URL]
+
+    def test_archive_404_when_prior_year_is_also_missing_still_fails(self, monkeypatch):
+        import requests
+
+        session = _YearSession(prior_status=404)
+        monkeypatch.setattr(fyc, "datetime", _FrozenClock)
+        monkeypatch.setattr(requests, "Session", lambda: session)
+
+        with pytest.raises(requests.HTTPError, match="par-yield-curve-rates-2027"):
+            fyc._fetch_years([2027])
+
+        assert session.urls == [_ARCHIVE_2027_URL, _ARCHIVE_2026_URL]
+
+    def test_truncated_prior_year_still_fails(self, monkeypatch):
+        import requests
+
+        class _ShortPrior(_YearSession):
+            def get(self, url, headers=None, timeout=None):
+                if url == _ARCHIVE_2026_URL:
+                    self.urls.append(url)
+                    text = 'Date,"2 Yr","10 Yr"\n12/30/2026,4.90,5.10\n'
+                    return _TreasuryResponse(200, text, url)
+                return super().get(url, headers=headers, timeout=timeout)
+
+        session = _ShortPrior()
+        monkeypatch.setattr(fyc, "datetime", _FrozenClock)
+        monkeypatch.setattr(requests, "Session", lambda: session)
+
+        with pytest.raises(requests.HTTPError, match="par-yield-curve-rates-2027"):
+            fyc._fetch_years([2027])
+
+    def test_current_year_500_still_fails(self, monkeypatch):
+        import requests
+
+        session = _YearSession(current_status=500)
+        monkeypatch.setattr(fyc, "datetime", _FrozenClock)
+        monkeypatch.setattr(requests, "Session", lambda: session)
+
+        with pytest.raises(requests.HTTPError, match="par-yield-curve-rates-2027"):
+            fyc._fetch_years([2027])
+
+        assert session.urls == [_ARCHIVE_2027_URL]
+
+    def test_historical_archive_404_still_fails(self, monkeypatch):
+        import requests
+
+        session = _YearSession()
+        monkeypatch.setattr(fyc, "datetime", _FrozenClock)
+        monkeypatch.setattr(requests, "Session", lambda: session)
+        missing = fyc.TREASURY_CSV_URL.format(year=2024)
+
+        with pytest.raises(requests.HTTPError, match="par-yield-curve-rates-2024"):
+            fyc._fetch_years([2024])
+
+        assert session.urls == [missing]
+
+    def test_backfill_skips_unpublished_current_year_when_prior_rows_close(
+        self, monkeypatch, capsys
+    ):
+        import requests
+
+        session = _YearSession()
+        monkeypatch.setattr(fyc, "datetime", _FrozenClock)
+        monkeypatch.setattr(requests, "Session", lambda: session)
+
+        rows = fyc._fetch_years([2026, 2027])
+
+        assert session.urls == [_ARCHIVE_2026_URL, _ARCHIVE_2027_URL]
+        assert rows[-1]["date"] == "2026-12-31"
+        assert rows[-1]["y2"] == pytest.approx(_PRIOR_YEAR_Y2)
+        assert rows[-1]["y10"] == pytest.approx(_PRIOR_YEAR_Y10)
+        err = capsys.readouterr().err
+        assert (
+            "[yield-curve] 2027 archive not published yet; keeping prior sessions"
+            in err
+        )
+
+    def test_timeout_still_fails(self, monkeypatch):
+        import requests
+
+        class _TimeoutSession:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def get(self, url, headers=None, timeout=None):
+                raise requests.Timeout("read timed out")
+
+        monkeypatch.setattr(fyc, "datetime", _FrozenClock)
+        monkeypatch.setattr(requests, "Session", lambda: _TimeoutSession())
+
+        with pytest.raises(requests.Timeout):
+            fyc._fetch_years([2027])
