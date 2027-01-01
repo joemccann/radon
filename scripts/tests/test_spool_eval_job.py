@@ -433,6 +433,14 @@ def test_llama_context_fits_long_spool_rules(tmp_path, monkeypatch):
     assert int(seen["cmd"][seen["cmd"].index("-c") + 1]) >= 8192
 
 
+def test_llama_prompt_cache_fits_the_unit_memory_cap(tmp_path, monkeypatch):
+    seen = {}
+    monkeypatch.setattr(job.subprocess, "Popen", lambda cmd, **kwargs: seen.update({"cmd": cmd}))
+    job.start_llama(tmp_path / "model.gguf", "llama-server")
+    # Left out, llama.cpp allows 8192 MiB; 0 < limit, since -1 means no limit.
+    assert 0 < int(seen["cmd"][seen["cmd"].index("--cache-ram") + 1]) <= 512
+
+
 def test_llama_server_does_not_inherit_the_service_credentials(tmp_path, monkeypatch):
     for name in list(job.os.environ):
         monkeypatch.delenv(name)

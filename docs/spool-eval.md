@@ -28,7 +28,7 @@ systemd limits on `radon-spool-eval.service`:
 - `MemoryMax=2G`
 - `Nice=10`
 - `IOSchedulingClass=idle`
-- `TimeoutStartSec=3600`
+- `TimeoutStartSec=16200`
 
 Preflight skips the run, writes `status.json`, and records `service_health`
 when free disk is under 4 GiB, available RAM is under 2560 MiB, or the model
@@ -91,7 +91,8 @@ If no discovered market succeeds,
 or discovery is empty and nothing was newly scored, the job writes
 `status.json` with `state` `error`. Scheduled inference writes `capture.json`
 with `mode` `infer`. llama.cpp uses context size 8192 so Spool's rules text
-fits.
+fits, and a 256 MiB prompt cache (`--cache-ram`) so a run over several markets
+stays under `MemoryMax`. Its default is 8192 MiB.
 
 ## Deploy
 
