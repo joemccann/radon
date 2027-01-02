@@ -1265,6 +1265,104 @@ def test_cli_rejects_unbounded_or_invalid_windows(extra):
         main(["--verify", "--end", "2026-09-06", *extra])
 
 
+def _freeze_collect_today(monkeypatch, today):
+    """Pin ``--end``'s default (yesterday) and the completed-date check."""
+    from datetime import datetime, timezone
+
+    from scripts.ai_cycle import collect
+
+    year, month, day = (int(part) for part in today.split("-"))
+
+    class FrozenDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(year, month, day, 5, 32, 3, tzinfo=timezone.utc)
+
+    monkeypatch.setattr(collect, "datetime", FrozenDateTime)
+
+
+@pytest.mark.parametrize("today", ["2027-01-02", "2028-01-02"])
+def test_scheduled_backfill_accepts_the_sec_floor_after_the_twenty_year_day_count(
+    tmp_path, monkeypatch, capsys, today
+):
+    """2027-01-02 radon-ai-cycle-backfill: the unit always names --start
+    2006-12-31 and omits --end, so end is yesterday. On 2027-01-02 that span
+    is 7306 days. The 7305-day cap exited 2 before any publisher ran.
+
+    A later today is the same command. Raising the day cap by one, or by a
+    year, still rejects that later span. A start that is not the SEC floor
+    keeps the original cap (see the companion test).
+    """
+    from datetime import date, timedelta
+
+    from scripts.ai_cycle.collect import SOURCE_HISTORY_STARTS, main
+
+    yesterday = date.fromisoformat(today) - timedelta(days=1)
+    floor = date.fromisoformat(SOURCE_HISTORY_STARTS["sec"])
+    assert (yesterday - floor).days > 7305
+    _freeze_collect_today(monkeypatch, today)
+    monkeypatch.delenv("RADON_SECRET_STORE_PATH", raising=False)
+    monkeypatch.delenv("RADON_AI_CYCLE_DB_PATH", raising=False)
+    calls = []
+
+    def collect_source(*args, **kwargs):
+        calls.append(kwargs.get("start") or args[2])
+        return []
+
+    monkeypatch.setattr("scripts.ai_cycle.collect.collect_source", collect_source)
+    code = main(
+        [
+            "--record",
+            "--backfill",
+            "--database",
+            str(tmp_path / "cycle.sqlite"),
+            "--sources",
+            "vercel,gpu-rental,sec,eia,noaa,openrouter",
+            "--start",
+            SOURCE_HISTORY_STARTS["sec"],
+            "--checkpoint",
+            str(tmp_path / "backfill-checkpoint.json"),
+            "--archive",
+            str(tmp_path / "raw"),
+            "--max-requests",
+            "400",
+        ]
+    )
+    captured = capsys.readouterr()
+    assert "Backfill is bounded to twenty years per invocation" not in captured.err
+    assert calls, "scheduled backfill exited before a publisher ran"
+    assert code == 0
+
+
+def test_backfill_before_the_sec_floor_still_rejects_a_span_over_twenty_years(monkeypatch, capsys):
+    """The floor exemption is not a deleted cap. One day before the SEC floor,
+    the original 7305-day bound still exits 2.
+    """
+    from datetime import date, timedelta
+
+    from scripts.ai_cycle.collect import SOURCE_HISTORY_STARTS, main
+
+    floor = date.fromisoformat(SOURCE_HISTORY_STARTS["sec"])
+    end = floor + timedelta(days=7306)
+    assert (end - (floor - timedelta(days=1))).days > 7305
+    _freeze_collect_today(monkeypatch, (end + timedelta(days=1)).isoformat())
+    with pytest.raises(SystemExit) as caught:
+        main(
+            [
+                "--verify",
+                "--backfill",
+                "--sources",
+                "sec",
+                "--start",
+                (floor - timedelta(days=1)).isoformat(),
+                "--end",
+                end.isoformat(),
+            ]
+        )
+    assert caught.value.code == 2
+    assert "Backfill is bounded to twenty years per invocation" in capsys.readouterr().err
+
+
 def test_transport_http_rejection_never_archives_body(tmp_path):
     class Response:
         status_code = 401
