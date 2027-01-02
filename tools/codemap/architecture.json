@@ -1,7 +1,7 @@
 {
-  "generated_at": "2027-01-01T10:00:06Z",
+  "generated_at": "2027-01-02T10:00:08Z",
   "node_count": 4533,
-  "edge_count": 9174,
+  "edge_count": 9175,
   "areas": {
     "web": 2474,
     "site": 134,
@@ -525,6 +525,13 @@
       "test": false
     },
     {
+      "id": "scripts/utils/market_calendar.py",
+      "area": "scripts",
+      "in": 46,
+      "out": 0,
+      "test": false
+    },
+    {
       "id": "scripts/api/auth.py",
       "area": "scripts",
       "in": 46,
@@ -548,13 +555,6 @@
     {
       "id": "web/lib/chartSystem.ts",
       "area": "web",
-      "in": 45,
-      "out": 0,
-      "test": false
-    },
-    {
-      "id": "scripts/utils/market_calendar.py",
-      "area": "scripts",
       "in": 45,
       "out": 0,
       "test": false
