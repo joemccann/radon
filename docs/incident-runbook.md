@@ -2045,10 +2045,13 @@ page `2c07f973eb1b9f9a11295462e868007b`. Timer next ~24h.
   EIA stall and still exits 1. The same 50s gap on a backfill window longer
   than seven days is `ai-cycle-backfill-eia-window-timeout`. A gap
   of about 600s is the address-walk case. `Observation persistence failed`
-  is the insert case. `/ai-cycle` 503, or `database` not `up`, means
-  Turso: stand down. `Result=signal` is deploy stop-clean. `/health/lite`
-  down means API/IB, stand down. Do not `reset-failed` and start before
-  this label is live: the same clipped GET still exits 1.
+  is the insert case. An ExecMain of about 1s with exit 2 and
+  `Backfill is bounded to twenty years per invocation` is
+  `ai-cycle-backfill-twenty-year-cliff`. `/ai-cycle` 503, or `database`
+  not `up`, means Turso: stand down. `Result=signal` is deploy
+  stop-clean. `/health/lite` down means API/IB, stand down. Do not
+  `reset-failed` and start before this label is live: the same clipped
+  GET still exits 1.
 - **Remediation (code):** a request error at or after the run deadline is
   `Per-run time budget exhausted` (`unavailable`, exit 0). A second stall
   with time remaining is still `Publisher transport failed` and exits 1.
@@ -2098,7 +2101,10 @@ the 25s attempt budget.** Peak: 2026-12-30 05:51Z, page
   exits 1. A gap of a few seconds into `Per-run time budget exhausted` is
   `ai-cycle-backfill-deadline-transport-label`. A gap of about 600s is the
   address-walk case. `Observation persistence failed` is the insert case.
-  `/ai-cycle` 503, or `database` not `up`, means Turso: stand down.
+  An ExecMain of about 1s with exit 2 and
+  `Backfill is bounded to twenty years per invocation` is
+  `ai-cycle-backfill-twenty-year-cliff`. `/ai-cycle` 503, or `database`
+  not `up`, means Turso: stand down.
   `Result=signal` or exit 143 is deploy stop-clean. `/health/lite` down
   means API/IB, stand down. Do not `reset-failed` and start before this
   window split is live: the same 40-day GET still exits 1.
@@ -2116,6 +2122,54 @@ the 25s attempt budget.** Peak: 2026-12-30 05:51Z, page
   `test_backfill_eia_seven_day_window_still_fails_when_both_attempts_stall`.
 - **Code:** `scripts/ai_cycle/collect.py` (`EIA_BACKFILL_WINDOW_DAYS`,
   `source_windows`).
+
+---
+
+## ai-cycle-backfill-twenty-year-cliff
+
+**`radon-ai-cycle-backfill.service` oneshot pages P1 `Result=exit-code`
+(`NRestarts=0`) when yesterday moves the pinned SEC floor past the
+7305-day cap.** Peak: 2027-01-02 05:32Z, page
+`5e56a1d78258f8e5856f84459a5ace61`. Timer next ~24h.
+
+- **Mechanism:** the unit always runs `--backfill --start 2006-12-31` and
+  omits `--end`, so end is yesterday. `7305` is twenty 365-day years plus
+  the five leap days from that floor through 2026-12-31. On 2027-01-02
+  yesterday is 2027-01-01, 7306 days later. argparse exits 2 with
+  `Backfill is bounded to twenty years per invocation` before the
+  checkpoint or any publisher. `Type=oneshot` has no `Restart=`.
+  ExecMain 05:32:03Z to 05:32:04Z, `ExecMainStatus=2`, CPU 808ms, under
+  `TimeoutStartSec=1200`. The registry probe printed that the local
+  python image was used; the container still started. `:8321/health/lite`
+  stayed authenticated with `database=up`. `GET /ai-cycle` returned 200.
+  Not IB. Not a Turso platform outage. Not a publisher stall: no source
+  `checked_at` gap.
+- **Detection:** journal `collect.py: error: Backfill is bounded to twenty
+  years per invocation` and `status=2/INVALIDARGUMENT`. `systemctl show`
+  is `exit-code` / `NRestarts=0` with ExecMain under 2s. Localhost
+  `GET /admin/logs?unit=radon-ai-cycle-backfill.service` shows the usage
+  error. Journal is root-only (`User=root` via `radon-app-runtime`).
+- **Discriminating check:** the usage line is that twenty-year bound, and
+  ExecMain is about 1s with exit 2. A multi-minute exit 1 with
+  `Publisher transport failed` is the EIA, NOAA, or deadline case. A gap
+  of about 50s is `ai-cycle-backfill-eia-window-timeout`. A gap of a few
+  seconds into `Per-run time budget exhausted` is
+  `ai-cycle-backfill-deadline-transport-label`. A gap of about 600s is
+  the address-walk case. `Observation persistence failed` is the insert
+  case. `/ai-cycle` 503, or `database` not `up`, means Turso: stand down.
+  `Result=signal` or exit 143 is deploy stop-clean. `/health/lite` down
+  means API/IB, stand down. Do not `reset-failed` and start before this
+  exemption is live: the same pinned start still exits 2.
+- **Remediation (code):** a backfill that names the SEC history floor
+  (`2006-12-31`) may run through yesterday. That start keeps the SEC
+  checkpoint key stable. A start other than the floor still fails when
+  the span exceeds 7305 days. After deploy, the next 05:30 UTC backfill
+  (or one `radon unit restart radon-ai-cycle-backfill.service`) resumes
+  from the checkpoint. Inserts are `INSERT OR IGNORE`.
+- **Regression:**
+  `scripts/tests/test_ai_cycle_collectors.py::test_scheduled_backfill_accepts_the_sec_floor_after_the_twenty_year_day_count`,
+  `test_backfill_before_the_sec_floor_still_rejects_a_span_over_twenty_years`.
+- **Code:** `scripts/ai_cycle/collect.py` (`backfill_span_exceeds_budget`).
 
 ---
 

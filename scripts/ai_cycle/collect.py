@@ -131,6 +131,21 @@ def _uncovered_ranges(start, end, covered):
     return gaps
 
 
+def backfill_span_exceeds_budget(start, end, *, backfill):
+    """True when one invocation would walk more than twenty years.
+
+    The scheduled unit names the SEC history floor so checkpoint keys stay
+    ``sec:2006-12-31:<yesterday>``. That span crossed 7305 days on
+    2027-01-01. Rejecting it aborts the oneshot before the checkpoint and
+    the per-source windows run. A start other than that floor still hits
+    the day cap.
+    """
+    requested = date.fromisoformat(start)
+    if (end - requested).days <= 7305:
+        return False
+    return not (backfill and requested == date.fromisoformat(SOURCE_HISTORY_STARTS["sec"]))
+
+
 def source_windows(source, start, end, *, backfill, completed=()):
     """Return only windows the originating publisher can actually reconstruct."""
     if not backfill:
@@ -246,7 +261,7 @@ def _main(argv=None):
     start = args.start or (end - timedelta(days=6)).isoformat()
     if args.backfill and not args.start:
         parser.error("--backfill requires --start")
-    if (end - date.fromisoformat(start)).days > 7305:
+    if backfill_span_exceeds_budget(start, end, backfill=args.backfill):
         parser.error("Backfill is bounded to twenty years per invocation")
     if date.fromisoformat(start) > end:
         parser.error("--start must precede --end")
